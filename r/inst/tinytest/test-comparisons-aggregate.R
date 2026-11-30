@@ -63,3 +63,28 @@ r <- aggregate_both(avg_comparisons(mod_glm))
 bad <- r$aggregate
 bad$estimate[1] <- bad$estimate[1] + 1e-3
 expect_error(marginaleffects:::aggregate_compare(r$default, bad), pattern = "estimate")
+
+# Averaged counterfactual predictions.
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, variables = "cyl")))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, variables = c("cyl", "am"))))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, variables = list(hp = c(90, 110)))))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, variables = list(gearc = c("3", "5")))))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, variables = "cyl", by = "am")))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, variables = "cyl", by = TRUE)))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, variables = "cyl", wts = "drat")))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, variables = "cyl", type = "link")))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, variables = "cyl", vcov = FALSE)))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_lm, variables = "cyl", vcov = "HC3")))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm)))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, by = c("am", "gear"))))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, by = "carb", wts = "drat")))
+r <- aggregate_both(avg_predictions(mod_glm, variables = "cyl"))
+expect_equal(attr(r$aggregate, "marginaleffects")@jacobian_method, "analytic")
+
+# Outside the supported set: fall back and agree.
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_glm, variables = "cyl", hypothesis = ~pairwise)))
+expect_aggregate_parity(aggregate_both(predictions(mod_glm, variables = "cyl")))
+# `by` columns the default path's counterfactual grid drops: the same error.
+old <- options(marginaleffects_aggregate = TRUE)
+expect_error(avg_predictions(mod_glm, variables = "cyl", by = c("cyl", "carb")), pattern = "by")
+options(old)
