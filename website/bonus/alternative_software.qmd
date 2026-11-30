@@ -276,7 +276,7 @@ predictions(m, newdata = datagrid(am = 0:1))
 
 ## 2. means for each level of am at wt = 2.5, 3, 3.5.
 emmeans(m, c("am", "wt"), at = list(wt = c(2.5, 3, 3.5)))
-predictions(m, newdata = datagrid(am = 0:1, wt = c(2.5, 3, 3.5))
+predictions(m, newdata = datagrid(am = 0:1, wt = c(2.5, 3, 3.5)))
 
 ## 3. means for wt = 2.5, 3, 3.5, averaged over levels of am (implicitly!).
 emmeans(m, "wt", at = list(wt = c(2.5, 3, 3.5)))

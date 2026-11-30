@@ -37,6 +37,10 @@ Bug fixes:
 * `inferences(method = "fwb")` with a model fit with weights: the bootstrap no longer weights the averaging by the model weights unless `wts` requests them, so that the standard errors and intervals describe the same estimand as the point estimate. Use `wts = TRUE` to average with the model weights.
 * `vcov = "unconditional"` with `survey::svyglm()` models now accounts for the survey design: clusters, strata, finite population corrections, and calibration. Previously, the observations were treated as independent, which gave standard errors that were too small for clustered designs. Supplying `cluster` to `vcovUnconditional()` for these models is now an error, since the design identifies the clusters. The `wts` argument must also be supplied explicitly: use `wts = TRUE` or `wts = "(weights)"` to average with the survey weights. Thanks to @ngreifer for PR #1791.
 
+Misc:
+
+* `mvgam`: tests now target `mvgam` 2.0.0 and use a model stored in the test archive, because `mvgam` no longer ships `mvgam_example1`. Thanks to @nicholasjclark for PR #1797.
+
 ## 1.0.0
 
 Breaking changes:
