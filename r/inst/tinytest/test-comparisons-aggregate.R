@@ -88,3 +88,24 @@ expect_aggregate_parity(aggregate_both(predictions(mod_glm, variables = "cyl")))
 old <- options(marginaleffects_aggregate = TRUE)
 expect_error(avg_predictions(mod_glm, variables = "cyl", by = c("cyl", "carb")), pattern = "by")
 options(old)
+
+# Classes other than lm and glm: any class with an analytic Jacobian spec.
+requiet("MASS")
+mod_nb <- suppressWarnings(MASS::glm.nb(carb ~ hp + cyl + wt, data = dat))
+expect_aggregate_parity(aggregate_both(avg_comparisons(mod_nb)))
+expect_aggregate_parity(aggregate_both(avg_predictions(mod_nb, variables = "cyl")))
+
+# A class whose predict() the xtx design does not reproduce: predict.svyglm()
+# recomputes spline knots from newdata, so its predictions depend on the
+# rows predicted together. The xtx probe fails and the default path is used.
+requiet("survey")
+set.seed(48103)
+dsv <- data.frame(y = rbinom(300, 1, .5), x = rnorm(300), z = runif(300),
+                  g = factor(sample(letters[1:3], 300, replace = TRUE)), w = runif(300, .5, 2))
+mod_svy <- suppressWarnings(svyglm(y ~ x * g + splines::ns(z, 3),
+    design = svydesign(ids = ~1, weights = ~w, data = dsv), family = quasibinomial()))
+lg <- tempfile()
+old <- options(marginaleffects_aggregate_log = lg)
+expect_aggregate_parity(aggregate_both(avg_comparisons(mod_svy, variables = "g", newdata = dsv[1:50, ])))
+options(old)
+expect_true(any(grepl("fallback: xtx prediction check", readLines(lg))))

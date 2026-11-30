@@ -361,7 +361,7 @@ comparisons <- function(
     mode <- aggregate_mode()
     fast <- NULL
     if (!identical(mode, "off")) {
-        fast <- comparisons_aggregate(
+        fast <- aggregate_with_retry(function(allow_xtx) comparisons_aggregate(
             mfx = mfx,
             variables = predictors,
             by = by,
@@ -369,8 +369,9 @@ comparisons <- function(
             hypothesis = hypothesis,
             unconditional = unconditional,
             inferences_method = inferences_method,
-            dots = dots
-        )
+            dots = dots,
+            allow_xtx = allow_xtx
+        ))
         if (is.character(fast)) {
             aggregate_log(paste0("fallback: ", fast))
             fast <- NULL
@@ -380,6 +381,11 @@ comparisons <- function(
     }
     if (!is.null(fast) && identical(mode, "on")) {
         return(finish(fast$cmp, fast$mfx, plan = NULL, original = NULL))
+    }
+    if (!is.null(fast)) {
+        # The default path modifies `newdata` by reference (it strips labels,
+        # say): the result to compare keeps its own copy.
+        fast$mfx@newdata <- data.table::copy(fast$mfx@newdata)
     }
 
     # compute contrasts and standard errors

@@ -33,6 +33,44 @@ aggregate_mode <- function() {
 }
 
 
+# Run an aggregate estimator with the xtx backend, and when xtx cannot build
+# a side (a value it cannot replace, say), once more with the dense backend.
+# A side whose xtx predictions do not reproduce the model's is different: the
+# model's predict() is then not a function of each row and the training
+# encoding alone (predict.svyglm() recomputes spline knots from the data it
+# is given, say), so predictions on separate sides need not match those on
+# the default path's stacked data, and the default path is used. `run` takes
+# `allow_xtx`.
+aggregate_with_retry <- function(run) {
+    res <- run(TRUE)
+    if (
+        is.character(res) && startsWith(res, "xtx") &&
+            !identical(res, "xtx prediction check") &&
+            !identical(getOption("marginaleffects_aggregate_backend"), "xtx")
+    ) {
+        aggregate_log(sprintf("backend dense (%s)", res))
+        res <- run(FALSE)
+    }
+    res
+}
+
+
+# Matrix columns (a poly() basis stored in the data, say): data.table splits
+# them into one column each, and predictions then fail.
+aggregate_has_matrix_columns <- function(newdata) {
+    any(vapply(newdata, function(x) is.matrix(x) || is.data.frame(x), logical(1)))
+}
+
+
+# Rows on which predictions are checked: spread over `newdata`, at most 20,
+# and at most half of the rows, so that predicting them alone is a different
+# batch than predicting all rows.
+aggregate_probe_rows <- function(n) {
+    k <- max(1L, min(20L, n %/% 2L))
+    unique(as.integer(round(seq(1, n, length.out = k))))
+}
+
+
 # Optional log of eligibility decisions, used by the parity harness to report
 # coverage. `options(marginaleffects_aggregate_log = "<file>")`.
 aggregate_log <- function(status) {
@@ -191,6 +229,22 @@ aggregate_evaluate <- function(side, newdata, mfx, type, beta, spec, need_se, do
     if (!is.numeric(est) || anyNA(est)) {
         return("missing predictions")
     }
+    # The predictions of a few rows alone must equal those of the same rows
+    # among all others: otherwise predict() depends on the rows predicted
+    # together (predict.svyglm() recomputes spline knots from them, say),
+    # and predictions on separate sides need not match those on the default
+    # path's stacked data.
+    probe <- aggregate_probe_rows(n)
+    nd_probe <- if (data.table::is.data.table(nd)) nd[probe] else nd[probe, , drop = FALSE]
+    if (need_se) {
+        nd_probe <- add_model_matrix_attribute(mfx, nd_probe)
+    }
+    args_probe <- c(list(model = mfx@model, type = type, newdata = nd_probe), dots)
+    ref <- tryCatch(do_call(get_predict_error, args_probe), error = function(e) NULL)
+    if (!is.data.frame(ref) || nrow(ref) != length(probe) ||
+        !plan_replay_agrees(est[probe], ref[["estimate"]])) {
+        return("prediction batch")
+    }
     out <- list(pred = est, X = NULL, d = NULL)
     if (!need_se) {
         return(out)
@@ -268,13 +322,19 @@ aggregate_xtx_setup <- function(mfx, newdata, beta, spec, type, dots) {
     if (!aggregate_xtx_available()) {
         return("xtx not installed")
     }
-    if (!class(model)[1] %in% c("lm", "glm")) {
-        return("xtx model class")
-    }
+    # Any class with an analytic Jacobian spec whose design xtx can build
+    # (xtx::design_parts(): lm and glm and the classes that inherit from
+    # them, ivreg, and others). Whether the design reproduces the model's own
+    # predictions is checked on every side (aggregate_evaluate_xtx()), so a
+    # class whose predict() does something else falls back to dense.
     if (is.null(spec) || is.null(beta)) {
         return("xtx jacobian spec")
     }
-    tt <- stats::terms(model)
+    parts <- tryCatch(aggregate_xtx_fun("design_parts")(model), error = function(e) NULL)
+    if (!is.list(parts) || !inherits(parts$terms, "terms") || isTRUE(parts$drop_intercept)) {
+        return("xtx design parts")
+    }
+    tt <- parts$terms
     vars <- as.list(attr(tt, "variables"))[-1L]
     pv <- attr(tt, "predvars")
     pv <- if (is.null(pv)) vars else as.list(pv)[-1L]
@@ -289,7 +349,7 @@ aggregate_xtx_setup <- function(mfx, newdata, beta, spec, type, dots) {
     frame_names <- vapply(vars, function(x) paste(deparse(x, width.cutoff = 500L), collapse = " "), "")
 
     n <- nrow(newdata)
-    probe <- unique(as.integer(round(seq(1, n, length.out = min(n, 20L)))))
+    probe <- aggregate_probe_rows(n)
     design_matrix <- aggregate_xtx_fun("design_matrix")
     D0 <- aggregate_xtx_training_design(model, newdata, frame_names, pv, environment(tt), probe)
     aggregate_log(if (is.null(D0)) "xtx design: newdata" else "xtx design: training frame")
@@ -483,7 +543,7 @@ aggregate_evaluate_xtx <- function(side, newdata, xb, need_se) {
         d <- NULL
     }
     if (!all(is.finite(pred))) {
-        return("missing predictions")
+        return("xtx missing predictions")
     }
 
     # The reported predictions must be the model's own.
@@ -568,7 +628,8 @@ comparisons_aggregate <- function(
     hypothesis,
     unconditional,
     inferences_method,
-    dots) {
+    dots,
+    allow_xtx = TRUE) {
     model <- mfx@model
     type <- mfx@type
 
@@ -625,6 +686,9 @@ comparisons_aggregate <- function(
         }
     }
 
+    if (aggregate_has_matrix_columns(mfx@newdata)) {
+        return("matrix column")
+    }
     newdata <- data.table::as.data.table(mfx@newdata)
     n <- nrow(newdata)
     if (n == 0) {
@@ -644,8 +708,19 @@ comparisons_aggregate <- function(
     if (is.character(blocks)) {
         return(blocks)
     }
+    # One estimate on one row: the default path does not aggregate it and
+    # keeps its unit-level columns.
+    if (n * length(blocks) <= 1L) {
+        return("single row")
+    }
 
-    xb <- if (need_se) aggregate_xtx_setup(mfx, newdata, beta, spec, type, dots) else "xtx no vcov"
+    xb <- if (!need_se) {
+        "xtx no vcov"
+    } else if (!allow_xtx) {
+        "xtx retry"
+    } else {
+        aggregate_xtx_setup(mfx, newdata, beta, spec, type, dots)
+    }
     if (is.character(xb)) {
         if (identical(getOption("marginaleffects_aggregate_backend"), "xtx")) {
             return(xb)
@@ -824,16 +899,15 @@ comparisons_aggregate <- function(
 
     # One row per (block, group), in the shape the default path's comparison
     # stage produces, then ordered and labelled by the same code.
-    out <- data.table::rbindlist(lapply(seq_along(blocks), function(b) {
-        tmp <- data.table::data.table(
-            term = rep(blocks[[b]]$term, n_groups),
-            contrast = rep(blocks[[b]]$contrast, n_groups)
-        )
-        if (!is.null(group_values)) {
-            tmp <- cbind(tmp, group_values)
-        }
-        tmp
-    }))
+    # (rows of the group table replicated, not rbindlist(), which drops
+    # classes such as "labelled" from factors)
+    out <- data.table::data.table(
+        term = rep(vapply(blocks, function(x) x$term, ""), each = n_groups),
+        contrast = rep(unlist(lapply(blocks, function(x) x$contrast)), each = n_groups)
+    )
+    if (!is.null(group_values)) {
+        out <- cbind(out, group_values[rep(seq_len(n_groups), times = length(blocks))])
+    }
     out[, ".marginaleffects_agg_id" := seq_len(.N)]
     if (weighted) {
         out[, marginaleffects_wts_internal := unlist(wts_list, use.names = FALSE)]
@@ -958,7 +1032,8 @@ predictions_aggregate <- function(
     vcov,
     type,
     df,
-    dots) {
+    dots,
+    allow_xtx = TRUE) {
     model <- mfx@model
     if (!identical(mfx@calling_function, "predictions")) {
         return("calling function")
@@ -983,6 +1058,9 @@ predictions_aggregate <- function(
     }
     if (isTRUE(checkmate::check_choice(vcov, c("satterthwaite", "kenward-roger")))) {
         return("vcov df")
+    }
+    if (aggregate_has_matrix_columns(mfx@newdata)) {
+        return("matrix column")
     }
     newdata <- data.table::as.data.table(mfx@newdata)
     n <- nrow(newdata)
@@ -1024,6 +1102,9 @@ predictions_aggregate <- function(
         by_allowed <- colnames(grid)
     }
 
+    if (n * length(sides) <= 1L) {
+        return("single row")
+    }
     if (isTRUE(by)) {
         by_cols <- character(0)
     } else if (
@@ -1062,7 +1143,13 @@ predictions_aggregate <- function(
     beta <- se_setup$beta
     spec <- se_setup$spec
 
-    xb <- if (need_se) aggregate_xtx_setup(mfx, newdata, beta, spec, type, dots) else "xtx no vcov"
+    xb <- if (!need_se) {
+        "xtx no vcov"
+    } else if (!allow_xtx) {
+        "xtx retry"
+    } else {
+        aggregate_xtx_setup(mfx, newdata, beta, spec, type, dots)
+    }
     if (is.character(xb)) {
         if (identical(getOption("marginaleffects_aggregate_backend"), "xtx")) {
             return(xb)
@@ -1077,7 +1164,7 @@ predictions_aggregate <- function(
         G <- Matrix::sparseMatrix(i = seq_len(n), j = group_id, x = 1, dims = c(n, n_groups))
     }
 
-    cells <- vector("list", length(sides))
+    est_cells <- vector("list", length(sides))
     jac_cells <- vector("list", length(sides))
     for (k in seq_along(sides)) {
         side <- sides[[k]]
@@ -1089,19 +1176,7 @@ predictions_aggregate <- function(
         if (is.character(ev)) {
             return(ev)
         }
-        est <- sum_groups(if (weighted) ev$pred * w_all else ev$pred) / cell_w
-        tmp <- data.table::data.table(.marginaleffects_cell = seq_len(n_groups))
-        vals <- aggregate_side_values(side)
-        for (nm in var_by) {
-            tmp[[nm]] <- rep(vals[[match(nm, side$name)]], n_groups)
-        }
-        if (!is.null(groups$values)) {
-            tmp <- cbind(tmp, groups$values)
-        }
-        tmp[, estimate := est]
-        tmp[, marginaleffects_wts_internal := cell_w]
-        tmp[, ".marginaleffects_cell" := NULL]
-        cells[[k]] <- tmp
+        est_cells[[k]] <- sum_groups(if (weighted) ev$pred * w_all else ev$pred) / cell_w
         if (need_se) {
             wv <- ev$d %||% rep(1, n)
             if (weighted) {
@@ -1110,7 +1185,19 @@ predictions_aggregate <- function(
             jac_cells[[k]] <- aggregate_side_jacobian(ev$X, wv, group_id, n_groups, G, names(beta)) / cell_w
         }
     }
-    cells <- data.table::rbindlist(cells)
+    # One row per (side, group). Columns come from replicated rows of the
+    # grid and of the group table, which keep their classes (rbindlist()
+    # drops some, such as "labelled").
+    side_idx <- rep(seq_along(sides), each = n_groups)
+    cells <- data.table::data.table(.marginaleffects_side = side_idx)
+    for (nm in var_by) {
+        cells[[nm]] <- grid[[nm]][side_idx]
+    }
+    if (!is.null(groups$values)) {
+        cells <- cbind(cells, groups$values[rep(seq_len(n_groups), times = length(sides))])
+    }
+    cells[, estimate := unlist(est_cells, use.names = FALSE)]
+    cells[, marginaleffects_wts_internal := rep(cell_w, length(sides))]
     keep <- unique(c(by_cols, "estimate", "marginaleffects_wts_internal"))
     cells <- cells[, ..keep]
 
@@ -1171,7 +1258,9 @@ aggregate_compare <- function(default, fast) {
     }
     mfx_a <- attr(default, "marginaleffects")
     method_a <- tryCatch(mfx_a@jacobian_method, error = function(e) NULL)
-    se_tol <- if (identical(method_a, "analytic")) 1e-7 else 1e-4
+    # A numeric default Jacobian carries finite-difference error; for slopes,
+    # a difference of differences, it reaches 1e-3 in relative terms.
+    se_tol <- if (identical(method_a, "analytic")) 1e-7 else 1e-2
     for (col in colnames(a)) {
         x <- a[[col]]
         y <- b[[col]]

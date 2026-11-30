@@ -324,7 +324,7 @@ predictions <- function(
     agg_mode <- aggregate_mode()
     fast <- NULL
     if (!identical(agg_mode, "off")) {
-        fast <- predictions_aggregate(
+        fast <- aggregate_with_retry(function(allow_xtx) predictions_aggregate(
             mfx = mfx,
             variables = variables,
             by = by,
@@ -334,8 +334,9 @@ predictions <- function(
             vcov = vcov,
             type = prediction_type,
             df = df,
-            dots = dots
-        )
+            dots = dots,
+            allow_xtx = allow_xtx
+        ))
         if (is.character(fast)) {
             aggregate_log(sprintf("predictions fallback: %s", fast))
             fast <- NULL
@@ -344,6 +345,9 @@ predictions <- function(
             if (identical(agg_mode, "on")) {
                 return(finish(fast$cmp, fast$mfx, NULL, fast$mfx@newdata))
             }
+            # The default path modifies `newdata` by reference (it strips
+            # labels, say): the result to compare keeps its own copy.
+            fast$mfx@newdata <- data.table::copy(fast$mfx@newdata)
         }
     }
 
