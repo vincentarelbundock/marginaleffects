@@ -88,6 +88,7 @@ get_predict.svyglm <- function(
     )
     out <- data.frame(estimate = as.numeric(estimate))
     row.names(out) <- NULL
+    out <- add_rowid(out, newdata)
     return(out)
 }
 
