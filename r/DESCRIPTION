@@ -213,6 +213,7 @@ Collate:
     'by.R'
     'class.R'
     'comparisons.R'
+    'comparisons_aggregate.R'
     'comparisons_plan.R'
     'comparisons_plan_draws.R'
     'comparisons_plan_record.R'
