@@ -3,16 +3,17 @@
 get_model_matrix.ivreg <- function(model, newdata, mfx = NULL) {
     # Match predict.ivreg(type = "response") exactly: build the model frame
     # with the full formula, then the matrix from the stage-two regressors.
-    tt_full <- stats::delete.response(stats::terms(model, component = "full"))
+    # The terms are read from the model, not with terms(): when AER is loaded
+    # after ivreg, AER's terms.ivreg() handles both classes and has no
+    # "full" component.
+    tt_full <- stats::delete.response(model$terms$full)
     mf <- stats::model.frame(
         tt_full,
         data = newdata,
         na.action = stats::na.pass,
         xlev = model$levels
     )
-    tt_regressors <- stats::delete.response(
-        stats::terms(model, component = "regressors")
-    )
+    tt_regressors <- stats::delete.response(model$terms$regressors)
     stats::model.matrix(
         tt_regressors,
         data = mf,
