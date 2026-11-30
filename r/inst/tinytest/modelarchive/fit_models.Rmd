@@ -132,7 +132,7 @@ saveRDS(brms_logit_re, "data/brms_logit_re.rds")
 
 ```{r}
 #| eval: false
-library("mvgam")
+library("mvgam") # fitted with mvgam 2.0.0; the test file is gated on that version
 
 # two Poisson series with a smooth covariate effect and AR(1) latent trends
 simdat <- sim_mvgam(family = poisson(), n_series = 2L, n_timepoints = 48L,

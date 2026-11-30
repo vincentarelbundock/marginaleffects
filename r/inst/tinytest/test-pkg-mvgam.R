@@ -10,6 +10,9 @@ mod_class <- structure(list(), class = "mvgam")
 expect_silent(marginaleffects:::sanity_dots(mod_class, process_error = TRUE, ndraws = 10))
 
 
+# the archived model and the assertions below target mvgam 2.0.0
+if (!minver("mvgam", "2.0.0")) exit_file("mvgam 2.0.0")
+
 # load a pre-compiled model (modelarchive/fit_models.Rmd)
 mod1 <- readRDS(testing_path("modelarchive/data/mvgam_ar.rds"))
 dat <- insight::get_data(mod1)
