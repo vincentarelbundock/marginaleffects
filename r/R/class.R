@@ -1,9 +1,7 @@
 #' Define class unions
 #' @keywords internal
 #' @noRd
-# PROTOTYPE: a lazy (xtx) Jacobian, materialized on access.
-setClass("marginaleffects_lazy_jacobian", representation(design = "ANY"))
-setClassUnion("matrixOrNULL", c("matrix", "NULL", "marginaleffects_lazy_jacobian"))
+setClassUnion("matrixOrNULL", c("matrix", "NULL"))
 
 #' @keywords internal
 #' @noRd
@@ -29,7 +27,7 @@ setClassUnion("logicalOrNULL", c("logical", "NULL"))
 #' @slot cross Boolean flag for cross-contrasts
 #' @slot df The degrees of freedom
 #' @slot eps Epsilon value for numerical derivatives
-#' @slot jacobian The jacobian matrix or NULL
+#' @slot jacobian The jacobian matrix, an xtx design, or NULL
 #' @slot jacobian_method String naming the differentiation path which produced
 #'   the jacobian: "analytic", "analytic+numeric_stage", "numeric", "custom",
 #'   or NULL
@@ -58,7 +56,8 @@ setClass(
         hypothesis_null = "ANY",
         hypothesis_direction = "ANY",
         inferences = "ANY",
-        jacobian = "matrixOrNULL",
+        # A dense matrix, an xtx design (see R/model_matrix_shims.R), or NULL.
+        jacobian = "ANY",
         jacobian_method = "characterOrNULL",
         model = "ANY",
         modeldata = "ANY", # TODO: lmerTest returns nfnGroupedData

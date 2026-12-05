@@ -105,11 +105,7 @@ add_model_matrix_attribute <- function(mfx = NULL, newdata = NULL, model = NULL)
     # without paying the connection overhead of hush()/capture.output().
     MM <- suppressMessages(suppressWarnings(
         tryCatch(
-            if (xtx_enabled(model)) {
-                xtx::design_matrix(model, newdata = nd)
-            } else {
-                get_model_matrix(model, newdata = nd, mfx = mfx)
-            },
+            mm_build(model, newdata = nd, mfx = mfx),
             error = function(e) NULL
         )
     ))

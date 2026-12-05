@@ -722,11 +722,7 @@ plan_std_error <- function(
     # estimates must not be assigned, because data.table recycling would
     # silently repeat a scalar across every row.
     if (is.numeric(se) && length(se) == nrow(estimates)) {
-        mfx@jacobian <- if (is_xtx(jac$jacobian)) {
-            methods::new("marginaleffects_lazy_jacobian", design = jac$jacobian)
-        } else {
-            jac$jacobian
-        }
+        mfx@jacobian <- jac$jacobian
         estimates[["std.error"]] <- as.vector(se)
     }
 

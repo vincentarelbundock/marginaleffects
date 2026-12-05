@@ -54,7 +54,7 @@ get_predict.lm <- function(
     p1 <- seq_len(p)
     piv <- if (p) qr(model)$pivot[p1]
     if (!all(seq_len(ncol(MM)) %in% piv)) {
-        MM <- xtx_as_matrix(MM)[, piv, drop = FALSE]
+        MM <- mm_dense(MM)[, piv, drop = FALSE]
         beta <- beta[piv]
     }
     pred <- drop(MM %*% beta)

@@ -737,8 +737,9 @@ hypothesis_stage_pullback <- function(hyp, J, at = NULL) {
                 isTRUE(checkmate::check_matrix(H, mode = "numeric")) &&
                 all(is.finite(H))
         ) {
+            # crossprod() also takes an xtx design as `J` (R/model_matrix_shims.R).
             out <- tryCatch(
-                as.matrix(Matrix::crossprod(hyp$H, J)),
+                as.matrix(crossprod(H, J)),
                 error = function(e) NULL
             )
             if (!isTRUE(checkmate::check_matrix(out, mode = "numeric"))) {
@@ -771,7 +772,8 @@ hypothesis_stage_pullback <- function(hyp, J, at = NULL) {
     if (is.null(G) || ncol(G) != nrow(J)) {
         return(NULL)
     }
-    list(jacobian = as.matrix(G %*% J), exact = FALSE)
+    # G %*% J, written so that `J` may also be an xtx design.
+    list(jacobian = as.matrix(crossprod(t(G), J)), exact = FALSE)
 }
 
 

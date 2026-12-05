@@ -44,8 +44,8 @@ components.marginaleffects <- function(object, component = NULL, ...) {
     checkmate::assert_choice(component, choices = valid_components)
 
     out <- methods::slot(mfx, component)
-    if (methods::is(out, "marginaleffects_lazy_jacobian")) {
-        out <- xtx_as_matrix(out@design)
+    if (identical(component, "jacobian") && !is.null(out)) {
+        out <- mm_dense(out)
     }
     return(out)
 }
