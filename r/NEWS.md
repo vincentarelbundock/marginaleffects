@@ -9,6 +9,7 @@ New features:
 
 Performance:
 
+* Averaged estimates are computed without stacking counterfactual copies of the data: `avg_comparisons()`, `avg_slopes()`, `avg_predictions()` and `predictions()` with `by` or `variables`. Each counterfactual data set is evaluated once, and only sums within the `by` groups are kept. Estimates and standard errors are unchanged. Estimands this computation does not cover use the previous one, and `options(marginaleffects_aggregate = FALSE)` forces the previous one everywhere. For averaged counterfactual predictions, `components(x, "newdata")` now returns the original data instead of the stacked counterfactual grid.
 * Exact analytic Jacobians for additional model classes and VCOVs: `fixest::feols()` (excl. IV models) and `fixest::feglm()` (excl. models with FEs), `WeightIt::glm_weightit()` and `WeightIt::lm_weightit()`, and `vcov = "unconditional"` (extends automatically to analytic-eligible models, e.g. `lm`, `glm`, `fixest`, etc.). Thanks to @grantmcdermott for PR #1769.
 
 Bug fixes:

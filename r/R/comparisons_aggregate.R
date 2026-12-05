@@ -23,21 +23,26 @@
 # predictor, the check against the model's own predictions, and the
 # Jacobian sums.
 #
-# The path is opt-in through `options(marginaleffects_aggregate = TRUE)`.
-# `"check"` runs both paths and stops when they disagree; it is the parity
-# harness. Any estimand outside the supported set returns a reason string and
-# the caller uses the default path, so results never depend on the option.
+# The path is on by default. Any estimand outside the supported set returns
+# a reason string and the caller uses the default path, so estimates never
+# depend on the option. `options(marginaleffects_aggregate = FALSE)` turns the
+# path off. `"check"` runs both paths and stops when their results or the
+# objects behind them disagree; it is the parity harness.
+#
+# One difference is by design: averaged counterfactual predictions store the
+# original data as `newdata`, where the default path stores the stacked
+# counterfactual grid (see aggregate_stored_newdata()).
 
 
 aggregate_mode <- function() {
-    mode <- getOption("marginaleffects_aggregate", default = FALSE)
-    if (isTRUE(mode)) {
-        return("on")
+    mode <- getOption("marginaleffects_aggregate", default = TRUE)
+    if (isFALSE(mode)) {
+        return("off")
     }
     if (identical(mode, "check")) {
         return("check")
     }
-    "off"
+    "on"
 }
 
 
@@ -45,6 +50,19 @@ aggregate_mode <- function() {
 # them into one column each, and predictions then fail.
 aggregate_has_matrix_columns <- function(newdata) {
     any(vapply(newdata, function(x) is.matrix(x) || is.data.frame(x), logical(1)))
+}
+
+
+# The data the sides are made from. A model matrix cached on `newdata` by an
+# earlier call (the `newdata` of a previous result, reused by a bootstrap
+# replicate, say) describes those rows only, and every side is another data
+# set: it is dropped, on a shallow copy.
+aggregate_working_data <- function(newdata) {
+    newdata <- data.table::as.data.table(newdata)
+    if (!is.null(attr(newdata, "marginaleffects_model_matrix"))) {
+        attr(newdata, "marginaleffects_model_matrix") <- NULL
+    }
+    newdata
 }
 
 
@@ -614,7 +632,7 @@ comparisons_aggregate <- function(
     if (aggregate_has_matrix_columns(mfx@newdata)) {
         return("matrix column")
     }
-    newdata <- data.table::as.data.table(mfx@newdata)
+    newdata <- aggregate_working_data(mfx@newdata)
     n <- nrow(newdata)
     if (n == 0) {
         return("empty newdata")
@@ -957,7 +975,7 @@ predictions_aggregate <- function(
     if (aggregate_has_matrix_columns(mfx@newdata)) {
         return("matrix column")
     }
-    newdata <- data.table::as.data.table(mfx@newdata)
+    newdata <- aggregate_working_data(mfx@newdata)
     n <- nrow(newdata)
     if (n == 0) {
         return("empty newdata")
@@ -1042,11 +1060,16 @@ predictions_aggregate <- function(
 
     est_cells <- vector("list", length(sides))
     jac_cells <- vector("list", length(sides))
+    X_data <- NULL
     for (k in seq_along(sides)) {
         side <- sides[[k]]
         ev <- aggregate_evaluate(side, newdata, ctx, need_se)
         if (is.character(ev)) {
             return(ev)
+        }
+        if (length(side$name) == 0L) {
+            # the model matrix of the data itself, for the stored `newdata`
+            X_data <- ev$X
         }
         est_cells[[k]] <- sum_groups(if (weighted) ev$pred * w_all else ev$pred) / cell_w
         if (need_se) {
@@ -1104,9 +1127,40 @@ predictions_aggregate <- function(
             }
             J
         }
-        return(aggregate_attach_se(out, mfx, J, beta, dots))
+        res <- aggregate_attach_se(out, mfx, J, beta, dots)
+        if (is.list(res)) {
+            res$X_data <- X_data
+        }
+        return(res)
     }
     list(cmp = out, mfx = mfx)
+}
+
+
+# The `newdata` the result stores, for predictions of the data itself (no
+# counterfactual `variables`): what the default path stores, that is the data
+# padded with missing factor levels and, with standard errors, its cached
+# model matrix. components() and other packages read both. `X` is the model
+# matrix the aggregate path already has for these rows, if any.
+#
+# Counterfactual averages are different by design: the default path stores
+# the stacked counterfactual grid and its matrix, which this path never
+# builds. Their result stores the original data, without a cached matrix.
+aggregate_stored_newdata <- function(mfx, variables, vcov, X = NULL) {
+    if (!is.null(variables)) {
+        return(mfx@newdata)
+    }
+    mfx <- prediction_prepare_newdata(mfx)
+    n <- nrow(mfx@newdata)
+    mfx@newdata <- pad(mfx@model, mfx@newdata)
+    if (isFALSE(vcov)) {
+        return(mfx@newdata)
+    }
+    if (nrow(mfx@newdata) == n && is_model_matrix(X) && nrow(X) == n) {
+        attr(mfx@newdata, "marginaleffects_model_matrix") <- X
+        return(mfx@newdata)
+    }
+    add_model_matrix_attribute(mfx)
 }
 
 
@@ -1138,7 +1192,15 @@ aggregate_compare <- function(default, fast) {
         y <- b[[col]]
         if (is.numeric(x) && is.numeric(y)) {
             tol <- if (col %in% c("std.error", "statistic", "p.value", "s.value", "conf.low", "conf.high")) se_tol else 1e-7
-            ok <- isTRUE(all.equal(x, y, tolerance = tol, check.attributes = FALSE))
+            if (col %in% c("conf.low", "conf.high") && all(c("estimate", "std.error") %in% colnames(a))) {
+                # An interval bound is the estimate plus a multiple of the
+                # standard error. Near zero it is a difference of two larger
+                # numbers, and its error is relative to them, not to itself.
+                scale <- pmax(abs(a[["estimate"]]), abs(a[["std.error"]]), abs(x), na.rm = TRUE)
+                ok <- identical(is.na(x), is.na(y)) && all(abs(x - y) <= tol * scale, na.rm = TRUE)
+            } else {
+                ok <- isTRUE(all.equal(x, y, tolerance = tol, check.attributes = FALSE))
+            }
         } else {
             ok <- identical(as.character(x), as.character(y)) &&
                 identical(class(x), class(y))
@@ -1147,5 +1209,96 @@ aggregate_compare <- function(default, fast) {
             fail(sprintf("column `%s` differs", col))
         }
     }
+
+    # The object behind the data frame: components() and the post-estimation
+    # functions read it.
+    mfx_b <- attr(fast, "marginaleffects")
+    if (is.null(mfx_a) != is.null(mfx_b)) {
+        fail("one result has no internal object")
+    }
+    if (!is.null(mfx_a)) {
+        bad <- aggregate_compare_slots(mfx_a, mfx_b, se_tol)
+        if (length(bad) > 0) {
+            fail(sprintf("internal slots differ: %s", toString(bad)))
+        }
+    }
     invisible(TRUE)
+}
+
+
+# The slots which differ between two internal objects, each with what
+# differs. The model and its data are the call's inputs, the same objects on
+# both paths.
+aggregate_compare_slots <- function(a, b, se_tol) {
+    same <- function(x, y, tolerance = 1e-7) {
+        isTRUE(all.equal(x, y, tolerance = tolerance, check.attributes = FALSE, check.environment = FALSE))
+    }
+    skip <- c("model", "modeldata", "call_model")
+    # Counterfactual averaged predictions store different data by design
+    # (see aggregate_stored_newdata()).
+    if (identical(a@calling_function, "predictions") && length(a@variables) > 0L) {
+        skip <- c(skip, "newdata")
+    }
+    bad <- character()
+    for (s in setdiff(methods::slotNames(a), skip)) {
+        x <- methods::slot(a, s)
+        y <- methods::slot(b, s)
+        if (identical(s, "jacobian")) {
+            ok <- is.null(x) == is.null(y) && (is.null(x) || same(mm_dense(x), mm_dense(y), se_tol))
+        } else if (identical(s, "newdata")) {
+            ok <- aggregate_compare_newdata(x, y)
+            if (is.character(ok)) {
+                s <- sprintf("newdata (%s)", ok)
+                ok <- FALSE
+            }
+        } else {
+            ok <- same(x, y)
+        }
+        if (!ok) {
+            bad <- c(bad, s)
+        }
+    }
+    bad
+}
+
+
+# Same data, and the same cached model matrix (compared on a few rows: the
+# matrices are large). TRUE, or what differs.
+aggregate_compare_newdata <- function(x, y) {
+    if (!is.data.frame(x) || !is.data.frame(y)) {
+        return(isTRUE(all.equal(x, y, check.attributes = FALSE)))
+    }
+    if (!identical(dim(x), dim(y))) {
+        return(sprintf("%s x %s vs %s x %s", nrow(x), ncol(x), nrow(y), ncol(y)))
+    }
+    if (!identical(colnames(x), colnames(y))) {
+        return(sprintf(
+            "columns: only default [%s], only aggregate [%s], or their order",
+            toString(setdiff(colnames(x), colnames(y))),
+            toString(setdiff(colnames(y), colnames(x)))
+        ))
+    }
+    for (col in colnames(x)) {
+        if (!isTRUE(all.equal(x[[col]], y[[col]], check.attributes = FALSE))) {
+            return(sprintf("values of `%s`", col))
+        }
+    }
+    mx <- attr(x, "marginaleffects_model_matrix")
+    my <- attr(y, "marginaleffects_model_matrix")
+    if (is.null(mx) != is.null(my)) {
+        return(sprintf("cached model matrix only on the %s path", if (is.null(my)) "default" else "aggregate"))
+    }
+    if (is.null(mx)) {
+        return(TRUE)
+    }
+    if (!identical(dim(mx), dim(my)) || !identical(colnames(mx), colnames(my))) {
+        return("shape of the cached model matrix")
+    }
+    rows <- aggregate_probe_rows(nrow(mx))
+    ok <- isTRUE(all.equal(
+        mm_dense(mx[rows, , drop = FALSE]),
+        mm_dense(my[rows, , drop = FALSE]),
+        check.attributes = FALSE
+    ))
+    if (ok) TRUE else "values of the cached model matrix"
 }

@@ -318,9 +318,9 @@ predictions <- function(
         )
     }
 
-    # Aggregate path for averaged counterfactual predictions (opt-in; see
-    # comparisons_aggregate.R). It runs before the counterfactual grid is
-    # built: avoiding that grid is the point.
+    # Aggregate path for averaged predictions (see comparisons_aggregate.R).
+    # It runs before the counterfactual grid is built: avoiding that grid is
+    # the point.
     agg_mode <- aggregate_mode()
     fast <- NULL
     if (!identical(agg_mode, "off")) {
@@ -341,12 +341,15 @@ predictions <- function(
             fast <- NULL
         } else {
             aggregate_log("predictions aggregate")
+            fast$unpadded_newdata <- fast$mfx@newdata # for degrees of freedom
+            fast$mfx@newdata <- aggregate_stored_newdata(fast$mfx, variables, vcov, fast$X_data)
             if (identical(agg_mode, "on")) {
-                return(finish(fast$cmp, fast$mfx, NULL, fast$mfx@newdata))
+                return(finish(fast$cmp, fast$mfx, NULL, fast$unpadded_newdata))
             }
             # The default path modifies `newdata` by reference (it strips
-            # labels, say): the result to compare keeps its own copy.
+            # labels, say): the result to compare keeps its own copies.
             fast$mfx@newdata <- data.table::copy(fast$mfx@newdata)
+            fast$unpadded_newdata <- data.table::copy(fast$unpadded_newdata)
         }
     }
 
@@ -408,7 +411,7 @@ predictions <- function(
 
     out <- finish(tmp, mfx, built$plan, unpadded_newdata)
     if (!is.null(fast)) {
-        aggregate_compare(out, finish(fast$cmp, fast$mfx, NULL, fast$mfx@newdata))
+        aggregate_compare(out, finish(fast$cmp, fast$mfx, NULL, fast$unpadded_newdata))
     }
     out
 }

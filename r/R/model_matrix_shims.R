@@ -87,6 +87,22 @@ mm_dense <- function(x) {
 }
 
 
+# `data` with its cached model matrix as the base matrix the dense path
+# caches: model.matrix()'s matrix (its `assign` and `contrasts` attributes
+# included) without row names. For components(), whose readers (other
+# packages too) expect a base matrix.
+mm_cache_dense <- function(data) {
+    MM <- attr(data, "marginaleffects_model_matrix")
+    if (is.null(MM) || is.matrix(MM)) {
+        return(data)
+    }
+    MM <- as.matrix(MM)
+    dimnames(MM) <- list(NULL, colnames(MM))
+    attr(data, "marginaleffects_model_matrix") <- MM
+    data
+}
+
+
 # Finiteness of a whole matrix. For a design, one weighted pass instead of
 # forming it: a non-finite entry makes its column sum non-finite (see
 # matrix_all_finite() for the one, safe, false verdict).
@@ -113,11 +129,14 @@ mm_strip <- function(J, beta_names) {
 }
 
 
-# diag(J V J'): the delta-method variances of the rows of J.
+# diag(J V J'): the delta-method variances of the rows of J. A covariance
+# with missing or infinite entries (a model whose vcov() is partly NA) goes
+# through base R, which propagates them to the variances; xtx refuses it.
 mm_quadratic_diagonal <- function(J, V) {
-    if (mm_xtx()) {
+    if (mm_xtx() && all(is.finite(V))) {
         return(xtx::quadratic_diagonal(J, V))
     }
+    J <- mm_dense(J)
     rowSums(tcrossprod(J, V) * J)
 }
 
