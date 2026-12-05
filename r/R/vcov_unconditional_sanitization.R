@@ -276,7 +276,7 @@ sanitize_unconditional_plan <- function(
     n,
     n_estimates,
     allow_mismatch = character(),
-    newdata_index = NULL) {
+    map = NULL) {
 
     if (identical(plan$kind, "predictions")) {
         source <- plan$predict_args$newdata
@@ -340,7 +340,7 @@ sanitize_unconditional_plan <- function(
         modeldata = modeldata,
         allow_mismatch = allow_mismatch,
         message = msg,
-        newdata_index = newdata_index
+        map = map
     )
     rowid <- rowid[match(source_idx, used)]
 
@@ -348,44 +348,6 @@ sanitize_unconditional_plan <- function(
     validate_unconditional_fixest_plan(model, plan)
 
     rowid
-}
-
-
-# Map the rows of `mfx@newdata` to model-data rows, keyed by `newdata$rowid`.
-# Returns NULL, so that row resolution proceeds as if this map did not exist,
-# whenever some rows cannot be mapped or `rowid` does not identify rows.
-get_unconditional_newdata_index <- function(mfx) {
-    # Without a recorded map there is nothing to resolve; return before
-    # dropping padding, which copies `newdata`.
-    if (is.null(get_newdata_modelrow(mfx))) {
-        return(NULL)
-    }
-    newdata <- tryCatch(mfx@newdata, error = function(e) NULL)
-    if (!inherits(newdata, "data.frame") || !"rowid" %in% colnames(newdata)) {
-        return(NULL)
-    }
-    # Padding rows (negative `rowid`) only supply factor levels and are dropped
-    # from the estimates, so they have no model-data row.
-    newdata <- drop_unconditional_padding(newdata)
-    # A user-supplied `rowid` column need not identify rows.
-    if (is.null(newdata) || anyDuplicated(newdata[["rowid"]]) > 0L) {
-        return(NULL)
-    }
-    index <- newdata_modelrow_index(mfx, newdata)
-    if (is.null(index)) {
-        return(NULL)
-    }
-    list(rowid = newdata[["rowid"]], index = index)
-}
-
-
-drop_unconditional_padding <- function(newdata) {
-    newdata <- as.data.frame(newdata)
-    rowid <- newdata[["rowid"]]
-    if (!is.numeric(rowid) || anyNA(rowid)) {
-        return(NULL)
-    }
-    newdata[which(rowid > 0), , drop = FALSE]
 }
 
 
@@ -405,115 +367,47 @@ get_unconditional_allow_mismatch <- function(mfx, variables = NULL) {
 }
 
 
+# Map the evaluation rows `x` to model-data rows, or stop with `message`. See
+# `match_modelrows()`. Candidates: the map recorded for a `subset()` or
+# `filter()` call (`map`), `rowidcf` in a full counterfactual grid, and
+# `rowid`. Columns in `allow_mismatch` are varied by the estimand and are not
+# compared. Identical rows of the model data are not interchangeable here,
+# since their scores can differ in columns that are not compared, so value
+# matching gives up on them.
 resolve_unconditional_rowid <- function(
     x,
     n,
     modeldata = NULL,
     allow_mismatch = character(),
     message = NULL,
-    newdata_index = NULL) {
+    map = NULL) {
 
     if (is.null(message)) {
         message <- "`vcov = \"unconditional\"` currently requires evaluation rows to map to the original model data."
     }
-    out <- NULL
 
-    common <- character()
-    if (!is.null(modeldata)) {
-        ignored <- c(
-            "rowid",
-            "rowidcf",
-            "marginaleffects_wts_internal",
-            "rowid_dedup"
-        )
-        common <- intersect(colnames(x), colnames(modeldata))
-        common <- setdiff(common, c(ignored, allow_mismatch))
-    }
+    ignored <- c("rowid", "rowidcf", "marginaleffects_wts_internal", "rowid_dedup")
+    cols <- setdiff(colnames(x), c(ignored, allow_mismatch))
 
-    # Trust a candidate mapping only if the rows it points to hold the same
-    # values as the evaluation rows.
-    rowid_values_match <- function(candidate) {
-        if (is.null(modeldata)) {
-            return(TRUE)
-        }
-        all(vapply(common, function(column) {
-            isTRUE(all.equal(
-                x[[column]],
-                modeldata[[column]][candidate],
-                check.attributes = FALSE
-            ))
-        }, logical(1)))
-    }
-
-    rowid_cols <- intersect(c("rowidcf", "rowid"), colnames(x))
-    for (rowid_col in rowid_cols) {
-        candidate <- as.integer(x[[rowid_col]])
-        if (anyNA(candidate) || !all(candidate %in% seq_len(n))) {
-            next
-        }
-        if (identical(rowid_col, "rowidcf") &&
-            length(allow_mismatch) == 0L &&
-            !setequal(unique(candidate), seq_len(n))) {
-            next
-        }
-        if (rowid_values_match(candidate)) {
-            out <- candidate
-        }
-        if (!is.null(out)) {
-            break
+    candidates <- list(list(rows = modelrows_from_map(map, x), cols = cols))
+    if ("rowidcf" %in% colnames(x)) {
+        # Without varied variables, a grid must cover every model-data row.
+        rowidcf <- x[["rowidcf"]]
+        full <- length(allow_mismatch) > 0L ||
+            (is.numeric(rowidcf) && setequal(unique(rowidcf), seq_len(n)))
+        if (full) {
+            candidates[[length(candidates) + 1]] <- list(rows = rowidcf, cols = cols)
         }
     }
-
-    # A subset of the model data, such as `newdata = subset(treat == 1)` for
-    # the ATT, carries `rowid = seq_len(nrow(newdata))`, which says nothing
-    # about the model-data rows. `newdata_index` maps each `newdata` row to the
-    # model-data row it was taken from, as recorded when the `subset()` or
-    # `filter()` call was evaluated on the model data; the source rows reach it
-    # through their `rowid`.
-    if (is.null(out) &&
-        !is.null(newdata_index) &&
-        "rowid" %in% colnames(x)) {
-        candidate <- newdata_index$index[match(x[["rowid"]], newdata_index$rowid)]
-        if (!anyNA(candidate) && rowid_values_match(candidate)) {
-            out <- as.integer(candidate)
-        }
+    if ("rowid" %in% colnames(x)) {
+        candidates[[length(candidates) + 1]] <- list(rows = x[["rowid"]], cols = cols)
     }
 
-    if (is.null(out) && !is.null(modeldata)) {
-        matched <- match_unconditional_source_modeldata(
-            x,
-            modeldata,
-            common = common)
-        if (!is.null(matched)) {
-            out <- matched
-        }
-    }
-
-    if (is.null(out) || anyNA(out) || any(out < 1L) || any(out > n)) {
+    out <- match_modelrows(x, modeldata, candidates, cols = cols, duplicates = "unique")
+    if (is.null(out)) {
         stop_sprintf(message)
     }
-    as.integer(out)
-}
-
-
-match_unconditional_source_modeldata <- function(source, modeldata, common) {
-    source <- data.table::as.data.table(source)
-    modeldata <- data.table::as.data.table(modeldata)
-    if (length(common) == 0) {
-        return(NULL)
-    }
-
-    model_keys <- data.table::copy(modeldata[, common, with = FALSE])
-    if (anyDuplicated(model_keys, by = common) > 0) {
-        return(NULL)
-    }
-    model_keys[, ".marginaleffects_unconditional_rowid" := seq_len(.N)]
-    source_keys <- source[, common, with = FALSE]
-    out <- model_keys[source_keys, on = common][[".marginaleffects_unconditional_rowid"]]
-    if (length(out) != nrow(source) || anyNA(out)) {
-        return(NULL)
-    }
-    as.integer(out)
+    out
 }
 
 

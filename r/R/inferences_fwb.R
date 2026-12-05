@@ -131,110 +131,32 @@ fwb_is_averaged <- function(mfx) {
 
 
 # Map each row of `newdata` to its row in the model data, or return NULL when
-# some rows of `newdata` are not rows of the model data.
-#
-# 1. Candidate maps, where available: the map recorded when `newdata` is a
-#    `subset()` or `filter()` call evaluated on the model data, `rowidcf` in a
-#    counterfactual grid, and `rowid` when `newdata` is the model data. A
-#    candidate is only trusted after checking the values of the rows it points
-#    to, because `rowid` is `seq_len(nrow(newdata))` for any other `newdata`,
-#    and a recorded map may be stale. This check is cheap.
-# 2. Otherwise, match rows on their values. This is slower.
-#
-# Values are compared exactly: a row shifted by a small step is another row.
+# some rows of `newdata` are not rows of the model data. See
+# `match_modelrows()`. Candidates: the map recorded for a `subset()` or
+# `filter()` call, `rowidcf` in a counterfactual grid, and `rowid` when
+# `newdata` is the model data. Identical rows of the model data are paired one
+# to one: each keeps its own bootstrap weight.
 fwb_row_index <- function(mfx) {
     newdata <- mfx@newdata
     modeldata <- mfx@modeldata
     if (!inherits(newdata, "data.frame") || !inherits(modeldata, "data.frame")) {
         return(NULL)
     }
-    n <- nrow(modeldata)
     ignored <- c("rowid", "rowidcf", "rowid_dedup", "marginaleffects_wts_internal")
     common <- setdiff(intersect(colnames(newdata), colnames(modeldata)), ignored)
-    # a counterfactual grid overwrites these variables in copies of each row
+    # A counterfactual grid overwrites these variables in copies of each row,
+    # so the rows it points to differ in them by construction.
     overwritten <- c(mfx@variable_names_datagrid, names(mfx@variables))
-
-    # `as.vector()` drops classes and dimensions: factors become character,
-    # and a `poly()` matrix compares to its plain matrix subset.
-    same_values <- function(a, b) {
-        isTRUE(all.equal(as.vector(a), as.vector(b), check.attributes = FALSE, tolerance = 0))
-    }
-    take <- function(x, i) if (length(dim(x)) == 2) x[i, , drop = FALSE] else x[i]
-
-    candidates <- list()
-    recorded <- newdata_modelrow_index(mfx, newdata)
-    if (!is.null(recorded)) {
-        candidates[["recorded"]] <- recorded
-    }
-    for (id in intersect(c("rowidcf", "rowid"), colnames(newdata))) {
-        candidates[[id]] <- newdata[[id]]
-    }
     is_grid <- "rowidcf" %in% colnames(newdata)
+    unchanged <- if (is_grid) setdiff(common, overwritten) else common
 
-    for (id in names(candidates)) {
-        candidate <- candidates[[id]]
-        # In a counterfactual grid, the recorded map and `rowidcf` point to
-        # source rows whose overwritten variables differ by construction.
-        cols <- if (id == "rowidcf" || (id == "recorded" && is_grid)) {
-            setdiff(common, overwritten)
-        } else {
-            common
-        }
-        valid <- is.numeric(candidate) &&
-            length(cols) > 0 &&
-            !anyNA(candidate) &&
-            all(candidate >= 1 & candidate <= n & candidate == round(candidate))
-        if (!valid) {
-            next
-        }
-        same <- TRUE
-        for (v in cols) {
-            if (!same_values(newdata[[v]], take(modeldata[[v]], candidate))) {
-                same <- FALSE
-                break
-            }
-        }
-        if (same) {
-            return(as.integer(candidate))
-        }
+    candidates <- list(
+        list(rows = modelrows_from_map(get_newdata_modelrow(mfx), newdata), cols = unchanged))
+    if (is_grid) {
+        candidates[[length(candidates) + 1]] <- list(rows = newdata[["rowidcf"]], cols = unchanged)
     }
-
-    fwb_match_rows(newdata, modeldata, common)
-}
-
-
-# Match rows on their values. Among identical rows of the model data, the k-th
-# copy in `newdata` is paired with the k-th copy in the model data: identical
-# rows are interchangeable, but each one keeps its own weight.
-fwb_match_rows <- function(newdata, modeldata, common) {
-    if (length(common) == 0) {
-        return(NULL)
+    if ("rowid" %in% colnames(newdata)) {
+        candidates[[length(candidates) + 1]] <- list(rows = newdata[["rowid"]], cols = common)
     }
-    keys <- sprintf("marginaleffects_key_%s", seq_along(common))
-    key_table <- function(dat) {
-        out <- lapply(common, function(v) {
-            x <- dat[[v]]
-            if (is.factor(x)) as.character(x) else x
-        })
-        if (!all(vapply(out, function(x) is.atomic(x) && is.null(dim(x)), logical(1)))) {
-            stop("unsupported column")
-        }
-        out <- data.table::as.data.table(stats::setNames(out, keys))
-        out[, "marginaleffects_copy" := seq_len(.N), by = keys]
-        out
-    }
-    out <- tryCatch(
-        {
-            tab_model <- key_table(modeldata)
-            tab_model[, "marginaleffects_row" := seq_len(.N)]
-            tab_new <- key_table(newdata)
-            on <- c(keys, "marginaleffects_copy")
-            tab_model[tab_new, on = on][["marginaleffects_row"]]
-        },
-        error = function(e) NULL
-    )
-    if (is.null(out) || length(out) != nrow(newdata) || anyNA(out)) {
-        return(NULL)
-    }
-    as.integer(out)
+    match_modelrows(newdata, modeldata, candidates, cols = common, duplicates = "pair")
 }

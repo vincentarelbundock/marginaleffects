@@ -189,7 +189,7 @@ plan_unconditional_se <- function(
         n = n,
         n_estimates = nrow(estimates),
         allow_mismatch = allow_mismatch,
-        newdata_index = get_unconditional_newdata_index(mfx)
+        map = get_newdata_modelrow(mfx)
     )
 
     # Derivative of every final estimand with respect to beta. This includes
