@@ -105,6 +105,9 @@ validate_unconditional_model_support <- function(model, kind) {
     weightit_classes <- c("glm_weightit", "multinom_weightit", "ordinal_weightit")
     categorical_classes <- c("multinom", "polr")
     supported <- c("lm", "glm", "svyglm", weightit_classes, categorical_classes)
+    if (isTRUE(primary_class %in% categorical_classes)) {
+        validate_unconditional_categorical_fit(model)
+    }
     if (isTRUE(primary_class %in% supported)) {
         return(invisible(TRUE))
     }
@@ -148,6 +151,79 @@ validate_unconditional_model_support <- function(model, kind) {
         class(model)[1],
         reason
     )
+}
+
+
+# `nnet::multinom()` and `MASS::polr()` are supported by class, but some
+# options give a fit whose `sandwich` scores or bread do not describe the
+# estimator which was fitted, so `scores %*% bread` is not its influence
+# function. These options are rejected by name: checking that the scores sum
+# to zero would miss a penalized estimate which coincides with the unpenalized
+# one, and weights which are all equal.
+validate_unconditional_categorical_fit <- function(model) {
+    stop_fit <- function(what, why) {
+        stop_sprintf(
+            "`vcov = \"unconditional\"` does not support %s: %s",
+            what,
+            why
+        )
+    }
+
+    if (identical(class(model)[1], "multinom")) {
+        # The scores and the Hessian are those of the unpenalized likelihood.
+        decay <- model[["decay"]]
+        if (is.numeric(decay) && any(decay != 0)) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with a `decay` penalty",
+                "the scores and Hessian behind the standard errors ignore the penalty. Use a bootstrap method instead."
+            )
+        }
+
+        # `summ` sorts or collapses the observations before fitting, so the
+        # residuals in the scores are not in the order of the model data. It
+        # is only stored in the call; one which cannot be evaluated is
+        # treated as set.
+        summ <- model[["call"]][["summ"]]
+        if (!is.null(summ)) {
+            env <- tryCatch(environment(stats::formula(model)), error = function(e) NULL)
+            summ <- tryCatch(
+                eval(summ, envir = if (is.environment(env)) env else parent.frame()),
+                error = function(e) NA
+            )
+            if (!isTRUE(summ == 0)) {
+                stop_fit(
+                    "`nnet::multinom()` models fitted with the `summ` argument",
+                    "it sorts or collapses the observations, so the scores no longer match the rows of the data. Refit with `summ = 0`, the default."
+                )
+            }
+        }
+
+        # `sandwich::estfun()` reads the weights from the model frame, but
+        # `model.frame.multinom()` rebuilds a frame which was not stored
+        # without them, and the scores come out unweighted.
+        wts <- model[["weights"]]
+        if (is.numeric(wts) && any(wts != 1) && is.null(model[["model"]])) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with `weights`, unless the model frame is stored",
+                "otherwise the scores ignore the weights. Refit with `model = TRUE`."
+            )
+        }
+    }
+
+    if (identical(class(model)[1], "polr")) {
+        # `sandwich::bread.polr()` scales by `model$n`, the sum of the
+        # weights, where the influence function needs the number of rows.
+        n_rows <- NROW(model[["fitted.values"]])
+        n_wts <- model[["n"]]
+        if (is.numeric(n_wts) && !isTRUE(all.equal(n_wts, n_rows, tolerance = 1e-8))) {
+            stop_fit(
+                "`MASS::polr()` models fitted with `weights` which do not sum to the number of observations",
+                "the standard errors would depend on the scale of the weights. Rescale the weights to sum to the number of rows, which leaves the estimates unchanged, or use a bootstrap method."
+            )
+        }
+    }
+
+    invisible(TRUE)
 }
 
 

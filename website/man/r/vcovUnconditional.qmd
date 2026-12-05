@@ -95,7 +95,10 @@ supported because their <code>estfun()</code> and <code>bread()</code> methods a
 estimation of the weights; <code>coxph_weightit</code> models are not supported.
 Multinomial and ordinal models fitted by <code>nnet::multinom()</code> and
 <code>MASS::polr()</code> are also supported, with one standard error per outcome
-level.
+level. Some of their options give scores or a bread which do not describe
+the estimator which was fitted, and raise an error: <code>multinom()</code> with
+<code>decay</code>, with <code>summ</code>, or with <code>weights</code> unless <code>model = TRUE</code>, and <code>polr()</code>
+with weights which do not sum to the number of observations.
 For multiple-imputation objects, unconditional variance is estimated in each
 completed dataset and the results are pooled using Rubin's rules. Prediction
 methods that return posterior draws, censored and survival models such as

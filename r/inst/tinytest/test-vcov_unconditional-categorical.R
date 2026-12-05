@@ -101,3 +101,79 @@ for (spec in list(
     # `polr` agrees to about 2.5e-10.
     expect_equivalent(sub$std.error, ref$std.error, tolerance = 1e-8)
 }
+
+
+# Independent check: refits under random weights -----------------------------
+# The references above take their scores and bread from `sandwich`, as the
+# package does, so they cannot tell when these do not describe the model which
+# was fitted. Here each model is refit under random exponential weights. The
+# standard deviation of the reweighted average probabilities estimates the
+# unconditional standard error, and shares no code or formula with the package.
+set.seed(2024)
+n_sim <- 300
+sim <- data.frame(x = rnorm(n_sim), w = runif(n_sim, 0.25, 4))
+eta <- cbind(0, 0.5 * sim$x, -0.5 + sim$x)
+sim$y <- factor(apply(exp(eta) / rowSums(exp(eta)), 1, function(p) sample(c("a", "b", "c"), 1, prob = p)))
+sim$yo <- factor(sim$y, ordered = TRUE)
+sim$wn <- sim$w * n_sim / sum(sim$w) # the same weights, summing to the number of rows
+sim$w10 <- 10 * sim$w
+
+refit_se <- function(fit, w, R = 500) {
+    est <- replicate(R, {
+        g <- stats::rexp(n_sim)
+        d <- sim
+        d$wb <- w * g
+        p <- stats::predict(suppressWarnings(fit(d)), newdata = sim, type = "probs")
+        colSums(p * g) / sum(g)
+    })
+    apply(est, 1, stats::sd)
+}
+refit_multinom <- function(d) nnet::multinom(y ~ x, data = d, weights = wb, trace = FALSE)
+refit_polr <- function(d) MASS::polr(yo ~ x, data = d, weights = wb)
+
+sim_multinom <- nnet::multinom(y ~ x, data = sim, trace = FALSE, reltol = 1e-12, maxit = 1000)
+sim_multinom_w <- nnet::multinom(y ~ x, data = sim, weights = w, model = TRUE,
+    trace = FALSE, reltol = 1e-12, maxit = 1000)
+sim_polr <- MASS::polr(yo ~ x, data = sim, Hess = TRUE)
+sim_polr_w <- suppressWarnings(MASS::polr(yo ~ x, data = sim, weights = wn, Hess = TRUE))
+
+for (spec in list(
+    list(mod = sim_multinom, fit = refit_multinom, w = rep(1, n_sim)),
+    list(mod = sim_multinom_w, fit = refit_multinom, w = sim$w),
+    list(mod = sim_polr, fit = refit_polr, w = rep(1, n_sim)),
+    list(mod = sim_polr_w, fit = refit_polr, w = sim$wn)
+)) {
+    ref <- refit_se(spec$fit, spec$w)
+    prd <- avg_predictions(spec$mod, vcov = "unconditional")
+    expect_equivalent(prd$std.error, ref, tolerance = 0.15)
+}
+
+# Standard errors do not depend on the scale of the weights, or on whether the
+# model frame is stored.
+mod <- nnet::multinom(y ~ x, data = sim, weights = w10, model = TRUE,
+    trace = FALSE, reltol = 1e-12, maxit = 1000)
+expect_equivalent(
+    avg_predictions(mod, vcov = "unconditional")$std.error,
+    avg_predictions(sim_multinom_w, vcov = "unconditional")$std.error,
+    tolerance = 1e-4)
+mod <- nnet::multinom(y ~ x, data = sim, model = TRUE, trace = FALSE, reltol = 1e-12, maxit = 1000)
+expect_equivalent(
+    avg_predictions(mod, vcov = "unconditional")$std.error,
+    avg_predictions(sim_multinom, vcov = "unconditional")$std.error,
+    tolerance = 1e-10)
+
+# Fits whose scores or bread do not describe the model which was fitted are
+# rejected. Other standard errors are unaffected.
+mod <- nnet::multinom(y ~ x, data = sim, weights = w, trace = FALSE)
+expect_error(avg_predictions(mod, vcov = "unconditional"), pattern = "model = TRUE")
+expect_inherits(avg_predictions(mod), "predictions")
+mod <- nnet::multinom(y ~ x, data = sim, decay = 0.1, trace = FALSE)
+expect_error(avg_predictions(mod, vcov = "unconditional"), pattern = "decay")
+# The penalized and unpenalized estimates coincide here, but not their variances.
+bal <- data.frame(y = factor(rep(c("a", "b"), 50)))
+mod <- nnet::multinom(y ~ 1, data = bal, decay = 50, trace = FALSE)
+expect_error(avg_predictions(mod, vcov = "unconditional"), pattern = "decay")
+void <- capture.output(mod <- nnet::multinom(y ~ x, data = sim, summ = 1, trace = FALSE))
+expect_error(avg_predictions(mod, vcov = "unconditional"), pattern = "summ")
+mod <- suppressWarnings(MASS::polr(yo ~ x, data = sim, weights = w10, Hess = TRUE))
+expect_error(avg_predictions(mod, vcov = "unconditional"), pattern = "weights")

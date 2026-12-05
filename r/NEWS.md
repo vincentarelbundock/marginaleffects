@@ -6,7 +6,7 @@ New features:
 
 * Support for ordinal models fitted with `glmmTMB::glmmTMB(family = glmmTMB::ordinal())`. The default `type = "probs"` returns one probability per outcome level, and uncertainty accounts for both the fixed effects and the cutpoints. Thanks to @strengejacke for report #1759.
 * `vcov = "unconditional"` supports `WeightIt::glm_weightit()`, `WeightIt::lm_weightit()`, `WeightIt::multinom_weightit()`, and `WeightIt::ordinal_weightit()` models. Thanks to @ngreifer for report #1765 and PR #1793.
-* `vcov = "unconditional"` supports `nnet::multinom()` and `MASS::polr()` models. Each outcome level gets its own standard error. Thanks to @ngreifer for PR #1793.
+* `vcov = "unconditional"` supports `nnet::multinom()` and `MASS::polr()` models. Each outcome level gets its own standard error. `multinom()` models fitted with `decay`, with `summ`, or with `weights` unless `model = TRUE`, and `polr()` models with weights which do not sum to the number of observations, raise an error. Thanks to @ngreifer for PR #1793.
 
 Performance:
 
