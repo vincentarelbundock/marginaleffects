@@ -94,6 +94,11 @@ mm_all_finite <- function(x) {
     if (is.matrix(x)) {
         return(matrix_all_finite(x))
     }
+    # (xtx::design_all_finite() bounds the entries from the stored variables,
+    # with no product over the columns; older xtx: the column sums)
+    if ("design_all_finite" %in% getNamespaceExports("xtx")) {
+        return(xtx::design_all_finite(x))
+    }
     is.finite(sum(crossprod(x, rep(1, nrow(x)))))
 }
 
