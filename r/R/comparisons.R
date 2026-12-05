@@ -361,7 +361,7 @@ comparisons <- function(
     mode <- aggregate_mode()
     fast <- NULL
     if (!identical(mode, "off")) {
-        fast <- aggregate_with_retry(function(allow_xtx) comparisons_aggregate(
+        fast <- comparisons_aggregate(
             mfx = mfx,
             variables = predictors,
             by = by,
@@ -369,9 +369,8 @@ comparisons <- function(
             hypothesis = hypothesis,
             unconditional = unconditional,
             inferences_method = inferences_method,
-            dots = dots,
-            allow_xtx = allow_xtx
-        ))
+            dots = dots
+        )
         if (is.character(fast)) {
             aggregate_log(paste0("fallback: ", fast))
             fast <- NULL

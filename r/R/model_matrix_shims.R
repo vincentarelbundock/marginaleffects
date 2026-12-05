@@ -34,20 +34,38 @@ mm_xtx <- function() {
 }
 
 
-# The model matrix of `newdata` for the cache: an xtx design for exact lm
-# and glm when xtx is available, the dense get_model_matrix() otherwise or
-# when xtx fails.
+# The model matrix of `newdata` for the cache. When xtx is available, the
+# xtx design of the model (any class whose design xtx can build), kept only
+# if it matches the class's own get_model_matrix() on a few rows: same
+# columns in the same order, same values. Otherwise, or without xtx, the
+# dense get_model_matrix().
 mm_build <- function(model, newdata, mfx = NULL) {
-    if (isTRUE(class(model)[1] %in% c("lm", "glm")) && mm_xtx()) {
-        out <- tryCatch(
-            xtx::design_matrix(model, newdata = newdata, fallback = TRUE),
-            error = function(e) NULL
-        )
-        if (inherits(out, "xtx_matrix") && length(dim(out)) == 2L) {
-            return(out)
-        }
+    dense <- function() get_model_matrix(model, newdata = newdata, mfx = mfx)
+    if (!mm_xtx()) {
+        return(dense())
     }
-    get_model_matrix(model, newdata = newdata, mfx = mfx)
+    D <- tryCatch(
+        xtx::design_matrix(model, newdata = newdata, fallback = TRUE),
+        error = function(e) NULL
+    )
+    if (!inherits(D, "xtx_matrix") || !identical(nrow(D), nrow(newdata))) {
+        return(dense())
+    }
+    probe <- aggregate_probe_rows(nrow(newdata))
+    rows <- if (data.table::is.data.table(newdata)) {
+        newdata[probe]
+    } else {
+        newdata[probe, , drop = FALSE]
+    }
+    ref <- tryCatch(get_model_matrix(model, newdata = rows, mfx = mfx), error = function(e) NULL)
+    if (
+        !is.matrix(ref) || !identical(colnames(ref), colnames(D)) ||
+            !isTRUE(all.equal(unname(ref), unname(mm_dense(D[probe, , drop = FALSE])),
+                tolerance = 1e-12, check.attributes = FALSE))
+    ) {
+        return(dense())
+    }
+    D
 }
 
 

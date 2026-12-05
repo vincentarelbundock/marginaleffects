@@ -288,9 +288,6 @@ jacobian_analytic_hypothesis <- function(J, hyp, estimate_pre = NULL) {
     return(J)
   }
 
-  if (!is.matrix(J) && (is.function(hyp$pullback) && !identical(hyp$kind, "matrix"))) {
-    J <- mm_dense(J)
-  }
   res <- hypothesis_stage_pullback(hyp, J, at = estimate_pre)
   if (is.null(res)) {
     return(NULL)

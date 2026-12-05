@@ -15,6 +15,14 @@
 # that function folded into weighted column sums of the two model matrices,
 # so no observation-level Jacobian is formed.
 #
+# Each side gets its model matrix the cheapest way available: by replacing
+# the changed variables in one base xtx design (design_replace(), no model
+# frame and no matrix), or else by building it from the side's data like the
+# default path does (an xtx design or a dense matrix, see
+# R/model_matrix_shims.R). Everything after that is shared: the linear
+# predictor, the check against the model's own predictions, and the
+# Jacobian sums.
+#
 # The path is opt-in through `options(marginaleffects_aggregate = TRUE)`.
 # `"check"` runs both paths and stops when they disagree; it is the parity
 # harness. Any estimand outside the supported set returns a reason string and
@@ -30,28 +38,6 @@ aggregate_mode <- function() {
         return("check")
     }
     "off"
-}
-
-
-# Run an aggregate estimator with the xtx backend, and when xtx cannot build
-# a side (a value it cannot replace, say), once more with the dense backend.
-# A side whose xtx predictions do not reproduce the model's is different: the
-# model's predict() is then not a function of each row and the training
-# encoding alone (predict.svyglm() recomputes spline knots from the data it
-# is given, say), so predictions on separate sides need not match those on
-# the default path's stacked data, and the default path is used. `run` takes
-# `allow_xtx`.
-aggregate_with_retry <- function(run) {
-    res <- run(TRUE)
-    if (
-        is.character(res) && startsWith(res, "xtx") &&
-            !identical(res, "xtx prediction check") &&
-            !identical(getOption("marginaleffects_aggregate_backend"), "xtx")
-    ) {
-        aggregate_log(sprintf("backend dense (%s)", res))
-        res <- run(FALSE)
-    }
-    res
 }
 
 
@@ -203,143 +189,152 @@ aggregate_side_set <- function(nd, side, rows = NULL) {
 }
 
 
-# Predictions, and on the delta-method path the aligned model matrix and
-# inverse-link derivative, for `newdata` with one variable replaced.
-aggregate_evaluate <- function(side, newdata, mfx, type, beta, spec, need_se, dots) {
+# Predictions, and on the delta-method path the model matrix and the
+# inverse-link derivative, for `newdata` with the variables of `side` set.
+# `ctx` holds what every side shares (see aggregate_context()). Returns a
+# list(pred, X, d), or a reason string.
+aggregate_evaluate <- function(side, newdata, ctx, need_se) {
     n <- nrow(newdata)
-    nd <- aggregate_side_set(data.table::copy(newdata), side)
-    nd <- comparisons_data_clean(nd)
-
-    if (need_se) {
-        nd <- add_model_matrix_attribute(mfx, nd)
+    one_value <- all(lengths(aggregate_side_values(side)) == 1L)
+    # `newdata` with the variables replaced, on some rows or all of them. The
+    # full copy is only made when it is needed.
+    side_data <- function(rows = NULL) {
+        nd <- if (is.null(rows)) data.table::copy(newdata) else newdata[rows]
+        comparisons_data_clean(aggregate_side_set(nd, side, rows))
+    }
+    full <- NULL
+    nd_full <- function() {
+        if (is.null(full)) {
+            full <<- side_data()
+        }
+        full
+    }
+    nd_probe <- side_data(ctx$probe)
+    predict_rows <- function(nd) {
+        args <- c(list(model = ctx$model, type = ctx$type, newdata = nd), ctx$dots)
+        tryCatch(do_call(get_predict_error, args), error = function(e) NULL)
     }
 
-    args <- c(list(model = mfx@model, type = type, newdata = nd), dots)
-    pred <- do_call(get_predict_error, args)
-    if (!is.data.frame(pred) || nrow(pred) != n) {
-        return("prediction rows")
-    }
-    if ("group" %in% colnames(pred)) {
-        return("prediction groups")
-    }
-    if (!is.null(attr(pred, "posterior_draws"))) {
-        return("posterior draws")
-    }
-    est <- pred[["estimate"]]
-    if (!is.numeric(est) || anyNA(est)) {
-        return("missing predictions")
-    }
-    # The predictions of a few rows alone must equal those of the same rows
-    # among all others: otherwise predict() depends on the rows predicted
-    # together (predict.svyglm() recomputes spline knots from them, say),
-    # and predictions on separate sides need not match those on the default
+    # Without standard errors, the model's own predictions. The predictions of
+    # a few rows alone must equal those of the same rows among all others:
+    # otherwise predict() depends on the rows predicted together, and
+    # predictions on separate sides need not match those on the default
     # path's stacked data.
-    probe <- aggregate_probe_rows(n)
-    nd_probe <- if (data.table::is.data.table(nd)) nd[probe] else nd[probe, , drop = FALSE]
-    if (need_se) {
-        nd_probe <- add_model_matrix_attribute(mfx, nd_probe)
-    }
-    args_probe <- c(list(model = mfx@model, type = type, newdata = nd_probe), dots)
-    ref <- tryCatch(do_call(get_predict_error, args_probe), error = function(e) NULL)
-    if (!is.data.frame(ref) || nrow(ref) != length(probe) ||
-        !plan_replay_agrees(est[probe], ref[["estimate"]])) {
-        return("prediction batch")
-    }
-    out <- list(pred = est, X = NULL, d = NULL)
     if (!need_se) {
-        return(out)
+        pred <- predict_rows(nd_full())
+        if (!is.data.frame(pred) || nrow(pred) != n) {
+            return("prediction rows")
+        }
+        if ("group" %in% colnames(pred)) {
+            return("prediction groups")
+        }
+        if (!is.null(attr(pred, "posterior_draws"))) {
+            return("posterior draws")
+        }
+        est <- pred[["estimate"]]
+        if (!is.numeric(est) || anyNA(est)) {
+            return("missing predictions")
+        }
+        ref <- predict_rows(nd_probe)
+        if (!is.data.frame(ref) || nrow(ref) != length(ctx$probe) ||
+            !plan_replay_agrees(est[ctx$probe], ref[["estimate"]])) {
+            return("prediction batch")
+        }
+        return(list(pred = est, X = NULL, d = NULL))
     }
 
-    X <- attr(nd, "marginaleffects_model_matrix")
+    # The side's model matrix: the base design with the changed variables
+    # replaced when possible, else built from the side's data.
+    X <- NULL
+    ds <- ctx$design
+    if (!is.null(ds)) {
+        if (one_value && length(side$name) > 0) {
+            cleaned <- lapply(side$name, function(nm) nd_probe[[nm]][1L])
+            side$value <- if (length(side$name) == 1L) cleaned[[1L]] else cleaned
+        }
+        values <- aggregate_xtx_values(ds, side, nd_full)
+        if (!is.character(values)) {
+            X <- if (length(values) == 0) {
+                ds$D0
+            } else {
+                tryCatch(xtx::design_replace(ds$D0, values), error = function(e) NULL)
+            }
+        }
+    }
+    if (is.null(X)) {
+        X <- attr(add_model_matrix_attribute(ctx$mfx, nd_full()), "marginaleffects_model_matrix")
+    }
+    beta <- ctx$beta
     if (
-        !isTRUE(checkmate::check_matrix(X, mode = "numeric")) ||
-            nrow(X) != n || ncol(X) != length(beta) ||
-            !setequal(colnames(X), names(beta)) ||
-            !matrix_all_finite(X)
+        !is_model_matrix(X) || nrow(X) != n ||
+            !all(names(beta) %in% colnames(X)) || !mm_all_finite(X)
     ) {
         return("model matrix")
     }
-    aligned <- identical(colnames(X), names(beta))
-    if (!aligned) {
-        X <- X[, names(beta), drop = FALSE]
-    }
+    # Coefficients over the columns of the matrix: aliased columns, which the
+    # fit drops, contribute nothing to the predictions.
+    b_full <- stats::setNames(numeric(ncol(X)), colnames(X))
+    b_full[names(beta)] <- beta
 
-    # When the predictions were computed from this very matrix, their linear
-    # predictor is reused, as jacobian_analytic_scale() does on the default
-    # path. Otherwise it is recomputed and the predictions must agree with it:
-    # the derivative is only valid if these are the predictions reported.
-    eta <- attr(pred, "marginaleffects_linear_predictor")
-    reuse <- aligned &&
-        isTRUE(attr(pred, "marginaleffects_model_matrix_used")) &&
-        is.numeric(eta) && length(eta) == n
-    if (!reuse) {
-        eta <- drop(X %*% beta)
+    eta <- drop(X %*% b_full)
+    if (length(eta) != n || anyNA(eta)) {
+        return("linear predictor")
     }
+    spec <- ctx$spec
     if (isTRUE(spec$response_scale)) {
+        pred <- as.vector(spec$family$linkinv(eta))
         d <- as.vector(spec$family$mu.eta(eta))
-        if (!reuse && !plan_replay_agrees(spec$family$linkinv(eta), est)) {
-            return("prediction replay")
-        }
     } else {
+        pred <- eta
         d <- NULL
-        if (!reuse && !plan_replay_agrees(eta, est)) {
-            return("prediction replay")
-        }
     }
-    out$X <- X
-    out$d <- d
-    out
+    if (!all(is.finite(pred))) {
+        return("missing predictions")
+    }
+
+    # The reported predictions must be the model's own: a mismatch means that
+    # predict() does something the model matrix does not (predict.svyglm()
+    # recomputes spline knots from the data it is given, say).
+    ref <- predict_rows(nd_probe)
+    if (!is.data.frame(ref) || nrow(ref) != length(ctx$probe) || "group" %in% colnames(ref) ||
+        !plan_replay_agrees(pred[ctx$probe], ref[["estimate"]])) {
+        # (the reason string is matched by the tests)
+        return("xtx prediction check")
+    }
+    list(pred = pred, X = X, d = d)
 }
 
 
-# Optional xtx backend. xtx keeps a design in structured form: the variables
-# of the model frame, not the n x p matrix. `design_replace()` sets one
-# variable to new values while sharing the rest, and a variable set to one
-# value in every row (a factor level, a numeric value) is folded into the
-# products, so the design of a counterfactual data set costs almost nothing
-# and no model matrix is ever formed. The products the aggregate path needs
-# are the linear predictor (`D %*% beta`) and weighted column sums, plain or
-# within the `by` groups (`crossprod(D, w)`, `design_group_sums()`).
+# The base design for replacing variables. xtx keeps a design in structured
+# form: the variables of the model frame, not the n x p matrix.
+# `design_replace()` sets one variable to new values while sharing the rest,
+# and a variable set to one value in every row (a factor level, a numeric
+# value) is folded into the products, so the design of a counterfactual data
+# set costs almost nothing and no model matrix is ever formed.
 #
-# `options(marginaleffects_aggregate_backend = )`: "auto" (default: xtx when
-# installed and the model is eligible), "xtx", or "dense".
-aggregate_xtx_fun <- function(name) getExportedValue("xtx", name)
-
-
-aggregate_xtx_available <- function() {
-    requireNamespace("xtx", quietly = TRUE) &&
-        "design_replace" %in% getNamespaceExports("xtx")
-}
-
-
-# Returns a backend list on success, or a reason string.
-aggregate_xtx_setup <- function(mfx, newdata, beta, spec, type, dots) {
-    backend <- getOption("marginaleffects_aggregate_backend", default = "auto")
-    if (identical(backend, "dense")) {
-        return("backend dense")
-    }
+# Returns the base design and what replacing needs, or a reason string when
+# no base design is available (xtx not installed, a class whose design xtx
+# cannot build): every side then builds its own model matrix. Whether the
+# design reproduces the model's own predictions is checked on every side
+# (aggregate_evaluate()).
+aggregate_design_setup <- function(mfx, newdata, beta, spec, probe) {
     model <- mfx@model
-    if (!aggregate_xtx_available()) {
-        return("xtx not installed")
+    if (!mm_xtx()) {
+        return("no base design: xtx")
     }
-    # Any class with an analytic Jacobian spec whose design xtx can build
-    # (xtx::design_parts(): lm and glm and the classes that inherit from
-    # them, ivreg, and others). Whether the design reproduces the model's own
-    # predictions is checked on every side (aggregate_evaluate_xtx()), so a
-    # class whose predict() does something else falls back to dense.
     if (is.null(spec) || is.null(beta)) {
-        return("xtx jacobian spec")
+        return("no base design: jacobian spec")
     }
-    parts <- tryCatch(aggregate_xtx_fun("design_parts")(model), error = function(e) NULL)
+    parts <- tryCatch(xtx::design_parts(model), error = function(e) NULL)
     if (!is.list(parts) || !inherits(parts$terms, "terms") || isTRUE(parts$drop_intercept)) {
-        return("xtx design parts")
+        return("no base design: design parts")
     }
     tt <- parts$terms
     vars <- as.list(attr(tt, "variables"))[-1L]
     pv <- attr(tt, "predvars")
     pv <- if (is.null(pv)) vars else as.list(pv)[-1L]
     if (length(pv) != length(vars)) {
-        return("xtx predvars")
+        return("no base design: predvars")
     }
     resp <- attr(tt, "response")
     if (isTRUE(resp > 0)) {
@@ -348,49 +343,53 @@ aggregate_xtx_setup <- function(mfx, newdata, beta, spec, type, dots) {
     }
     frame_names <- vapply(vars, function(x) paste(deparse(x, width.cutoff = 500L), collapse = " "), "")
 
-    n <- nrow(newdata)
-    probe <- aggregate_probe_rows(n)
-    design_matrix <- aggregate_xtx_fun("design_matrix")
     D0 <- aggregate_xtx_training_design(model, newdata, frame_names, pv, environment(tt), probe)
-    aggregate_log(if (is.null(D0)) "xtx design: newdata" else "xtx design: training frame")
+    aggregate_log(if (is.null(D0)) "base design: newdata" else "base design: training frame")
     if (is.null(D0)) {
         D0 <- tryCatch(
-            design_matrix(model, newdata = as.data.frame(newdata)),
+            xtx::design_matrix(model, newdata = as.data.frame(newdata)),
             error = function(e) NULL
         )
     }
     if (is.null(D0) || nrow(D0) != nrow(newdata)) {
-        return("xtx design")
+        return("no base design: design")
     }
     if (!all(names(beta) %in% colnames(D0))) {
-        return("xtx columns")
+        return("no base design: columns")
     }
-    # Coefficients over the columns of the design: aliased columns, which the
-    # fit drops, contribute nothing to the predictions.
-    b_full <- stats::setNames(numeric(ncol(D0)), colnames(D0))
-    b_full[names(beta)] <- beta
     dvars <- D0[["vars"]]
     if (!is.list(dvars) || !all(frame_names %in% names(dvars))) {
-        return("xtx frame variables")
+        return("no base design: frame variables")
     }
-
-    # `probe`: rows on which every side's predictions are checked against the
-    # model's own predict method; they validate the mapping from data to the
-    # frame variables (transformations, levels) at negligible cost.
-
     list(
-        model = model,
         D0 = D0,
-        b_full = b_full,
-        beta_names = names(beta),
         frame_names = frame_names,
         predvars = pv,
         dvars = dvars,
-        env = environment(tt),
-        spec = spec,
+        env = environment(tt)
+    )
+}
+
+
+# What every side of one call shares: the model and prediction arguments,
+# the coefficients and inverse link, the probe rows, and the base design (or
+# NULL). Logs which way the sides get their model matrices.
+aggregate_context <- function(mfx, newdata, type, dots, need_se, beta, spec) {
+    probe <- aggregate_probe_rows(nrow(newdata))
+    design <- if (need_se) aggregate_design_setup(mfx, newdata, beta, spec, probe) else "no base design: no vcov"
+    if (is.character(design)) {
+        aggregate_log(design)
+        design <- NULL
+    }
+    list(
+        mfx = mfx,
+        model = mfx@model,
         type = type,
         dots = dots,
-        probe = probe
+        beta = beta,
+        spec = spec,
+        probe = probe,
+        design = design
     )
 }
 
@@ -402,9 +401,6 @@ aggregate_xtx_setup <- function(mfx, newdata, beta, spec, type, dots) {
 # compared exactly on all rows, and every transformed variable on the probe
 # rows, to a relative 1e-12.
 aggregate_xtx_training_design <- function(model, newdata, frame_names, predvars, env, probe) {
-    if (!"output" %in% names(formals(aggregate_xtx_fun("design_matrix")))) {
-        return(NULL)
-    }
     frame <- if (is.list(model)) model[["model"]] else NULL
     if (!is.data.frame(frame) || nrow(frame) != nrow(newdata) ||
         !all(frame_names %in% names(frame))) {
@@ -445,33 +441,33 @@ aggregate_xtx_training_design <- function(model, newdata, frame_names, predvars,
             }
         }
     }
-    tryCatch(aggregate_xtx_fun("design_matrix")(model), error = function(e) NULL)
+    tryCatch(xtx::design_matrix(model), error = function(e) NULL)
 }
 
 
 # The values of the frame variables that depend on `side$name`, computed as
 # model.frame() would from the predvars, for xtx's design_replace().
-aggregate_xtx_values <- function(xb, side, nd_full) {
+aggregate_xtx_values <- function(ds, side, nd_full) {
     out <- list()
     vals <- stats::setNames(aggregate_side_values(side), side$name)
     single <- all(lengths(vals) == 1L)
-    for (i in seq_along(xb$predvars)) {
-        expr <- xb$predvars[[i]]
+    for (i in seq_along(ds$predvars)) {
+        expr <- ds$predvars[[i]]
         av <- all.vars(expr)
         if (!any(side$name %in% av)) {
             next
         }
-        nm <- xb$frame_names[i]
+        nm <- ds$frame_names[i]
         if (single && all(av %in% side$name)) {
             env <- vals[av]
         } else {
             env <- nd_full()
         }
-        val <- tryCatch(eval(expr, env, xb$env), error = function(e) NULL)
+        val <- tryCatch(eval(expr, env, ds$env), error = function(e) NULL)
         if (is.null(val)) {
             return(sprintf("xtx value: %s", nm))
         }
-        old <- xb$dvars[[nm]]
+        old <- ds$dvars[[nm]]
         if (is.factor(old)) {
             val <- factor(as.character(val), levels = levels(old))
             class(val) <- class(old)
@@ -496,87 +492,17 @@ aggregate_xtx_values <- function(xb, side, nd_full) {
 }
 
 
-aggregate_evaluate_xtx <- function(side, newdata, xb, need_se) {
-    n <- nrow(newdata)
-    one_value <- all(lengths(aggregate_side_values(side)) == 1L)
-    # `newdata` with the variables replaced, on some rows or all of them. The
-    # full copy is only made when a frame variable needs it (a value per row,
-    # or a transformation of several variables).
-    side_data <- function(rows = NULL) {
-        nd <- if (is.null(rows)) data.table::copy(newdata) else newdata[rows]
-        comparisons_data_clean(aggregate_side_set(nd, side, rows))
-    }
-    full <- NULL
-    nd_full <- function() {
-        if (is.null(full)) {
-            full <<- side_data()
-        }
-        full
-    }
-    nd_probe <- side_data(xb$probe)
-    if (one_value && length(side$name) > 0) {
-        cleaned <- lapply(side$name, function(nm) nd_probe[[nm]][1L])
-        side$value <- if (length(side$name) == 1L) cleaned[[1L]] else cleaned
-    }
-
-    values <- aggregate_xtx_values(xb, side, nd_full)
-    if (is.character(values)) {
-        return(values)
-    }
-    D <- if (length(values) == 0) {
-        xb$D0
-    } else {
-        tryCatch(aggregate_xtx_fun("design_replace")(xb$D0, values), error = function(e) NULL)
-    }
-    if (is.null(D)) {
-        return("xtx replace")
-    }
-    eta <- drop(D %*% xb$b_full)
-    if (length(eta) != n || anyNA(eta)) {
-        return("xtx linear predictor")
-    }
-    if (isTRUE(xb$spec$response_scale)) {
-        pred <- as.vector(xb$spec$family$linkinv(eta))
-        d <- if (need_se) as.vector(xb$spec$family$mu.eta(eta)) else NULL
-    } else {
-        pred <- eta
-        d <- NULL
-    }
-    if (!all(is.finite(pred))) {
-        return("xtx missing predictions")
-    }
-
-    # The reported predictions must be the model's own.
-    idx <- xb$probe
-    args <- c(list(model = xb$model, type = xb$type, newdata = nd_probe), xb$dots)
-    ref <- tryCatch(do_call(get_predict_error, args), error = function(e) NULL)
-    if (!is.data.frame(ref) || nrow(ref) != length(idx) || "group" %in% colnames(ref) ||
-        !plan_replay_agrees(pred[idx], ref[["estimate"]])) {
-        return("xtx prediction check")
-    }
-    list(pred = pred, X = if (need_se) D else NULL, d = d)
-}
-
-
 # One side's contribution to the Jacobian rows of a block: the column sums of
 # the model matrix weighted by `w`, overall (1 x p) or within each `by` group
 # (G x p), over the coefficients `beta_names`.
-aggregate_side_jacobian <- function(X, w, group_id, n_groups, G, beta_names) {
-    if (inherits(X, "xtx_matrix")) {
-        if (n_groups == 1L) {
-            J <- t(crossprod(X, w))
-        } else {
-            codes <- structure(list(codes = group_id, G = n_groups), class = "xtx_codes")
-            J <- aggregate_xtx_fun("design_group_sums")(X, list(codes), w = w)[[1L]]$S
-        }
-        colnames(J) <- colnames(X)
-        return(J[, beta_names, drop = FALSE])
-    }
-    if (is.null(G)) {
-        crossprod(w, X)
+aggregate_side_jacobian <- function(X, w, group_id, n_groups, beta_names) {
+    J <- if (n_groups == 1L) {
+        t(crossprod(X, w))
     } else {
-        as.matrix(Matrix::crossprod(G * w, X))
+        mm_weighted_group_sums(X, n_groups, seq_len(nrow(X)), group_id, w)
     }
+    colnames(J) <- colnames(X)
+    J[, beta_names, drop = FALSE]
 }
 
 
@@ -628,8 +554,7 @@ comparisons_aggregate <- function(
     hypothesis,
     unconditional,
     inferences_method,
-    dots,
-    allow_xtx = TRUE) {
+    dots) {
     model <- mfx@model
     type <- mfx@type
 
@@ -714,22 +639,7 @@ comparisons_aggregate <- function(
         return("single row")
     }
 
-    xb <- if (!need_se) {
-        "xtx no vcov"
-    } else if (!allow_xtx) {
-        "xtx retry"
-    } else {
-        aggregate_xtx_setup(mfx, newdata, beta, spec, type, dots)
-    }
-    if (is.character(xb)) {
-        if (identical(getOption("marginaleffects_aggregate_backend"), "xtx")) {
-            return(xb)
-        }
-        aggregate_log(sprintf("backend dense (%s)", xb))
-        xb <- NULL
-    } else {
-        aggregate_log("backend xtx")
-    }
+    ctx <- aggregate_context(mfx, newdata, type, dots, need_se, beta, spec)
 
     weighted <- "marginaleffects_wts_internal" %in% colnames(newdata)
     w_all <- if (weighted) newdata[["marginaleffects_wts_internal"]] else NULL
@@ -751,27 +661,13 @@ comparisons_aggregate <- function(
     } else {
         split(seq_len(n), factor(group_id, levels = seq_len(n_groups)))
     }
-    G <- NULL
-    if (need_se && n_groups > 1L && is.null(xb)) {
-        G <- Matrix::sparseMatrix(
-            i = seq_len(n),
-            j = group_id,
-            x = 1,
-            dims = c(n, n_groups)
-        )
-    }
-
     cache <- new.env(parent = emptyenv())
     evaluate <- function(side) {
         key <- aggregate_side_key(side)
         if (!is.null(key) && exists(key, envir = cache, inherits = FALSE)) {
             return(get(key, envir = cache, inherits = FALSE))
         }
-        res <- if (is.null(xb)) {
-            aggregate_evaluate(side, newdata, mfx, type, beta, spec, need_se, dots)
-        } else {
-            aggregate_evaluate_xtx(side, newdata, xb, need_se)
-        }
+        res <- aggregate_evaluate(side, newdata, ctx, need_se)
         if (!is.null(key) && !is.character(res)) {
             assign(key, res, envir = cache)
         }
@@ -812,7 +708,7 @@ comparisons_aggregate <- function(
                 if (!is.null(base)) {
                     wv <- wv * base
                 }
-                S <- aggregate_side_jacobian(ev$X, wv, group_id, n_groups, G, names(beta))
+                S <- aggregate_side_jacobian(ev$X, wv, group_id, n_groups, names(beta))
                 if (!is.null(key)) {
                     assign(key, S, envir = side_sums)
                 }
@@ -820,7 +716,7 @@ comparisons_aggregate <- function(
             return(cg * S)
         }
         w <- if (is.null(ev$d)) grad else grad * ev$d
-        aggregate_side_jacobian(ev$X, w, group_id, n_groups, G, names(beta))
+        aggregate_side_jacobian(ev$X, w, group_id, n_groups, names(beta))
     }
 
     est_list <- vector("list", length(blocks))
@@ -1032,8 +928,7 @@ predictions_aggregate <- function(
     vcov,
     type,
     df,
-    dots,
-    allow_xtx = TRUE) {
+    dots) {
     model <- mfx@model
     if (!identical(mfx@calling_function, "predictions")) {
         return("calling function")
@@ -1143,36 +1038,13 @@ predictions_aggregate <- function(
     beta <- se_setup$beta
     spec <- se_setup$spec
 
-    xb <- if (!need_se) {
-        "xtx no vcov"
-    } else if (!allow_xtx) {
-        "xtx retry"
-    } else {
-        aggregate_xtx_setup(mfx, newdata, beta, spec, type, dots)
-    }
-    if (is.character(xb)) {
-        if (identical(getOption("marginaleffects_aggregate_backend"), "xtx")) {
-            return(xb)
-        }
-        aggregate_log(sprintf("backend dense (%s)", xb))
-        xb <- NULL
-    } else {
-        aggregate_log("backend xtx")
-    }
-    G <- NULL
-    if (need_se && n_groups > 1L && is.null(xb)) {
-        G <- Matrix::sparseMatrix(i = seq_len(n), j = group_id, x = 1, dims = c(n, n_groups))
-    }
+    ctx <- aggregate_context(mfx, newdata, type, dots, need_se, beta, spec)
 
     est_cells <- vector("list", length(sides))
     jac_cells <- vector("list", length(sides))
     for (k in seq_along(sides)) {
         side <- sides[[k]]
-        ev <- if (is.null(xb)) {
-            aggregate_evaluate(side, newdata, mfx, type, beta, spec, need_se, dots)
-        } else {
-            aggregate_evaluate_xtx(side, newdata, xb, need_se)
-        }
+        ev <- aggregate_evaluate(side, newdata, ctx, need_se)
         if (is.character(ev)) {
             return(ev)
         }
@@ -1182,7 +1054,7 @@ predictions_aggregate <- function(
             if (weighted) {
                 wv <- wv * w_all
             }
-            jac_cells[[k]] <- aggregate_side_jacobian(ev$X, wv, group_id, n_groups, G, names(beta)) / cell_w
+            jac_cells[[k]] <- aggregate_side_jacobian(ev$X, wv, group_id, n_groups, names(beta)) / cell_w
         }
     }
     # One row per (side, group). Columns come from replicated rows of the

@@ -9,7 +9,7 @@ get_predict.rq <- function(
     insight::check_if_installed("quantreg")
 
     MM <- attr(newdata, "marginaleffects_model_matrix")
-    if (isTRUE(checkmate::check_matrix(MM))) {
+    if (is_model_matrix(MM)) {
         beta <- get_coef(model)
         eta <- drop(MM %*% beta)
         if (isTRUE(checkmate::check_numeric(eta, len = nrow(newdata)))) {

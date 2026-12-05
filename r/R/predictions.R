@@ -324,7 +324,7 @@ predictions <- function(
     agg_mode <- aggregate_mode()
     fast <- NULL
     if (!identical(agg_mode, "off")) {
-        fast <- aggregate_with_retry(function(allow_xtx) predictions_aggregate(
+        fast <- predictions_aggregate(
             mfx = mfx,
             variables = variables,
             by = by,
@@ -334,9 +334,8 @@ predictions <- function(
             vcov = vcov,
             type = prediction_type,
             df = df,
-            dots = dots,
-            allow_xtx = allow_xtx
-        ))
+            dots = dots
+        )
         if (is.character(fast)) {
             aggregate_log(sprintf("predictions fallback: %s", fast))
             fast <- NULL

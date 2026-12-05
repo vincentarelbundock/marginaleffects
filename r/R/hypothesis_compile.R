@@ -753,7 +753,9 @@ hypothesis_stage_pullback <- function(hyp, J, at = NULL) {
     # as matrices, and the pullback applies t(H) in O(np) instead. It is exact,
     # so no numeric-stage provenance attaches.
     if (is.function(hyp$pullback)) {
-        out <- tryCatch(as.matrix(hyp$pullback(J)), error = function(e) NULL)
+        # (the structured closures work on a dense matrix: mm_dense() is J
+        # itself unless J is an xtx design)
+        out <- tryCatch(as.matrix(hyp$pullback(mm_dense(J))), error = function(e) NULL)
         if (!isTRUE(checkmate::check_matrix(out, mode = "numeric"))) {
             return(NULL)
         }
