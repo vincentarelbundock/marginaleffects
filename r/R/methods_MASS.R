@@ -36,6 +36,29 @@ get_group_names.polr <- function(model, ...) {
 }
 
 
+# With `newdata`, `predict.polr()` leaves the offset out of the linear
+# predictor, which gives wrong estimates. `get_predict()` always supplies
+# `newdata`, so models with an offset are rejected.
+sanity_polr_offset <- function(model) {
+    if (model_has_effective_offset(model)) {
+        stop_sprintf("`polr` models with an offset are not supported, because `MASS::predict.polr()` ignores the offset when `newdata` is supplied.")
+    }
+    invisible(model)
+}
+
+
+#' @include sanity_model.R
+#' @rdname sanitize_model_specific
+#' @export
+sanitize_model_specific.polr <- function(model, calling_function = NULL, ...) {
+    # `hypotheses()` on a model tests its coefficients, without predictions.
+    if (!identical(calling_function, "hypotheses")) {
+        sanity_polr_offset(model)
+    }
+    return(model)
+}
+
+
 #' @include get_predict.R
 #' @rdname get_predict
 #' @export
@@ -45,6 +68,9 @@ get_predict.polr <- function(
     type = "probs",
     mfx = NULL,
     ...) {
+    # Direct callers bypass `sanitize_model_specific.polr()`.
+    sanity_polr_offset(model)
+
     calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
     type <- sanitize_type(model, type, calling_function = calling_function)
 

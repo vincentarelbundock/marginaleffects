@@ -22,6 +22,9 @@ sanitize_model_specific(
 ## S3 method for class 'DirichletRegModel'
 sanitize_model_specific(model, calling_function = "marginaleffects", ...)
 
+## S3 method for class 'polr'
+sanitize_model_specific(model, calling_function = NULL, ...)
+
 ## S3 method for class 'glimML'
 sanitize_model_specific(model, ...)
 

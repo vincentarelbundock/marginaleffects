@@ -91,17 +91,24 @@ validate_unconditional_model_support <- function(model, kind) {
         stop_sprintf(msg, primary_class)
     }
 
-    # `glm_weightit` (and its `lm_weightit` alias, which shares the class) is
-    # included because `WeightIt` supplies `estfun()` and `bread()` methods
-    # that already fold the weight-estimation correction into the
-    # outcome-coefficient scores, so `scores %*% bread` is a complete influence
-    # function in the convention used by `get_unconditional_beta_dot()`. The
-    # multi-equation siblings `multinom_weightit` and `ordinal_weightit` are
-    # deliberately excluded: their grouped estimate tables index past the
-    # length of the row IDs, which silently drops the empirical-distribution
-    # term for every group after the first. `coxph_weightit` is rejected by the
-    # survival guard above.
-    if (isTRUE(primary_class %in% c("lm", "glm", "svyglm", "glm_weightit"))) {
+    # `glm_weightit` (and its `lm_weightit` alias, which shares the class),
+    # `multinom_weightit`, and `ordinal_weightit` are included because
+    # `WeightIt` supplies `estfun()` and `bread()` methods that already fold
+    # the weight-estimation correction into the outcome-coefficient scores, so
+    # `scores %*% bread` is a complete influence function in the convention
+    # used by `get_unconditional_beta_dot()`. `nnet::multinom()` and
+    # `MASS::polr()` are maximum-likelihood fits whose `sandwich` scores and
+    # breads are named like their coefficients, cutpoints included for `polr`.
+    # Multinomial and ordinal models return one block of predictions per
+    # outcome level; `sanitize_unconditional_plan()` maps each block back to
+    # the source rows. `coxph_weightit` is rejected by the survival guard above.
+    weightit_classes <- c("glm_weightit", "multinom_weightit", "ordinal_weightit")
+    categorical_classes <- c("multinom", "polr")
+    supported <- c("lm", "glm", "svyglm", weightit_classes, categorical_classes)
+    if (isTRUE(primary_class %in% categorical_classes)) {
+        validate_unconditional_categorical_fit(model)
+    }
+    if (isTRUE(primary_class %in% supported)) {
         return(invisible(TRUE))
     }
 
@@ -132,7 +139,8 @@ validate_unconditional_model_support <- function(model, kind) {
     reason <- paste0(
         "only explicitly validated model classes are supported. ",
         "Currently supported classes include `lm`, `glm`, `svyglm`, ",
-        "`glm_weightit`, and selected `fixest` models"
+        "`glm_weightit`, `multinom_weightit`, `ordinal_weightit`, `multinom`, ",
+        "`polr`, and selected `fixest` models"
     )
     msg <- paste0(
         "`vcov = \"unconditional\"` is not currently supported for models ",
@@ -143,6 +151,79 @@ validate_unconditional_model_support <- function(model, kind) {
         class(model)[1],
         reason
     )
+}
+
+
+# `nnet::multinom()` and `MASS::polr()` are supported by class, but some
+# options give a fit whose `sandwich` scores or bread do not describe the
+# estimator which was fitted, so `scores %*% bread` is not its influence
+# function. These options are rejected by name: checking that the scores sum
+# to zero would miss a penalized estimate which coincides with the unpenalized
+# one, and weights which are all equal.
+validate_unconditional_categorical_fit <- function(model) {
+    stop_fit <- function(what, why) {
+        stop_sprintf(
+            "`vcov = \"unconditional\"` does not support %s: %s",
+            what,
+            why
+        )
+    }
+
+    if (identical(class(model)[1], "multinom")) {
+        # The scores and the Hessian are those of the unpenalized likelihood.
+        decay <- model[["decay"]]
+        if (is.numeric(decay) && any(decay != 0)) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with a `decay` penalty",
+                "the scores and Hessian behind the standard errors ignore the penalty. Use a bootstrap method instead."
+            )
+        }
+
+        # `summ` sorts or collapses the observations before fitting, so the
+        # residuals in the scores are not in the order of the model data. It
+        # is only stored in the call; one which cannot be evaluated is
+        # treated as set.
+        summ <- model[["call"]][["summ"]]
+        if (!is.null(summ)) {
+            env <- tryCatch(environment(stats::formula(model)), error = function(e) NULL)
+            summ <- tryCatch(
+                eval(summ, envir = if (is.environment(env)) env else parent.frame()),
+                error = function(e) NA
+            )
+            if (!isTRUE(summ == 0)) {
+                stop_fit(
+                    "`nnet::multinom()` models fitted with the `summ` argument",
+                    "it sorts or collapses the observations, so the scores no longer match the rows of the data. Refit with `summ = 0`, the default."
+                )
+            }
+        }
+
+        # `sandwich::estfun()` reads the weights from the model frame, but
+        # `model.frame.multinom()` rebuilds a frame which was not stored
+        # without them, and the scores come out unweighted.
+        wts <- model[["weights"]]
+        if (is.numeric(wts) && any(wts != 1) && is.null(model[["model"]])) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with `weights`, unless the model frame is stored",
+                "otherwise the scores ignore the weights. Refit with `model = TRUE`."
+            )
+        }
+    }
+
+    if (identical(class(model)[1], "polr")) {
+        # `sandwich::bread.polr()` scales by `model$n`, the sum of the
+        # weights, where the influence function needs the number of rows.
+        n_rows <- NROW(model[["fitted.values"]])
+        n_wts <- model[["n"]]
+        if (is.numeric(n_wts) && !isTRUE(all.equal(n_wts, n_rows, tolerance = 1e-8))) {
+            stop_fit(
+                "`MASS::polr()` models fitted with `weights` which do not sum to the number of observations",
+                "the standard errors would depend on the scale of the weights. Rescale the weights to sum to the number of rows, which leaves the estimates unchanged, or use a bootstrap method."
+            )
+        }
+    }
+
+    invisible(TRUE)
 }
 
 
@@ -270,29 +351,74 @@ sanitize_unconditional_plan <- function(
     modeldata,
     n,
     n_estimates,
-    allow_mismatch = character()) {
+    allow_mismatch = character(),
+    map = NULL) {
 
-    source <- if (identical(plan$kind, "predictions")) {
-        plan$predict_args$newdata
+    if (identical(plan$kind, "predictions")) {
+        source <- plan$predict_args$newdata
+        n_pred <- plan$n_pred
     } else {
-        plan$predict_args$original
-    }
-    if (identical(plan$kind, "predictions") && !is.null(plan$keep)) {
-        source <- source[plan$keep, , drop = FALSE]
+        source <- plan$predict_args$original
+        n_pred <- length(plan$baseline_hi)
     }
 
     msg <- paste0(
         "`vcov = \"unconditional\"` requires effects evaluated over ",
         "original model-data rows, a subset of original rows with valid ",
-        "row IDs, or a full counterfactual grid that preserves `rowidcf`."
+        "row IDs, or a full counterfactual grid that preserves `rowidcf`. ",
+        "To target a subset of the model data, such as the treated units, ",
+        "use `newdata = subset(...)` or `by`."
     )
+
+    # `original` is NULL for `cross = TRUE` comparisons.
+    if (!inherits(source, "data.frame")) {
+        stop_sprintf(msg)
+    }
+
+    # Map every prediction row to the source row it was computed from. Models
+    # with several outcome levels return one block of predictions per level,
+    # each repeating the source rows in order; this is the layout `add_rowid()`
+    # assumes, and it has been checked for the classes below. Any other model
+    # must return one prediction per source row. Mapping before `keep` matters
+    # because `keep` indexes prediction rows, not source rows.
+    n_source <- nrow(source)
+    block_classes <- c("multinom", "polr", "multinom_weightit", "ordinal_weightit")
+    if (length(n_pred) != 1L || n_pred == n_source) {
+        source_idx <- seq_len(n_source)
+    } else if (
+        isTRUE(class(model)[1] %in% block_classes) &&
+            n_source > 0L &&
+            n_pred %% n_source == 0L
+    ) {
+        source_idx <- rep(seq_len(n_source), times = n_pred %/% n_source)
+    } else {
+        stop_sprintf(
+            paste0(
+                "`vcov = \"unconditional\"` is not supported for models of class `%s` ",
+                "with this `type`: the model returned %d predictions for %d rows of ",
+                "`newdata`, and they cannot be mapped to rows of the model data. ",
+                "Supported multi-outcome classes are `multinom`, `polr`, ",
+                "`multinom_weightit`, and `ordinal_weightit`."
+            ),
+            class(model)[1],
+            n_pred,
+            n_source
+        )
+    }
+    if (identical(plan$kind, "predictions") && !is.null(plan$keep)) {
+        source_idx <- source_idx[plan$keep]
+    }
+    used <- unique(source_idx)
+
     rowid <- resolve_unconditional_rowid(
-        source,
+        source[used, , drop = FALSE],
         n,
         modeldata = modeldata,
         allow_mismatch = allow_mismatch,
-        message = msg
+        message = msg,
+        map = map
     )
+    rowid <- rowid[match(source_idx, used)]
 
     validate_unconditional_plan_target(plan)
     validate_unconditional_fixest_plan(model, plan)
@@ -317,95 +443,47 @@ get_unconditional_allow_mismatch <- function(mfx, variables = NULL) {
 }
 
 
+# Map the evaluation rows `x` to model-data rows, or stop with `message`. See
+# `match_modelrows()`. Candidates: the map recorded for a `subset()` or
+# `filter()` call (`map`), `rowidcf` in a full counterfactual grid, and
+# `rowid`. Columns in `allow_mismatch` are varied by the estimand and are not
+# compared. Identical rows of the model data are not interchangeable here,
+# since their scores can differ in columns that are not compared, so value
+# matching gives up on them.
 resolve_unconditional_rowid <- function(
     x,
     n,
     modeldata = NULL,
     allow_mismatch = character(),
-    message = NULL) {
+    message = NULL,
+    map = NULL) {
 
     if (is.null(message)) {
         message <- "`vcov = \"unconditional\"` currently requires evaluation rows to map to the original model data."
     }
-    out <- NULL
 
-    common <- character()
-    if (!is.null(modeldata)) {
-        ignored <- c(
-            "rowid",
-            "rowidcf",
-            "marginaleffects_wts_internal",
-            "rowid_dedup"
-        )
-        common <- intersect(colnames(x), colnames(modeldata))
-        common <- setdiff(common, c(ignored, allow_mismatch))
-    }
+    ignored <- c("rowid", "rowidcf", "marginaleffects_wts_internal", "rowid_dedup")
+    cols <- setdiff(colnames(x), c(ignored, allow_mismatch))
 
-    rowid_cols <- intersect(c("rowidcf", "rowid"), colnames(x))
-    for (rowid_col in rowid_cols) {
-        candidate <- as.integer(x[[rowid_col]])
-        if (anyNA(candidate) || !all(candidate %in% seq_len(n))) {
-            next
-        }
-        if (identical(rowid_col, "rowidcf") &&
-            length(allow_mismatch) == 0L &&
-            !setequal(unique(candidate), seq_len(n))) {
-            next
-        }
-        if (is.null(modeldata)) {
-            out <- candidate
-        } else {
-            matches <- vapply(common, function(column) {
-                isTRUE(all.equal(
-                    x[[column]],
-                    modeldata[[column]][candidate],
-                    check.attributes = FALSE
-                ))
-            }, logical(1))
-            if (all(matches)) {
-                out <- candidate
-            }
-        }
-        if (!is.null(out)) {
-            break
+    candidates <- list(list(rows = modelrows_from_map(map, x), cols = cols))
+    if ("rowidcf" %in% colnames(x)) {
+        # Without varied variables, a grid must cover every model-data row.
+        rowidcf <- x[["rowidcf"]]
+        full <- length(allow_mismatch) > 0L ||
+            (is.numeric(rowidcf) && setequal(unique(rowidcf), seq_len(n)))
+        if (full) {
+            candidates[[length(candidates) + 1]] <- list(rows = rowidcf, cols = cols)
         }
     }
-
-    if (is.null(out) && !is.null(modeldata)) {
-        matched <- match_unconditional_source_modeldata(
-            x,
-            modeldata,
-            common = common)
-        if (!is.null(matched)) {
-            out <- matched
-        }
+    if ("rowid" %in% colnames(x)) {
+        candidates[[length(candidates) + 1]] <- list(rows = x[["rowid"]], cols = cols)
     }
 
-    if (is.null(out) || anyNA(out) || any(out < 1L) || any(out > n)) {
+    out <- match_modelrows(x, modeldata, candidates, cols = cols, duplicates = "unique")
+    if (is.null(out)) {
         stop_sprintf(message)
     }
-    as.integer(out)
-}
-
-
-match_unconditional_source_modeldata <- function(source, modeldata, common) {
-    source <- data.table::as.data.table(source)
-    modeldata <- data.table::as.data.table(modeldata)
-    if (length(common) == 0) {
-        return(NULL)
-    }
-
-    model_keys <- data.table::copy(modeldata[, common, with = FALSE])
-    if (anyDuplicated(model_keys, by = common) > 0) {
-        return(NULL)
-    }
-    model_keys[, ".marginaleffects_unconditional_rowid" := seq_len(.N)]
-    source_keys <- source[, common, with = FALSE]
-    out <- model_keys[source_keys, on = common][[".marginaleffects_unconditional_rowid"]]
-    if (length(out) != nrow(source) || anyNA(out)) {
-        return(NULL)
-    }
-    as.integer(out)
+    out
 }
 
 

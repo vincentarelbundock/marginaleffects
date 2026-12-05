@@ -935,3 +935,159 @@ if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") 
 
     options(old)
 }
+
+
+# `vcov = "unconditional"` with `newdata = subset(...)` failed when the model
+# data held duplicated rows: a subset's `rowid` restarts at 1, and the value
+# matcher refuses duplicated rows. The rows of a `subset()` call are now traced
+# back to the model data, so the result matches the subgroup of `by`. PR #1793.
+set.seed(1)
+dat_dup <- mtcars[c(1:32, 1:10), c("am", "hp", "wt", "vs")]
+dat_dup <- dat_dup[sample(nrow(dat_dup)), ]
+rownames(dat_dup) <- NULL
+mod_dup <- suppressWarnings(glm(vs ~ am * hp + wt, data = dat_dup, family = binomial))
+ref <- avg_comparisons(mod_dup, variables = "hp", by = "am", vcov = "unconditional")
+ref <- ref[ref$am == 1, ]
+att <- avg_comparisons(mod_dup, variables = "hp", newdata = subset(am == 1), vcov = "unconditional")
+expect_equivalent(att$estimate, ref$estimate, tolerance = 1e-10)
+expect_equivalent(att$std.error, ref$std.error, tolerance = 1e-10)
+
+# The row map does not modify a data.table by reference.
+dt_dup <- data.table::as.data.table(dat_dup)
+mod_dt <- suppressWarnings(glm(vs ~ am * hp + wt, data = dt_dup, family = binomial))
+att_dt <- avg_comparisons(mod_dt, variables = "hp", newdata = subset(am == 1), vcov = "unconditional")
+expect_equivalent(att_dt$std.error, ref$std.error, tolerance = 1e-10)
+expect_equal(colnames(dt_dup), c("am", "hp", "wt", "vs"))
+
+# A model-data column with the name of the internal row tag is kept, not used
+# as row numbers.
+dat_tag <- transform(dat_dup, marginaleffects_modelrow_internal = 999L)
+mod_tag <- suppressWarnings(glm(vs ~ am * hp + wt, data = dat_tag, family = binomial))
+mfx_tag <- attr(avg_predictions(mod_tag, newdata = subset(am == 1)), "marginaleffects")
+expect_true("marginaleffects_modelrow_internal" %in% colnames(mfx_tag@newdata))
+expect_null(mfx_tag@newdata_modelrow)
+
+# `inferences(method = "fwb")` checks the recorded row map against the model
+# data before trusting it, as it does for `rowid` and `rowidcf`, and falls back
+# when the map is wrong.
+mfx_att <- attr(att, "marginaleffects")
+idx <- marginaleffects:::fwb_row_index(mfx_att)
+expect_equivalent(dat_dup[idx, c("am", "hp", "wt", "vs")], as.data.frame(mfx_att@newdata)[, c("am", "hp", "wt", "vs")])
+mfx_stale <- mfx_att
+mfx_stale@newdata_modelrow$index <- rev(mfx_stale@newdata_modelrow$index)
+expect_false(identical(marginaleffects:::fwb_row_index(mfx_stale), rev(idx)))
+expect_equivalent(
+    dat_dup[marginaleffects:::fwb_row_index(mfx_stale), c("am", "hp", "wt", "vs")],
+    as.data.frame(mfx_att@newdata)[, c("am", "hp", "wt", "vs")])
+
+# Objects saved before the row map existed lack its slot.
+mfx_old <- mfx_att
+attr(mfx_old, "newdata_modelrow") <- NULL
+expect_null(marginaleffects:::get_newdata_modelrow(mfx_old))
+expect_equivalent(marginaleffects:::fwb_row_index(mfx_old), idx)
+
+# Aggregating scalar comparisons over a group with an infinite weight errored
+# with "missing value where TRUE/FALSE needed", because `Inf / Inf` is NaN. The
+# group gets zero influence, as before the influence values were stored
+# sparsely.
+n_agg <- 5
+phi_agg <- marginaleffects:::new_unconditional_sparse_phi(1:2, list(rnorm(n_agg), rnorm(n_agg)), n_agg)
+agg <- list(n = 1L, weighted = TRUE, blocks = list(list(
+    idx = matrix(1:2, ncol = 1), w = matrix(c(Inf, 1), ncol = 1), cols = list(1L))))
+out <- marginaleffects:::get_unconditional_aggregate_phi(
+    agg, base_est = c(1, 2), rowid = c(NA_integer_, NA_integer_), n = n_agg, base_phi = phi_agg)
+expect_equivalent(out, matrix(0, n_agg, 1))
+
+
+# `inferences(method = "fwb")` after `newdata = subset(...)` on a factor treated
+# the averaging as fixed, and failed with `wts`. `predictions()` pads `newdata`
+# with a row for each factor level the subset lacks, and those rows are not
+# rows of the model data. The other rows now reweight the averaging.
+if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") {
+    old <- options(marginaleffects_fwb_newdata_fixed = TRUE)
+    set.seed(1)
+    dat_pad <- transform(mtcars, cyl = factor(cyl), uw = runif(32, 0.5, 2))
+    mod_pad <- lm(mpg ~ hp + cyl, dat_pad)
+    p <- avg_predictions(mod_pad, newdata = subset(cyl == "4"))
+    expect_true(any(attr(p, "marginaleffects")@newdata$rowid < 0))
+
+    # same draws as a bootstrap which reweights the rows of the subset
+    stat <- function(data, w) {
+        fit <- lm(mpg ~ hp + cyl, data = data, weights = w)
+        k <- data$cyl == "4"
+        sum(w[k] * predict(fit, data)[k]) / sum(w[k])
+    }
+    set.seed(48103)
+    ref <- fwb::fwb(dat_pad, stat, R = 20, verbose = FALSE)
+    set.seed(48103)
+    x <- fixed_warning(inferences(p, method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(ref$t))
+    expect_equivalent(x$out$estimate, p$estimate)
+    set.seed(48103)
+    x <- fixed_warning(inferences(
+        avg_predictions(mod_pad, newdata = subset(dat_pad, cyl == "4")),
+        method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(ref$t))
+
+    # with `by`
+    stat <- function(data, w) {
+        fit <- lm(mpg ~ hp + cyl, data = data, weights = w)
+        pred <- predict(fit, data)
+        sapply(0:1, function(a) {
+            k <- data$cyl != "8" & data$am == a
+            sum(w[k] * pred[k]) / sum(w[k])
+        })
+    }
+    set.seed(48103)
+    ref <- fwb::fwb(dat_pad, stat, R = 20, verbose = FALSE)
+    set.seed(48103)
+    x <- fixed_warning(inferences(
+        avg_predictions(mod_pad, newdata = subset(cyl != "8"), by = "am"),
+        method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(t(ref$t)))
+
+    # with `wts`
+    stat <- function(data, w) {
+        fit <- lm(mpg ~ hp + cyl, data = data, weights = w)
+        k <- data$cyl == "4"
+        sum(w[k] * data$uw[k] * predict(fit, data)[k]) / sum(w[k] * data$uw[k])
+    }
+    set.seed(48103)
+    ref <- fwb::fwb(dat_pad, stat, R = 20, verbose = FALSE)
+    set.seed(48103)
+    x <- fixed_warning(inferences(
+        avg_predictions(mod_pad, newdata = subset(cyl == "4"), wts = "uw"),
+        method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(ref$t))
+
+    options(old)
+}
+
+
+# The row numbers which trace a `subset()` or `filter()` call back to the model
+# data were a temporary column of the data the call was evaluated on. A
+# predicate over every column, such as `if_all(everything(), ...)`, tested that
+# column too and selected other rows, with or without `vcov`. PR #1793.
+if (requiet("dplyr")) {
+    set.seed(1)
+    dat_all <- data.frame(y = rnorm(100, 50), x = rnorm(100, 50))
+    mod_all <- lm(y ~ x, data = dat_all)
+    p <- predictions(mod_all, newdata = filter(if_all(everything(), ~ .x > 10)), vcov = FALSE)
+    expect_equal(nrow(p), 100)
+    p <- predictions(mod_all, newdata = filter(if_all(where(is.numeric), ~ .x > 10)), vcov = FALSE)
+    expect_equal(nrow(p), 100)
+    p <- avg_predictions(mod_all, newdata = filter(if_all(everything(), ~ .x > 10)), vcov = "unconditional")
+    ref <- avg_predictions(mod_all, vcov = "unconditional")
+    expect_equivalent(p$estimate, ref$estimate, tolerance = 1e-10)
+    expect_equivalent(p$std.error, ref$std.error, tolerance = 1e-10)
+
+    # A predicate which does not test every column still records the rows.
+    att_filter <- avg_comparisons(mod_dup, variables = "hp", newdata = filter(am == 1), vcov = "unconditional")
+    expect_equivalent(att_filter$estimate, att$estimate, tolerance = 1e-10)
+    expect_equivalent(att_filter$std.error, att$std.error, tolerance = 1e-10)
+    expect_false(is.null(attr(att_filter, "marginaleffects")@newdata_modelrow))
+}

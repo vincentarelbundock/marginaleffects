@@ -62,6 +62,20 @@ pad <- function(model, newdata) {
     }
 }
 
+# Drop the rows `pad()` added to `newdata`.
+unpad_newdata <- function(newdata) {
+    if (!inherits(newdata, "data.frame") || !is.numeric(newdata[["rowid"]])) {
+        return(newdata)
+    }
+    rowid <- newdata[["rowid"]]
+    idx <- is.na(rowid) | rowid > 0
+    if (all(idx)) {
+        return(newdata)
+    }
+    newdata[idx, , drop = FALSE]
+}
+
+
 # unpad
 unpad <- function(out, draws) {
     if (!"rowid" %in% colnames(out)) {
