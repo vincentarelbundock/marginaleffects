@@ -8,9 +8,12 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     # Get modeldata from mfx object
     modeldata <- mfx@modeldata
 
-    # Ensure parameters are embedded in the call, not just references
+    # Ensure parameters are embedded in the call, not just references. The rows
+    # `pad()` added for missing factor levels are left out: they are not rows
+    # of the model data, `wts` holds no weight for them, and the replayed call
+    # pads again.
     if (!is.null(mfx@newdata)) {
-        call_mfx[["newdata"]] <- mfx@newdata
+        call_mfx[["newdata"]] <- unpad_newdata(mfx@newdata)
     }
     if (!is.null(mfx@comparison)) {
         call_mfx[["comparison"]] <- mfx@comparison
@@ -131,13 +134,14 @@ fwb_is_averaged <- function(mfx) {
 
 
 # Map each row of `newdata` to its row in the model data, or return NULL when
-# some rows of `newdata` are not rows of the model data. See
+# some rows of `newdata` are not rows of the model data. The rows `pad()`
+# added are left out, as in the call `inferences_fwb()` replays. See
 # `match_modelrows()`. Candidates: the map recorded for a `subset()` or
 # `filter()` call, `rowidcf` in a counterfactual grid, and `rowid` when
 # `newdata` is the model data. Identical rows of the model data are paired one
 # to one: each keeps its own bootstrap weight.
 fwb_row_index <- function(mfx) {
-    newdata <- mfx@newdata
+    newdata <- unpad_newdata(mfx@newdata)
     modeldata <- mfx@modeldata
     if (!inherits(newdata, "data.frame") || !inherits(modeldata, "data.frame")) {
         return(NULL)

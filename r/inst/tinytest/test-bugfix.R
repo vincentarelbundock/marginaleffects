@@ -999,6 +999,75 @@ out <- marginaleffects:::get_unconditional_aggregate_phi(
 expect_equivalent(out, matrix(0, n_agg, 1))
 
 
+# `inferences(method = "fwb")` after `newdata = subset(...)` on a factor treated
+# the averaging as fixed, and failed with `wts`. `predictions()` pads `newdata`
+# with a row for each factor level the subset lacks, and those rows are not
+# rows of the model data. The other rows now reweight the averaging.
+if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") {
+    old <- options(marginaleffects_fwb_newdata_fixed = TRUE)
+    set.seed(1)
+    dat_pad <- transform(mtcars, cyl = factor(cyl), uw = runif(32, 0.5, 2))
+    mod_pad <- lm(mpg ~ hp + cyl, dat_pad)
+    p <- avg_predictions(mod_pad, newdata = subset(cyl == "4"))
+    expect_true(any(attr(p, "marginaleffects")@newdata$rowid < 0))
+
+    # same draws as a bootstrap which reweights the rows of the subset
+    stat <- function(data, w) {
+        fit <- lm(mpg ~ hp + cyl, data = data, weights = w)
+        k <- data$cyl == "4"
+        sum(w[k] * predict(fit, data)[k]) / sum(w[k])
+    }
+    set.seed(48103)
+    ref <- fwb::fwb(dat_pad, stat, R = 20, verbose = FALSE)
+    set.seed(48103)
+    x <- fixed_warning(inferences(p, method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(ref$t))
+    expect_equivalent(x$out$estimate, p$estimate)
+    set.seed(48103)
+    x <- fixed_warning(inferences(
+        avg_predictions(mod_pad, newdata = subset(dat_pad, cyl == "4")),
+        method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(ref$t))
+
+    # with `by`
+    stat <- function(data, w) {
+        fit <- lm(mpg ~ hp + cyl, data = data, weights = w)
+        pred <- predict(fit, data)
+        sapply(0:1, function(a) {
+            k <- data$cyl != "8" & data$am == a
+            sum(w[k] * pred[k]) / sum(w[k])
+        })
+    }
+    set.seed(48103)
+    ref <- fwb::fwb(dat_pad, stat, R = 20, verbose = FALSE)
+    set.seed(48103)
+    x <- fixed_warning(inferences(
+        avg_predictions(mod_pad, newdata = subset(cyl != "8"), by = "am"),
+        method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(t(ref$t)))
+
+    # with `wts`
+    stat <- function(data, w) {
+        fit <- lm(mpg ~ hp + cyl, data = data, weights = w)
+        k <- data$cyl == "4"
+        sum(w[k] * data$uw[k] * predict(fit, data)[k]) / sum(w[k] * data$uw[k])
+    }
+    set.seed(48103)
+    ref <- fwb::fwb(dat_pad, stat, R = 20, verbose = FALSE)
+    set.seed(48103)
+    x <- fixed_warning(inferences(
+        avg_predictions(mod_pad, newdata = subset(cyl == "4"), wts = "uw"),
+        method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(ref$t))
+
+    options(old)
+}
+
+
 # The row numbers which trace a `subset()` or `filter()` call back to the model
 # data were a temporary column of the data the call was evaluated on. A
 # predicate over every column, such as `if_all(everything(), ...)`, tested that
