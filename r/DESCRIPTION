@@ -201,6 +201,7 @@ Suggests:
     workflows,
     yaml,
     xgboost,
+    xtx,
     altdoc,
     knitr,
     quarto
@@ -270,6 +271,7 @@ Collate:
     'methods_Rchoice.R'
     'methods_WeightIt.R'
     'methods_aaa.R'
+    'model_matrix_shims.R'
     'methods_afex.R'
     'methods_aod.R'
     'methods_betareg.R'

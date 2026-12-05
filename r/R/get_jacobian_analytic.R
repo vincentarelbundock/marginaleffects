@@ -87,7 +87,19 @@ jacobian_analytic_comparison_exact <- function(
   pred_lo,
   plan
 ) {
-  out <- matrix(NA_real_, nrow = plan$n_comp, ncol = ncol(X_hi))
+  # Rowwise groups which together cover every row in order compose into one
+  # row-scaled combination, W_hi * X_hi + W_lo * X_lo: no per-group copies,
+  # and a lazy Jacobian when the model matrices are xtx designs. Any other
+  # layout assembles its rows one group at a time, densely.
+  rowwise <- identical(as.integer(plan$n_comp), nrow(X_hi)) &&
+    all(vapply(plan$groups, function(g) {
+      !isTRUE(g$scalar) && identical(as.integer(g$out_idx), as.integer(g$idx))
+    }, logical(1)))
+  if (rowwise) {
+    W_hi <- W_lo <- rep(NA_real_, nrow(X_hi))
+  } else {
+    out <- matrix(NA_real_, nrow = plan$n_comp, ncol = ncol(X_hi))
+  }
 
   for (g in plan$groups) {
     key <- g$fun_key
@@ -118,6 +130,12 @@ jacobian_analytic_comparison_exact <- function(
     w_hi <- if (is.null(d_hi)) grad$hi else grad$hi * d_hi[idx]
     w_lo <- if (is.null(d_lo)) grad$lo else grad$lo * d_lo[idx]
 
+    if (rowwise) {
+      W_hi[idx] <- w_hi
+      W_lo[idx] <- w_lo
+      next
+    }
+
     if (isTRUE(g$scalar)) {
       if (n_out != 1L) {
         return(NULL)
@@ -128,12 +146,18 @@ jacobian_analytic_comparison_exact <- function(
       if (n_out != length(idx)) {
         return(NULL)
       }
-      value <- X_hi[idx, , drop = FALSE] * w_hi +
-        X_lo[idx, , drop = FALSE] * w_lo
+      value <- mm_dense(X_hi[idx, , drop = FALSE]) * w_hi +
+        mm_dense(X_lo[idx, , drop = FALSE]) * w_lo
     }
     out[g$out_idx, ] <- value
   }
 
+  if (rowwise) {
+    if (anyNA(W_hi) || anyNA(W_lo)) {
+      return(NULL)
+    }
+    return(W_hi * X_hi + W_lo * X_lo)
+  }
   out
 }
 
@@ -212,13 +236,7 @@ jacobian_analytic_aggregate_contract <- function(M, agg, rows, cols, vals) {
   if (identical(as.integer(agg$n), 1L)) {
     return(matrix(jacobian_analytic_weighted_columns(M, rows, vals), nrow = 1L))
   }
-  W <- Matrix::sparseMatrix(
-    i = rows,
-    j = cols,
-    x = vals,
-    dims = c(nrow(M), agg$n)
-  )
-  as.matrix(Matrix::crossprod(W, M))
+  mm_weighted_group_sums(M, agg$n, rows, cols, vals)
 }
 
 
@@ -270,6 +288,9 @@ jacobian_analytic_hypothesis <- function(J, hyp, estimate_pre = NULL) {
     return(J)
   }
 
+  if (!is.matrix(J) && (is.function(hyp$pullback) && !identical(hyp$kind, "matrix"))) {
+    J <- mm_dense(J)
+  }
   res <- hypothesis_stage_pullback(hyp, J, at = estimate_pre)
   if (is.null(res)) {
     return(NULL)
@@ -505,8 +526,8 @@ compute_analytic_plan_jacobian <- function(
 
       align_matrix <- function(X) {
         if (
-          !isTRUE(checkmate::check_matrix(X, mode = "numeric")) ||
-            ncol(X) != length(beta) || !matrix_all_finite(X)
+          !is_model_matrix(X) ||
+            ncol(X) != length(beta) || !mm_all_finite(X)
         ) {
           return(NULL)
         }
@@ -520,7 +541,7 @@ compute_analytic_plan_jacobian <- function(
         if (identical(xnames, beta_names)) {
           X
         } else {
-          X[, beta_names, drop = FALSE]
+          mm_dense(X)[, beta_names, drop = FALSE]
         }
       }
 
@@ -742,16 +763,13 @@ compute_analytic_plan_jacobian <- function(
       # kernel: implementations which skip zero multiplicands can turn
       # 0 * Inf into 0 instead of NaN, so an Inf in a zero-weighted input row
       # is not guaranteed to surface here.
-      if (!matrix_all_finite(J)) {
+      if (!mm_all_finite(J)) {
         return(NULL)
       }
       # Cached model matrices may carry terms metadata such as `assign` and
       # `contrasts`. A Jacobian's contract includes only dimensions and names.
       numeric_stage <- isTRUE(attr(J, "marginaleffects_numeric_stage"))
-      attributes(J) <- list(
-        dim = dim(J),
-        dimnames = list(NULL, beta_names)
-      )
+      J <- mm_strip(J, beta_names)
       if (numeric_stage) {
         attr(J, "marginaleffects_numeric_stage") <- TRUE
       }

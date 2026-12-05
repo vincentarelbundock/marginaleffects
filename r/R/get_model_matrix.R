@@ -105,7 +105,7 @@ add_model_matrix_attribute <- function(mfx = NULL, newdata = NULL, model = NULL)
     # without paying the connection overhead of hush()/capture.output().
     MM <- suppressMessages(suppressWarnings(
         tryCatch(
-            get_model_matrix(model, newdata = nd, mfx = mfx),
+            mm_build(model, newdata = nd, mfx = mfx),
             error = function(e) NULL
         )
     ))
@@ -159,7 +159,7 @@ model_matrix_retry <- function(model, newdata, beta, error) {
         model = model
     )
     MM <- attr(newdata, "marginaleffects_model_matrix")
-    if (!isTRUE(checkmate::check_matrix(MM)) || ncol(MM) != length(beta)) {
+    if (!is_model_matrix(MM) || ncol(MM) != length(beta)) {
         stop(error)
     }
     return(newdata)
