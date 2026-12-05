@@ -119,7 +119,7 @@ std_error_from_jacobian <- function(J, V, object, ...) {
     }
 
     # Avoid constructing the full J V J' matrix when only its diagonal is used.
-    variances <- rowSums(tcrossprod(J, V) * J)
+    variances <- mm_quadratic_diagonal(J, V)
     # tiny negative variances are floating-point noise: clamp them to zero
     scale <- suppressWarnings(max(abs(variances), na.rm = TRUE))
     if (!is.finite(scale)) {

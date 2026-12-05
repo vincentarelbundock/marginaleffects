@@ -70,3 +70,13 @@ pred1 <- predictions(mod)
 pred2 <- predictions(mod, newdata = head(Kmenta))
 expect_predictions(mod, n_row = nrow(Kmenta))
 expect_predictions(mod, newdata = head(Kmenta), n_row = 6)
+
+# With AER loaded after ivreg, AER's terms.ivreg() rejects component = "full":
+# the analytic Jacobian failed and standard errors came from numerical
+# differences, off by about 6.5e-4 relative to the exact values (Stata).
+requiet("AER")
+data("Kmenta", package = "ivreg")
+mod_aer <- ivreg::ivreg(Q ~ P + D | D + F + A, data = Kmenta)
+mfx_aer <- avg_slopes(mod_aer, variables = c("P", "D"))
+expect_equal(attr(mfx_aer, "marginaleffects")@jacobian_method, "analytic")
+expect_equivalent(mfx_aer$std.error, c(0.0469436574579394, 0.096484291222002), tolerance = 1e-8)

@@ -78,27 +78,7 @@ get_comparisons_data <- function(
         rowid[[v$name]] <- tmp$rowid
     }
 
-    clean <- function(x) {
-        for (col in colnames(x)) {
-            # tobit1 introduces AsIs columns
-            if (inherits(x[[col]], "AsIs")) {
-                x[[col]] <- as.numeric(x[[col]])
-            }
-
-            # plm creates c("pseries", "numeric"), but when get_comparisons_data
-            # assigns +1 numeric, we lose the inheritance
-            if (inherits(x[[col]], "pseries")) {
-                x[[col]] <- as.numeric(x[[col]])
-            }
-
-            # strip labelled data which break rbindlist()
-            cl <- class(x[[col]])
-            if (length(cl) == 2 && cl[1] == "labelled") {
-                class(x[[col]]) <- class(x[[col]])[2]
-            }
-        }
-        return(x)
-    }
+    clean <- comparisons_data_clean
 
     lo <- lapply(lo, clean)
     hi <- lapply(hi, clean)
@@ -190,4 +170,29 @@ get_comparisons_data <- function(
     out <- list(lo = lo, hi = hi, original = original)
 
     return(out)
+}
+
+
+# Column cleanup applied to every contrast data set before stacking. Shared
+# with the aggregate path in R/comparisons_aggregate.R.
+comparisons_data_clean <- function(x) {
+    for (col in colnames(x)) {
+        # tobit1 introduces AsIs columns
+        if (inherits(x[[col]], "AsIs")) {
+            x[[col]] <- as.numeric(x[[col]])
+        }
+
+        # plm creates c("pseries", "numeric"), but when get_comparisons_data
+        # assigns +1 numeric, we lose the inheritance
+        if (inherits(x[[col]], "pseries")) {
+            x[[col]] <- as.numeric(x[[col]])
+        }
+
+        # strip labelled data which break rbindlist()
+        cl <- class(x[[col]])
+        if (length(cl) == 2 && cl[1] == "labelled") {
+            class(x[[col]]) <- class(x[[col]])[2]
+        }
+    }
+    return(x)
 }

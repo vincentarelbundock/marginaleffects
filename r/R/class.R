@@ -27,7 +27,7 @@ setClassUnion("logicalOrNULL", c("logical", "NULL"))
 #' @slot cross Boolean flag for cross-contrasts
 #' @slot df The degrees of freedom
 #' @slot eps Epsilon value for numerical derivatives
-#' @slot jacobian The jacobian matrix or NULL
+#' @slot jacobian The jacobian matrix, an xtx design, or NULL
 #' @slot jacobian_method String naming the differentiation path which produced
 #'   the jacobian: "analytic", "analytic+numeric_stage", "numeric", "custom",
 #'   or NULL
@@ -56,7 +56,8 @@ setClass(
         hypothesis_null = "ANY",
         hypothesis_direction = "ANY",
         inferences = "ANY",
-        jacobian = "matrixOrNULL",
+        # A dense matrix, an xtx design (see R/model_matrix_shims.R), or NULL.
+        jacobian = "ANY",
         jacobian_method = "characterOrNULL",
         model = "ANY",
         modeldata = "ANY", # TODO: lmerTest returns nfnGroupedData

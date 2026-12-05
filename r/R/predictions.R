@@ -259,6 +259,100 @@ predictions <- function(
 
     mfx@conf_level <- sanitize_conf_level(conf_level, ...)
 
+    prediction_type <- if (link_to_response) "link" else mfx@type
+
+    # Common path for the default and aggregate estimators: degrees of
+    # freedom, original data, simulation replay, and the final object.
+    finish <- function(tmp, mfx, plan, unpadded_newdata) {
+        mfx <- add_degrees_of_freedom(
+            mfx = mfx,
+            df = df,
+            by = by,
+            hypothesis = mfx@hypothesis,
+            vcov = vcov,
+            newdata = unpadded_newdata
+        )
+        if (unconditional && !unconditional_df_has_finite(mfx@df)) {
+            if ("df" %in% colnames(tmp)) {
+                tmp$df <- NULL
+            }
+        } else if (!is.null(mfx@df) && is.numeric(mfx@df)) {
+            tmp$df <- mfx@df
+        }
+
+        out <- data.table::data.table(tmp)
+        data.table::setDT(mfx@newdata)
+
+        out <- merge_original_data(out, mfx@newdata, by = by)
+
+        linv <- if (isTRUE(link_to_response)) {
+            tryCatch(insight::link_inverse(mfx@model), error = function(e) identity)
+        } else {
+            NULL
+        }
+
+        conf_int <- (!isFALSE(vcov) || unconditional) &&
+            ("std.error" %in% colnames(out) || !is.null(mfx@draws))
+
+        capture_replay <- identical(inferences_method, "simulation") ||
+            settings_equal("marginaleffects_capture_simulation_replay", TRUE)
+        mfx <- simulation_replay_store(
+            mfx,
+            plan,
+            transforms = list(linv, transform),
+            enabled = capture_replay
+        )
+
+        finalize_estimates(
+            out = out,
+            mfx = mfx,
+            by = by,
+            transform = transform,
+            equivalence = equivalence,
+            class_name = "predictions",
+            inferences_method = inferences_method,
+            drop_group = TRUE,
+            conf_int = conf_int,
+            pre_transform = linv,
+            ...
+        )
+    }
+
+    # Aggregate path for averaged predictions (see comparisons_aggregate.R).
+    # It runs before the counterfactual grid is built: avoiding that grid is
+    # the point.
+    agg_mode <- aggregate_mode()
+    fast <- NULL
+    if (!identical(agg_mode, "off")) {
+        fast <- predictions_aggregate(
+            mfx = mfx,
+            variables = variables,
+            by = by,
+            hypothesis = mfx@hypothesis,
+            unconditional = unconditional,
+            inferences_method = inferences_method,
+            vcov = vcov,
+            type = prediction_type,
+            df = df,
+            dots = dots
+        )
+        if (is.character(fast)) {
+            aggregate_log(sprintf("predictions fallback: %s", fast))
+            fast <- NULL
+        } else {
+            aggregate_log("predictions aggregate")
+            fast$unpadded_newdata <- fast$mfx@newdata # for degrees of freedom
+            fast$mfx@newdata <- aggregate_stored_newdata(fast$mfx, variables, vcov, fast$X_data)
+            if (identical(agg_mode, "on")) {
+                return(finish(fast$cmp, fast$mfx, NULL, fast$unpadded_newdata))
+            }
+            # The default path modifies `newdata` by reference (it strips
+            # labels, say): the result to compare keeps its own copies.
+            fast$mfx@newdata <- data.table::copy(fast$mfx@newdata)
+            fast$unpadded_newdata <- data.table::copy(fast$unpadded_newdata)
+        }
+    }
+
     mfx <- prediction_prepare_newdata(mfx, variables = variables)
     unpadded_newdata <- mfx@newdata # for degrees of freedom
     mfx@newdata <- pad(mfx@model, mfx@newdata)
@@ -267,8 +361,6 @@ predictions <- function(
     }
 
     ############### sanity checks are over
-
-    prediction_type <- if (link_to_response) "link" else mfx@type
 
     # main estimation
     args <- list(
@@ -317,60 +409,11 @@ predictions <- function(
     mfx <- se$mfx
     tmp <- se$estimates
 
-    # Common path for both the analytic and fallback paths
-
-    mfx <- add_degrees_of_freedom(
-        mfx = mfx,
-        df = df,
-        by = by,
-        hypothesis = mfx@hypothesis,
-        vcov = vcov,
-        newdata = unpadded_newdata
-    )
-    if (unconditional && !unconditional_df_has_finite(mfx@df)) {
-        if ("df" %in% colnames(tmp)) {
-            tmp$df <- NULL
-        }
-    } else if (!is.null(mfx@df) && is.numeric(mfx@df)) {
-        tmp$df <- mfx@df
+    out <- finish(tmp, mfx, built$plan, unpadded_newdata)
+    if (!is.null(fast)) {
+        aggregate_compare(out, finish(fast$cmp, fast$mfx, NULL, fast$unpadded_newdata))
     }
-
-    out <- data.table::data.table(tmp)
-    data.table::setDT(mfx@newdata)
-
-    out <- merge_original_data(out, mfx@newdata, by = by)
-
-    linv <- if (isTRUE(link_to_response)) {
-        tryCatch(insight::link_inverse(mfx@model), error = function(e) identity)
-    } else {
-        NULL
-    }
-
-    conf_int <- (!isFALSE(vcov) || unconditional) &&
-        ("std.error" %in% colnames(out) || !is.null(mfx@draws))
-
-    capture_replay <- identical(inferences_method, "simulation") ||
-        settings_equal("marginaleffects_capture_simulation_replay", TRUE)
-    mfx <- simulation_replay_store(
-        mfx,
-        built$plan,
-        transforms = list(linv, transform),
-        enabled = capture_replay
-    )
-
-    return(finalize_estimates(
-        out = out,
-        mfx = mfx,
-        by = by,
-        transform = transform,
-        equivalence = equivalence,
-        class_name = "predictions",
-        inferences_method = inferences_method,
-        drop_group = TRUE,
-        conf_int = conf_int,
-        pre_transform = linv,
-        ...
-    ))
+    out
 }
 
 
