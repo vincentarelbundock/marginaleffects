@@ -87,7 +87,22 @@ jacobian_analytic_comparison_exact <- function(
   pred_lo,
   plan
 ) {
-  out <- matrix(NA_real_, nrow = plan$n_comp, ncol = ncol(X_hi))
+  # PROTOTYPE: with xtx designs, rowwise groups which together cover every row
+  # in order give a lazy Jacobian w_hi * X_hi + w_lo * X_lo.
+  lazy <- is_xtx(X_hi) && is_xtx(X_lo) &&
+    identical(as.integer(plan$n_comp), nrow(X_hi)) &&
+    all(vapply(plan$groups, function(g) {
+      !isTRUE(g$scalar) && identical(as.integer(g$out_idx), as.integer(g$idx))
+    }, logical(1)))
+  if (lazy) {
+    W_hi <- W_lo <- rep(NA_real_, nrow(X_hi))
+  }
+  if (is_xtx(X_hi) && !lazy &&
+    !all(vapply(plan$groups, function(g) isTRUE(g$scalar), logical(1)))) {
+    X_hi <- xtx_as_matrix(X_hi)
+    X_lo <- xtx_as_matrix(X_lo)
+  }
+  out <- if (lazy) NULL else matrix(NA_real_, nrow = plan$n_comp, ncol = ncol(X_hi))
 
   for (g in plan$groups) {
     key <- g$fun_key
@@ -118,6 +133,12 @@ jacobian_analytic_comparison_exact <- function(
     w_hi <- if (is.null(d_hi)) grad$hi else grad$hi * d_hi[idx]
     w_lo <- if (is.null(d_lo)) grad$lo else grad$lo * d_lo[idx]
 
+    if (lazy) {
+      W_hi[idx] <- w_hi
+      W_lo[idx] <- w_lo
+      next
+    }
+
     if (isTRUE(g$scalar)) {
       if (n_out != 1L) {
         return(NULL)
@@ -134,6 +155,12 @@ jacobian_analytic_comparison_exact <- function(
     out[g$out_idx, ] <- value
   }
 
+  if (lazy) {
+    if (anyNA(W_hi) || anyNA(W_lo)) {
+      return(NULL)
+    }
+    return(W_hi * X_hi + W_lo * X_lo)
+  }
   out
 }
 
@@ -209,6 +236,13 @@ jacobian_analytic_aggregate_weights <- function(agg, n_rows) {
 # unstratified average, the common case -- is one weighted column sum, which
 # crossprod() forms without building any matrix at all.
 jacobian_analytic_aggregate_contract <- function(M, agg, rows, cols, vals) {
+  if (is_xtx(M) && !identical(as.integer(agg$n), 1L)) {
+    out <- xtx_aggregate_contract(M, agg$n, rows, cols, vals)
+    if (!is.null(out)) {
+      return(out)
+    }
+    M <- xtx_as_matrix(M)
+  }
   if (identical(as.integer(agg$n), 1L)) {
     return(matrix(jacobian_analytic_weighted_columns(M, rows, vals), nrow = 1L))
   }
@@ -269,6 +303,7 @@ jacobian_analytic_hypothesis <- function(J, hyp, estimate_pre = NULL) {
   if (is.null(hyp)) {
     return(J)
   }
+  J <- xtx_as_matrix(J)
 
   res <- hypothesis_stage_pullback(hyp, J, at = estimate_pre)
   if (is.null(res)) {
@@ -284,6 +319,9 @@ jacobian_analytic_hypothesis <- function(J, hyp, estimate_pre = NULL) {
 
 
 jacobian_analytic_weighted_columns <- function(X, idx, w) {
+  if (is_xtx(X)) {
+    return(xtx_weighted_columns(X, idx, w))
+  }
   if (identical(idx, seq_len(nrow(X)))) {
     return(drop(crossprod(w, X)))
   }
@@ -504,6 +542,13 @@ compute_analytic_plan_jacobian <- function(
       }
 
       align_matrix <- function(X) {
+        if (is_xtx(X)) {
+          if (ncol(X) != length(beta) || !xtx_all_finite(X) ||
+            !identical(colnames(X), beta_names)) {
+            return(NULL)
+          }
+          return(X)
+        }
         if (
           !isTRUE(checkmate::check_matrix(X, mode = "numeric")) ||
             ncol(X) != length(beta) || !matrix_all_finite(X)
@@ -742,6 +787,12 @@ compute_analytic_plan_jacobian <- function(
       # kernel: implementations which skip zero multiplicands can turn
       # 0 * Inf into 0 instead of NaN, so an Inf in a zero-weighted input row
       # is not guaranteed to surface here.
+      if (is_xtx(J)) {
+        if (!xtx_all_finite(J) || !identical(colnames(J), beta_names)) {
+          return(NULL)
+        }
+        return(J)
+      }
       if (!matrix_all_finite(J)) {
         return(NULL)
       }

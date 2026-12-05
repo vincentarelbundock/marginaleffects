@@ -43,7 +43,11 @@ components.marginaleffects <- function(object, component = NULL, ...) {
 
     checkmate::assert_choice(component, choices = valid_components)
 
-    return(methods::slot(mfx, component))
+    out <- methods::slot(mfx, component)
+    if (methods::is(out, "marginaleffects_lazy_jacobian")) {
+        out <- xtx_as_matrix(out@design)
+    }
+    return(out)
 }
 
 #' @export

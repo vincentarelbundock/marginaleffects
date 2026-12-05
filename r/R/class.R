@@ -1,7 +1,9 @@
 #' Define class unions
 #' @keywords internal
 #' @noRd
-setClassUnion("matrixOrNULL", c("matrix", "NULL"))
+# PROTOTYPE: a lazy (xtx) Jacobian, materialized on access.
+setClass("marginaleffects_lazy_jacobian", representation(design = "ANY"))
+setClassUnion("matrixOrNULL", c("matrix", "NULL", "marginaleffects_lazy_jacobian"))
 
 #' @keywords internal
 #' @noRd

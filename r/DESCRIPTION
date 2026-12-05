@@ -269,6 +269,7 @@ Collate:
     'methods_Rchoice.R'
     'methods_WeightIt.R'
     'methods_aaa.R'
+    'xtx_prototype.R'
     'methods_afex.R'
     'methods_aod.R'
     'methods_betareg.R'
