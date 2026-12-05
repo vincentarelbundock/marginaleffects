@@ -133,12 +133,12 @@ fwb_is_averaged <- function(mfx) {
 # Map each row of `newdata` to its row in the model data, or return NULL when
 # some rows of `newdata` are not rows of the model data.
 #
-# 0. The map recorded when `newdata` is a `subset()` or `filter()` call
-#    evaluated on the model data. This is exact and cheap.
-# 1. Row identifiers, where available: `rowidcf` in a counterfactual grid, and
-#    `rowid` when `newdata` is the model data. An identifier is only trusted
-#    after checking the values of the rows it points to, because `rowid` is
-#    `seq_len(nrow(newdata))` for any other `newdata`. This check is cheap.
+# 1. Candidate maps, where available: the map recorded when `newdata` is a
+#    `subset()` or `filter()` call evaluated on the model data, `rowidcf` in a
+#    counterfactual grid, and `rowid` when `newdata` is the model data. A
+#    candidate is only trusted after checking the values of the rows it points
+#    to, because `rowid` is `seq_len(nrow(newdata))` for any other `newdata`,
+#    and a recorded map may be stale. This check is cheap.
 # 2. Otherwise, match rows on their values. This is slower.
 #
 # Values are compared exactly: a row shifted by a small step is another row.
@@ -147,10 +147,6 @@ fwb_row_index <- function(mfx) {
     modeldata <- mfx@modeldata
     if (!inherits(newdata, "data.frame") || !inherits(modeldata, "data.frame")) {
         return(NULL)
-    }
-    idx <- newdata_modelrow_index(mfx, newdata)
-    if (!is.null(idx)) {
-        return(idx)
     }
     n <- nrow(modeldata)
     ignored <- c("rowid", "rowidcf", "rowid_dedup", "marginaleffects_wts_internal")
@@ -165,9 +161,25 @@ fwb_row_index <- function(mfx) {
     }
     take <- function(x, i) if (length(dim(x)) == 2) x[i, , drop = FALSE] else x[i]
 
+    candidates <- list()
+    recorded <- newdata_modelrow_index(mfx, newdata)
+    if (!is.null(recorded)) {
+        candidates[["recorded"]] <- recorded
+    }
     for (id in intersect(c("rowidcf", "rowid"), colnames(newdata))) {
-        candidate <- newdata[[id]]
-        cols <- if (id == "rowidcf") setdiff(common, overwritten) else common
+        candidates[[id]] <- newdata[[id]]
+    }
+    is_grid <- "rowidcf" %in% colnames(newdata)
+
+    for (id in names(candidates)) {
+        candidate <- candidates[[id]]
+        # In a counterfactual grid, the recorded map and `rowidcf` point to
+        # source rows whose overwritten variables differ by construction.
+        cols <- if (id == "rowidcf" || (id == "recorded" && is_grid)) {
+            setdiff(common, overwritten)
+        } else {
+            common
+        }
         valid <- is.numeric(candidate) &&
             length(cols) > 0 &&
             !anyNA(candidate) &&

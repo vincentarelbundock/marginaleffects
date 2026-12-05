@@ -9,26 +9,38 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL, 
     # `tag_modelrow = TRUE`, the model data carries its row numbers in a
     # temporary column, so each row of the result knows its model-data row.
     # This is exact, even with duplicated or reordered rows, and it is cheap:
-    # adding a column does not copy the data. The row numbers are returned in
-    # the "marginaleffects_modelrow" attribute, and the column is removed.
+    # adding a column does not copy the other columns. The row numbers are
+    # returned in the "marginaleffects_modelrow" attribute, and the column is
+    # removed. `tagged` records whether the column was added: a model-data
+    # column that already has the tag's name is left alone.
     tag <- "marginaleffects_modelrow_internal"
+    tagged <- FALSE
     tagged_modeldata <- function() {
         md <- mfx@modeldata
         if (!isTRUE(tag_modelrow) || !inherits(md, "data.frame") || tag %in% colnames(md)) {
             return(md)
         }
+        tagged <<- TRUE
+        rows <- seq_len(nrow(md))
         if (data.table::is.data.table(md)) {
-            md <- data.table::copy(md)
-            data.table::set(md, j = tag, value = seq_len(nrow(md)))
+            # A shallow copy: a new list of the same column vectors, so the
+            # user's data.table is not modified by reference and not copied.
+            attrs <- attributes(md)
+            cols <- c(as.list(md), stats::setNames(list(rows), tag))
+            data.table::setDT(cols)
+            keep <- setdiff(names(attrs), c("names", "row.names", "class", ".internal.selfref"))
+            for (a in keep) {
+                attr(cols, a) <- attrs[[a]]
+            }
+            md <- cols
         } else {
-            md[[tag]] <- seq_len(nrow(md))
+            md[[tag]] <- rows
         }
         md
     }
 
     if (rlang::quo_is_call(scall)) {
         df <- FALSE
-        tagged <- FALSE
         if (grepl("^datagrid", rlang::call_name(scall))) {
             if (!"model" %in% rlang::call_args_names(scall)) {
                 scall <- rlang::call_modify(scall, model = mfx@model)
@@ -39,13 +51,11 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL, 
             argnames <- rlang::call_args_names(scall)
             if (!"x" %in% argnames && length(argnames) == 1) {
                 scall <- rlang::call_modify(scall, x = tagged_modeldata())
-                tagged <- TRUE
             }
         } else if (isTRUE(rlang::call_name(scall) == "filter")) {
             argnames <- rlang::call_args_names(scall)
             if (!".data" %in% argnames && length(argnames) == 1) {
                 scall <- rlang::call_modify(scall, .data = tagged_modeldata())
-                tagged <- TRUE
             }
         } else if (rlang::call_name(scall) %in% "visualisation_matrix") {
             if (!"x" %in% rlang::call_args_names(scall)) {
@@ -60,7 +70,8 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL, 
         if (tagged && inherits(out, "data.frame") && tag %in% colnames(out)) {
             modelrow <- out[[tag]]
             if (data.table::is.data.table(out)) {
-                out <- data.table::copy(out)
+                # `out` was built from the tagged copy, never the user's data,
+                # so the column can be dropped by reference.
                 data.table::set(out, j = tag, value = NULL)
             } else {
                 out[[tag]] <- NULL
@@ -358,7 +369,7 @@ add_newdata <- function(
 # source rows with `rowidcf`, their position in the `newdata` that
 # `add_newdata()` built.
 newdata_modelrow_index <- function(mfx, newdata) {
-    map <- mfx@newdata_modelrow
+    map <- get_newdata_modelrow(mfx)
     if (is.null(map) || !inherits(newdata, "data.frame")) {
         return(NULL)
     }
@@ -380,4 +391,13 @@ newdata_modelrow_index <- function(mfx, newdata) {
         return(NULL)
     }
     as.integer(out)
+}
+
+
+# `mfx@newdata_modelrow`, or NULL for objects saved before the slot existed.
+get_newdata_modelrow <- function(mfx) {
+    if (!methods::.hasSlot(mfx, "newdata_modelrow")) {
+        return(NULL)
+    }
+    mfx@newdata_modelrow
 }

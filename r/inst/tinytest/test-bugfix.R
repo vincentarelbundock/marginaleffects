@@ -935,3 +935,65 @@ if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") 
 
     options(old)
 }
+
+
+# `vcov = "unconditional"` with `newdata = subset(...)` failed when the model
+# data held duplicated rows: a subset's `rowid` restarts at 1, and the value
+# matcher refuses duplicated rows. The rows of a `subset()` call are now traced
+# back to the model data, so the result matches the subgroup of `by`. PR #1793.
+set.seed(1)
+dat_dup <- mtcars[c(1:32, 1:10), c("am", "hp", "wt", "vs")]
+dat_dup <- dat_dup[sample(nrow(dat_dup)), ]
+rownames(dat_dup) <- NULL
+mod_dup <- suppressWarnings(glm(vs ~ am * hp + wt, data = dat_dup, family = binomial))
+ref <- avg_comparisons(mod_dup, variables = "hp", by = "am", vcov = "unconditional")
+ref <- ref[ref$am == 1, ]
+att <- avg_comparisons(mod_dup, variables = "hp", newdata = subset(am == 1), vcov = "unconditional")
+expect_equivalent(att$estimate, ref$estimate, tolerance = 1e-10)
+expect_equivalent(att$std.error, ref$std.error, tolerance = 1e-10)
+
+# The row map does not modify a data.table by reference.
+dt_dup <- data.table::as.data.table(dat_dup)
+mod_dt <- suppressWarnings(glm(vs ~ am * hp + wt, data = dt_dup, family = binomial))
+att_dt <- avg_comparisons(mod_dt, variables = "hp", newdata = subset(am == 1), vcov = "unconditional")
+expect_equivalent(att_dt$std.error, ref$std.error, tolerance = 1e-10)
+expect_equal(colnames(dt_dup), c("am", "hp", "wt", "vs"))
+
+# A model-data column with the name of the internal row tag is kept, not used
+# as row numbers.
+dat_tag <- transform(dat_dup, marginaleffects_modelrow_internal = 999L)
+mod_tag <- suppressWarnings(glm(vs ~ am * hp + wt, data = dat_tag, family = binomial))
+mfx_tag <- attr(avg_predictions(mod_tag, newdata = subset(am == 1)), "marginaleffects")
+expect_true("marginaleffects_modelrow_internal" %in% colnames(mfx_tag@newdata))
+expect_null(mfx_tag@newdata_modelrow)
+
+# `inferences(method = "fwb")` checks the recorded row map against the model
+# data before trusting it, as it does for `rowid` and `rowidcf`, and falls back
+# when the map is wrong.
+mfx_att <- attr(att, "marginaleffects")
+idx <- marginaleffects:::fwb_row_index(mfx_att)
+expect_equivalent(dat_dup[idx, c("am", "hp", "wt", "vs")], as.data.frame(mfx_att@newdata)[, c("am", "hp", "wt", "vs")])
+mfx_stale <- mfx_att
+mfx_stale@newdata_modelrow$index <- rev(mfx_stale@newdata_modelrow$index)
+expect_false(identical(marginaleffects:::fwb_row_index(mfx_stale), rev(idx)))
+expect_equivalent(
+    dat_dup[marginaleffects:::fwb_row_index(mfx_stale), c("am", "hp", "wt", "vs")],
+    as.data.frame(mfx_att@newdata)[, c("am", "hp", "wt", "vs")])
+
+# Objects saved before the row map existed lack its slot.
+mfx_old <- mfx_att
+attr(mfx_old, "newdata_modelrow") <- NULL
+expect_null(marginaleffects:::get_newdata_modelrow(mfx_old))
+expect_equivalent(marginaleffects:::fwb_row_index(mfx_old), idx)
+
+# Aggregating scalar comparisons over a group with an infinite weight errored
+# with "missing value where TRUE/FALSE needed", because `Inf / Inf` is NaN. The
+# group gets zero influence, as before the influence values were stored
+# sparsely.
+n_agg <- 5
+phi_agg <- marginaleffects:::new_unconditional_sparse_phi(1:2, list(rnorm(n_agg), rnorm(n_agg)), n_agg)
+agg <- list(n = 1L, weighted = TRUE, blocks = list(list(
+    idx = matrix(1:2, ncol = 1), w = matrix(c(Inf, 1), ncol = 1), cols = list(1L))))
+out <- marginaleffects:::get_unconditional_aggregate_phi(
+    agg, base_est = c(1, 2), rowid = c(NA_integer_, NA_integer_), n = n_agg, base_phi = phi_agg)
+expect_equivalent(out, matrix(0, n_agg, 1))

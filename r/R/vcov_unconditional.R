@@ -670,7 +670,10 @@ get_unconditional_aggregate_phi <- function(agg, base_est, rowid, n, base_phi = 
             # Linear combinations of already-linearized scalar estimates.
             if (has_base_phi) {
                 pos <- match(idx, base_phi$cols)
-                sel <- !is.na(pos) & alpha != 0
+                # Keep NaN weights (an infinite weight gives `Inf / Inf`), as
+                # the dense product did: they propagate, and `out` is zeroed
+                # below.
+                sel <- !is.na(pos) & (is.na(alpha) | alpha != 0)
                 if (any(sel)) {
                     out[, col] <- out[, col] +
                         as.vector(base_phi$values[, pos[sel], drop = FALSE] %*% alpha[sel])

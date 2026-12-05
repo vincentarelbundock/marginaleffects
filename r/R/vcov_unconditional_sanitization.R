@@ -355,6 +355,11 @@ sanitize_unconditional_plan <- function(
 # Returns NULL, so that row resolution proceeds as if this map did not exist,
 # whenever some rows cannot be mapped or `rowid` does not identify rows.
 get_unconditional_newdata_index <- function(mfx) {
+    # Without a recorded map there is nothing to resolve; return before
+    # dropping padding, which copies `newdata`.
+    if (is.null(get_newdata_modelrow(mfx))) {
+        return(NULL)
+    }
     newdata <- tryCatch(mfx@newdata, error = function(e) NULL)
     if (!inherits(newdata, "data.frame") || !"rowid" %in% colnames(newdata)) {
         return(NULL)
