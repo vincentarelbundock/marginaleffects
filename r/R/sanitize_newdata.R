@@ -5,15 +5,20 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL, 
         return(scall)
     }
 
-    # `subset()` and `filter()` calls are evaluated on the model data. With
-    # `tag_modelrow = TRUE`, the model data carries its row numbers in a
-    # temporary column, so each row of the result knows its model-data row.
-    # This is exact, even with duplicated or reordered rows, and it is cheap:
-    # adding a column does not copy the other columns. The row numbers are
-    # returned in the "marginaleffects_modelrow" attribute, and the column is
-    # removed. `tagged` records whether the column was added: a model-data
+    # `subset()` and `filter()` calls are evaluated on the model data, and the
+    # rows of `newdata` always come from that evaluation. With
+    # `tag_modelrow = TRUE`, the call is evaluated a second time on a copy of
+    # the model data which carries its row numbers in a temporary column, to
+    # learn the model-data row of each row of the result, even with duplicated
+    # rows. That copy cannot supply the rows themselves: a predicate over
+    # every column, such as `if_all(everything(), ...)`, also tests the
+    # temporary column and can select other rows. The row numbers are kept
+    # only when both evaluations return the same rows, and are returned in the
+    # "marginaleffects_modelrow" attribute. `data_arg` names the data argument
+    # of the call. `tagged` records whether the column was added: a model-data
     # column that already has the tag's name is left alone.
     tag <- "marginaleffects_modelrow_internal"
+    data_arg <- NULL
     tagged <- FALSE
     tagged_modeldata <- function() {
         md <- mfx@modeldata
@@ -50,12 +55,14 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL, 
         } else if (isTRUE(rlang::call_name(scall) == "subset")) {
             argnames <- rlang::call_args_names(scall)
             if (!"x" %in% argnames && length(argnames) == 1) {
-                scall <- rlang::call_modify(scall, x = tagged_modeldata())
+                data_arg <- "x"
+                scall <- rlang::call_modify(scall, x = mfx@modeldata)
             }
         } else if (isTRUE(rlang::call_name(scall) == "filter")) {
             argnames <- rlang::call_args_names(scall)
             if (!".data" %in% argnames && length(argnames) == 1) {
-                scall <- rlang::call_modify(scall, .data = tagged_modeldata())
+                data_arg <- ".data"
+                scall <- rlang::call_modify(scall, .data = mfx@modeldata)
             }
         } else if (rlang::call_name(scall) %in% "visualisation_matrix") {
             if (!"x" %in% rlang::call_args_names(scall)) {
@@ -67,16 +74,29 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL, 
         if (isTRUE(df)) {
             attr(out, "implicit") <- unique(c(attr(out, "implicit"), colnames(out)))
         }
-        if (tagged && inherits(out, "data.frame") && tag %in% colnames(out)) {
-            modelrow <- out[[tag]]
-            if (data.table::is.data.table(out)) {
-                # `out` was built from the tagged copy, never the user's data,
-                # so the column can be dropped by reference.
-                data.table::set(out, j = tag, value = NULL)
-            } else {
-                out[[tag]] <- NULL
+        if (!is.null(data_arg) && inherits(out, "data.frame")) {
+            md <- tagged_modeldata()
+            # The call already ran once: do not repeat its warnings.
+            traced <- if (tagged) {
+                tryCatch(
+                    suppressWarnings(suppressMessages(rlang::eval_tidy(
+                        rlang::call_modify(scall, !!!stats::setNames(list(md), data_arg))
+                    ))),
+                    error = function(e) NULL
+                )
             }
-            attr(out, "marginaleffects_modelrow") <- as.integer(modelrow)
+            same_rows <- inherits(traced, "data.frame") &&
+                nrow(traced) == nrow(out) &&
+                identical(setdiff(colnames(traced), tag), colnames(out)) &&
+                tag %in% colnames(traced) &&
+                all(vapply(
+                    colnames(out),
+                    function(v) identical(traced[[v]], out[[v]]),
+                    logical(1)
+                ))
+            if (same_rows) {
+                attr(out, "marginaleffects_modelrow") <- as.integer(traced[[tag]])
+            }
         }
     } else {
         out <- newdata

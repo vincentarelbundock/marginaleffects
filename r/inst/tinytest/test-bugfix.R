@@ -997,3 +997,28 @@ agg <- list(n = 1L, weighted = TRUE, blocks = list(list(
 out <- marginaleffects:::get_unconditional_aggregate_phi(
     agg, base_est = c(1, 2), rowid = c(NA_integer_, NA_integer_), n = n_agg, base_phi = phi_agg)
 expect_equivalent(out, matrix(0, n_agg, 1))
+
+
+# The row numbers which trace a `subset()` or `filter()` call back to the model
+# data were a temporary column of the data the call was evaluated on. A
+# predicate over every column, such as `if_all(everything(), ...)`, tested that
+# column too and selected other rows, with or without `vcov`. PR #1793.
+if (requiet("dplyr")) {
+    set.seed(1)
+    dat_all <- data.frame(y = rnorm(100, 50), x = rnorm(100, 50))
+    mod_all <- lm(y ~ x, data = dat_all)
+    p <- predictions(mod_all, newdata = filter(if_all(everything(), ~ .x > 10)), vcov = FALSE)
+    expect_equal(nrow(p), 100)
+    p <- predictions(mod_all, newdata = filter(if_all(where(is.numeric), ~ .x > 10)), vcov = FALSE)
+    expect_equal(nrow(p), 100)
+    p <- avg_predictions(mod_all, newdata = filter(if_all(everything(), ~ .x > 10)), vcov = "unconditional")
+    ref <- avg_predictions(mod_all, vcov = "unconditional")
+    expect_equivalent(p$estimate, ref$estimate, tolerance = 1e-10)
+    expect_equivalent(p$std.error, ref$std.error, tolerance = 1e-10)
+
+    # A predicate which does not test every column still records the rows.
+    att_filter <- avg_comparisons(mod_dup, variables = "hp", newdata = filter(am == 1), vcov = "unconditional")
+    expect_equivalent(att_filter$estimate, att$estimate, tolerance = 1e-10)
+    expect_equivalent(att_filter$std.error, att$std.error, tolerance = 1e-10)
+    expect_false(is.null(attr(att_filter, "marginaleffects")@newdata_modelrow))
+}
