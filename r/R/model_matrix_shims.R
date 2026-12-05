@@ -19,13 +19,16 @@
 # mm_quadratic_diagonal(), and it is made dense only on request, by
 # components(x, "jacobian").
 #
-# options(marginaleffects_xtx = FALSE) turns xtx off, for comparisons.
+# options(marginaleffects_xtx_disable = TRUE) is an internal, undocumented
+# hook for tests and debugging, not a user setting: it makes every shim take
+# its base R branch, so that the xtx and dense paths can be compared on the
+# same model in one session.
 
 
 # Is a recent enough xtx available? `as_design()` marks the version whose
 # functions accept dense matrices and whose design_matrix() can fall back.
 mm_xtx <- function() {
-    isTRUE(getOption("marginaleffects_xtx", TRUE)) &&
+    !isTRUE(getOption("marginaleffects_xtx_disable", FALSE)) &&
         requireNamespace("xtx", quietly = TRUE) &&
         "as_design" %in% getNamespaceExports("xtx")
 }
