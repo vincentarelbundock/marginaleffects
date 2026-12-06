@@ -279,13 +279,20 @@ aggregate_evaluate <- function(side, newdata, ctx, need_se) {
             }
         }
     }
+    # A side replaced in the base design is not checked for finiteness as a
+    # whole: the base design was checked once (aggregate_design_setup()) and
+    # the replaced values are finite (aggregate_xtx_values()). A non-finite
+    # entry their products could still make shows up in the linear predictor
+    # or, in a column whose coefficient is zero, in the Jacobian, which
+    # aggregate_attach_se() checks. Any other matrix is checked whole.
+    replaced <- !is.null(X)
     if (is.null(X)) {
         X <- attr(add_model_matrix_attribute(ctx$mfx, nd_full()), "marginaleffects_model_matrix")
     }
     beta <- ctx$beta
     if (
         !is_model_matrix(X) || nrow(X) != n ||
-            !all(names(beta) %in% colnames(X)) || !mm_all_finite(X)
+            !all(names(beta) %in% colnames(X)) || (!replaced && !mm_all_finite(X))
     ) {
         return("model matrix")
     }
@@ -295,7 +302,7 @@ aggregate_evaluate <- function(side, newdata, ctx, need_se) {
     b_full[names(beta)] <- beta
 
     eta <- drop(X %*% b_full)
-    if (length(eta) != n || anyNA(eta)) {
+    if (length(eta) != n || !all(is.finite(eta))) {
         return("linear predictor")
     }
     spec <- ctx$spec
@@ -378,6 +385,11 @@ aggregate_design_setup <- function(mfx, newdata, beta, spec, probe) {
     dvars <- D0[["vars"]]
     if (!is.list(dvars) || !all(frame_names %in% names(dvars))) {
         return("no base design: frame variables")
+    }
+    # Checked once here, not on every side replaced in it (see
+    # aggregate_evaluate()).
+    if (!mm_all_finite(D0)) {
+        return("no base design: finite")
     }
     list(
         D0 = D0,
