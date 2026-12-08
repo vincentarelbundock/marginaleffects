@@ -292,13 +292,24 @@ plan_replay_agrees <- function(a, b, tolerance = sqrt(.Machine$double.eps)) {
     # "plan baseline check failed" error on top of whatever the caller was
     # about to report. A user-supplied `comparison` function returning Inf is a
     # user error with its own message, not a stale replay plan.
-    if (!identical(a[!finite_a], b[!finite_b])) {
-        return(FALSE)
+    if (all(finite_a)) {
+        # The same verdict as the subsets below without copying both
+        # vectors: the empty subsets still compare type and names.
+        if (!identical(a[0L], b[0L])) {
+            return(FALSE)
+        }
+    } else {
+        if (!identical(a[!finite_a], b[!finite_b])) {
+            return(FALSE)
+        }
+        a <- a[finite_a]
+        b <- b[finite_b]
     }
-    a <- a[finite_a]
-    b <- b[finite_b]
     delta <- abs(a - b)
-    isTRUE(all(delta <= tolerance * pmax(abs(b), 1)))
+    # Every element within `tolerance` already satisfies the relative bound
+    # below, which is evaluated only when that cheaper check fails.
+    isTRUE(all(delta <= tolerance)) ||
+        isTRUE(all(delta <= tolerance * pmax(abs(b), 1)))
 }
 
 
