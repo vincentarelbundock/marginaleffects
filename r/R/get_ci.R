@@ -145,7 +145,7 @@ get_ci_internal <- function(
     }
 
     if ("p.value" %in% colnames(x)) {
-        x$s.value <- -log2(x$p.value)
+        x[["s.value"]] <- -log2(x[["p.value"]])
     }
 
     x
