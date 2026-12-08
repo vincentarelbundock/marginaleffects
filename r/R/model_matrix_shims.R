@@ -143,24 +143,31 @@ mm_quadratic_diagonal <- function(J, V) {
 
 # t(W) %*% M for an aggregation recorded as sparse weights (rows, cols,
 # vals): row `rows[k]` of M enters output `cols[k]` with weight `vals[k]`.
-# With xtx, one grouped column sum (each source row maps to one output);
-# otherwise a sparse product.
+# With xtx (a version with group_sums()): when each source row feeds one
+# output, one grouped sum of the weighted design; when a row feeds several,
+# xtx's product of a sparse W and the design. Neither forms the dense
+# matrix. Otherwise a sparse product with the dense matrix.
 mm_weighted_group_sums <- function(M, n_out, rows, cols, vals) {
-    if (mm_xtx() && anyDuplicated(rows) == 0L) {
-        n <- nrow(M)
-        wf <- numeric(n)
-        # integer codes: xtx then skips recoding the groups
-        cols <- as.integer(cols)
-        gf <- rep.int(cols[1L], n)
-        wf[rows] <- vals
-        gf[rows] <- cols
-        S <- xtx::colSums(wf * xtx::as_design(M), group = gf)
-        out <- matrix(0, nrow = n_out, ncol = ncol(M))
-        out[as.integer(rownames(S)), ] <- S
-        colnames(out) <- colnames(M)
+    cols <- as.integer(cols)
+    if (mm_xtx() && "group_means" %in% getNamespaceExports("xtx")) {
+        if (anyDuplicated(rows) == 0L) {
+            n <- nrow(M)
+            wf <- numeric(n)
+            # integer codes: xtx then skips recoding the groups
+            gf <- rep.int(cols[1L], n)
+            wf[rows] <- vals
+            gf[rows] <- cols
+            S <- xtx::group_sums(wf * xtx::as_design(M), gf)
+            out <- matrix(0, nrow = n_out, ncol = ncol(M))
+            out[as.integer(rownames(S)), ] <- S
+            colnames(out) <- colnames(M)
+            return(out)
+        }
+        W <- Matrix::sparseMatrix(i = rows, j = cols, x = vals, dims = c(nrow(M), n_out))
+        out <- Matrix::crossprod(W, xtx::as_design(M))
+        dimnames(out) <- list(NULL, colnames(M))
         return(out)
     }
-    M <- mm_dense(M)
     W <- Matrix::sparseMatrix(i = rows, j = cols, x = vals, dims = c(nrow(M), n_out))
-    as.matrix(Matrix::crossprod(W, M))
+    as.matrix(Matrix::crossprod(W, mm_dense(M)))
 }
