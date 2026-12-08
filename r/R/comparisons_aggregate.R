@@ -1098,7 +1098,9 @@ predictions_aggregate <- function(
     side_idx <- rep(seq_along(sides), each = n_groups)
     cells <- data.table::data.table(.marginaleffects_side = side_idx)
     for (nm in var_by) {
-        cells[[nm]] <- grid[[nm]][side_idx]
+        # set(), not `[[<-`, which copies the table and loses the
+        # over-allocation that := needs below
+        data.table::set(cells, j = nm, value = grid[[nm]][side_idx])
     }
     if (!is.null(groups$values)) {
         cells <- cbind(cells, groups$values[rep(seq_len(n_groups), times = length(sides))])
