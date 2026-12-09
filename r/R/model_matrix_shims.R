@@ -143,13 +143,13 @@ mm_quadratic_diagonal <- function(J, V) {
 
 # t(W) %*% M for an aggregation recorded as sparse weights (rows, cols,
 # vals): row `rows[k]` of M enters output `cols[k]` with weight `vals[k]`.
-# With xtx (a version with group_sums()): when each source row feeds one
+# With xtx (a version with design_statistic()): when each source row feeds one
 # output, one grouped sum of the weighted design; when a row feeds several,
 # xtx's product of a sparse W and the design. Neither forms the dense
 # matrix. Otherwise a sparse product with the dense matrix.
 mm_weighted_group_sums <- function(M, n_out, rows, cols, vals) {
     cols <- as.integer(cols)
-    if (mm_xtx() && "group_means" %in% getNamespaceExports("xtx")) {
+    if (mm_xtx() && "design_statistic" %in% getNamespaceExports("xtx")) {
         if (anyDuplicated(rows) == 0L) {
             n <- nrow(M)
             wf <- numeric(n)
@@ -157,7 +157,7 @@ mm_weighted_group_sums <- function(M, n_out, rows, cols, vals) {
             gf <- rep.int(cols[1L], n)
             wf[rows] <- vals
             gf[rows] <- cols
-            S <- xtx::group_sums(wf * xtx::as_design(M), gf)
+            S <- xtx::design_statistic(wf * xtx::as_design(M), "sum", by = gf)
             out <- matrix(0, nrow = n_out, ncol = ncol(M))
             out[as.integer(rownames(S)), ] <- S
             colnames(out) <- colnames(M)
