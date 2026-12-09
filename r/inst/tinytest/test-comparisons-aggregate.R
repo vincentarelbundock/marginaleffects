@@ -95,9 +95,9 @@ mod_nb <- suppressWarnings(MASS::glm.nb(carb ~ hp + cyl + wt, data = dat))
 expect_aggregate_parity(aggregate_both(avg_comparisons(mod_nb)))
 expect_aggregate_parity(aggregate_both(avg_predictions(mod_nb, variables = "cyl")))
 
-# A class whose predict() the xtx design does not reproduce: predict.svyglm()
+# A class whose predict() the XtX design does not reproduce: predict.svyglm()
 # recomputes spline knots from newdata, so its predictions depend on the
-# rows predicted together. The xtx probe fails and the default path is used.
+# rows predicted together. The XtX probe fails and the default path is used.
 requiet("survey")
 set.seed(48103)
 dsv <- data.frame(y = rbinom(300, 1, .5), x = rnorm(300), z = runif(300),
@@ -108,4 +108,4 @@ lg <- tempfile()
 old <- options(marginaleffects_aggregate_log = lg)
 expect_aggregate_parity(aggregate_both(avg_comparisons(mod_svy, variables = "g", newdata = dsv[1:50, ])))
 options(old)
-expect_true(any(grepl("fallback: xtx prediction check", readLines(lg))))
+expect_true(any(grepl("fallback: XtX prediction check", readLines(lg))))

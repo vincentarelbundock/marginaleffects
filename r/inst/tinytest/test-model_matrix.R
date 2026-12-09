@@ -31,10 +31,10 @@ expect_true(is.matrix(M))
 
 # Weighted group sums of a design (the aggregate path): one output per source
 # row (grouped sums, empty outputs as zeros) and several outputs per row (a
-# sparse product), with and without xtx, equal to the dense sparse product.
+# sparse product), with and without XtX, equal to the dense sparse product.
 mod <- lm(mpg ~ hp * factor(cyl) + wt, data = mtcars)
 X <- model.matrix(mod)
-M <- if (requireNamespace("xtx", quietly = TRUE)) xtx::design_matrix(mod) else X
+M <- if (requireNamespace("XtX", quietly = TRUE)) XtX::design_matrix(mod) else X
 n <- nrow(X)
 ref <- function(rows, cols, vals, n_out) {
     W <- Matrix::sparseMatrix(i = rows, j = cols, x = vals, dims = c(n, n_out))

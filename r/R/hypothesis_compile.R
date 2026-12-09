@@ -737,7 +737,7 @@ hypothesis_stage_pullback <- function(hyp, J, at = NULL) {
                 isTRUE(checkmate::check_matrix(H, mode = "numeric")) &&
                 all(is.finite(H))
         ) {
-            # crossprod() also takes an xtx design as `J` (R/model_matrix_shims.R).
+            # crossprod() also takes an XtX design as `J` (R/model_matrix_shims.R).
             out <- tryCatch(
                 as.matrix(crossprod(H, J)),
                 error = function(e) NULL
@@ -754,7 +754,7 @@ hypothesis_stage_pullback <- function(hyp, J, at = NULL) {
     # so no numeric-stage provenance attaches.
     if (is.function(hyp$pullback)) {
         # (the structured closures work on a dense matrix: mm_dense() is J
-        # itself unless J is an xtx design)
+        # itself unless J is an XtX design)
         out <- tryCatch(as.matrix(hyp$pullback(mm_dense(J))), error = function(e) NULL)
         if (!isTRUE(checkmate::check_matrix(out, mode = "numeric"))) {
             return(NULL)
@@ -774,7 +774,7 @@ hypothesis_stage_pullback <- function(hyp, J, at = NULL) {
     if (is.null(G) || ncol(G) != nrow(J)) {
         return(NULL)
     }
-    # G %*% J, written so that `J` may also be an xtx design.
+    # G %*% J, written so that `J` may also be an XtX design.
     list(jacobian = as.matrix(crossprod(t(G), J)), exact = FALSE)
 }
 

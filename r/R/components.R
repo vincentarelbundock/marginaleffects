@@ -44,7 +44,7 @@ components.marginaleffects <- function(object, component = NULL, ...) {
     checkmate::assert_choice(component, choices = valid_components)
 
     out <- methods::slot(mfx, component)
-    # Structured (xtx) matrices are internal: components() returns base
+    # Structured (XtX) matrices are internal: components() returns base
     # matrices.
     if (identical(component, "jacobian") && !is.null(out)) {
         out <- mm_dense(out)

@@ -89,7 +89,7 @@ jacobian_analytic_comparison_exact <- function(
 ) {
   # Rowwise groups which together cover every row in order compose into one
   # row-scaled combination, W_hi * X_hi + W_lo * X_lo: no per-group copies,
-  # and a lazy Jacobian when the model matrices are xtx designs. Any other
+  # and a lazy Jacobian when the model matrices are XtX designs. Any other
   # layout assembles its rows one group at a time, densely.
   rowwise <- identical(as.integer(plan$n_comp), nrow(X_hi)) &&
     all(vapply(plan$groups, function(g) {

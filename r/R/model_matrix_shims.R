@@ -1,7 +1,7 @@
-# Model matrix operations, with or without xtx.
+# Model matrix operations, with or without XtX.
 #
-# When a recent xtx is installed (it is in Suggests), the model matrix that
-# add_model_matrix_attribute() caches for exact lm and glm models is an xtx
+# When a recent XtX is installed (it is in Suggests), the model matrix that
+# add_model_matrix_attribute() caches for exact lm and glm models is an XtX
 # design: the prepared variables, without the dense n x p matrix. Every
 # operation used on cached model matrices and on the Jacobians built from
 # them works on both a design and a dense matrix:
@@ -9,11 +9,11 @@
 # * base R semantics on either: `X %*% beta`, `d * X` (row scaling),
 #   `w1 * X1 + w2 * X2`, `X[rows, ]`, `crossprod(X, w)`, `crossprod(H, X)`,
 #   `dim()`, `colnames()`;
-# * the shims below, which call xtx when it is installed (xtx accepts dense
+# * the shims below, which call XtX when it is installed (XtX accepts dense
 #   matrices too) and base R otherwise.
 #
-# So there is one code path. When xtx cannot build a design, it falls back
-# to the dense matrix (design_matrix(fallback = TRUE)), and without xtx
+# So there is one code path. When XtX cannot build a design, it falls back
+# to the dense matrix (design_matrix(fallback = TRUE)), and without XtX
 # everything is dense, as before. A Jacobian built from a design stays a
 # design (d * D, w_hi * D_hi + w_lo * D_lo): its standard errors come from
 # mm_quadratic_diagonal(), and it is made dense only on request, by
@@ -21,24 +21,24 @@
 #
 # options(marginaleffects_xtx_disable = TRUE) is an internal, undocumented
 # hook for tests and debugging, not a user setting: it makes every shim take
-# its base R branch, so that the xtx and dense paths can be compared on the
+# its base R branch, so that the XtX and dense paths can be compared on the
 # same model in one session.
 
 
-# Is a recent enough xtx available? `design_finite()` marks the version with
+# Is a recent enough XtX available? `design_finite()` marks the version with
 # the current interface: design_matrix() falls back to a dense design, and
 # design_statistic() and quadratic_diagonal() accept dense matrices.
 mm_xtx <- function() {
     !isTRUE(getOption("marginaleffects_xtx_disable", FALSE)) &&
-        requireNamespace("xtx", quietly = TRUE) &&
-        "design_finite" %in% getNamespaceExports("xtx")
+        requireNamespace("XtX", quietly = TRUE) &&
+        "design_finite" %in% getNamespaceExports("XtX")
 }
 
 
-# The model matrix of `newdata` for the cache. When xtx is available, the
-# xtx design of the model (any class whose design xtx can build), kept only
+# The model matrix of `newdata` for the cache. When XtX is available, the
+# XtX design of the model (any class whose design XtX can build), kept only
 # if it matches the class's own get_model_matrix() on a few rows: same
-# columns in the same order, same values. Otherwise, or without xtx, the
+# columns in the same order, same values. Otherwise, or without XtX, the
 # dense get_model_matrix().
 mm_build <- function(model, newdata, mfx = NULL) {
     dense <- function() get_model_matrix(model, newdata = newdata, mfx = mfx)
@@ -46,7 +46,7 @@ mm_build <- function(model, newdata, mfx = NULL) {
         return(dense())
     }
     D <- tryCatch(
-        xtx::design_matrix(model, newdata = newdata, fallback = TRUE),
+        XtX::design_matrix(model, newdata = newdata, fallback = TRUE),
         error = function(e) NULL
     )
     if (!inherits(D, "xtx_matrix") || !identical(nrow(D), nrow(newdata))) {
@@ -70,7 +70,7 @@ mm_build <- function(model, newdata, mfx = NULL) {
 }
 
 
-# A cached model matrix: dense numeric, or an xtx design.
+# A cached model matrix: dense numeric, or an XtX design.
 is_model_matrix <- function(x) {
     isTRUE(checkmate::check_matrix(x, mode = "numeric")) ||
         inherits(x, "xtx_matrix")
@@ -111,9 +111,9 @@ mm_all_finite <- function(x) {
     if (is.matrix(x)) {
         return(matrix_all_finite(x))
     }
-    # (xtx::design_finite() bounds the entries from the stored variables, with
+    # (XtX::design_finite() bounds the entries from the stored variables, with
     # no product over the columns)
-    xtx::design_finite(x)
+    XtX::design_finite(x)
 }
 
 
@@ -129,10 +129,10 @@ mm_strip <- function(J, beta_names) {
 
 # diag(J V J'): the delta-method variances of the rows of J. A covariance
 # with missing or infinite entries (a model whose vcov() is partly NA) goes
-# through base R, which propagates them to the variances; xtx refuses it.
+# through base R, which propagates them to the variances; XtX refuses it.
 mm_quadratic_diagonal <- function(J, V) {
     if (mm_xtx() && all(is.finite(V))) {
-        return(xtx::quadratic_diagonal(J, V))
+        return(XtX::quadratic_diagonal(J, V))
     }
     J <- mm_dense(J)
     rowSums(tcrossprod(J, V) * J)
@@ -141,7 +141,7 @@ mm_quadratic_diagonal <- function(J, V) {
 
 # t(W) %*% M for an aggregation recorded as sparse weights (rows, cols,
 # vals): row `rows[k]` of M enters output `cols[k]` with weight `vals[k]`.
-# With xtx: when each source row feeds one output, one grouped sum of the
+# With XtX: when each source row feeds one output, one grouped sum of the
 # weighted design (or dense matrix); when a row feeds several, the product of
 # a sparse W and the design. Neither forms the dense matrix. Otherwise a
 # sparse product with the dense matrix.
@@ -155,7 +155,7 @@ mm_weighted_group_sums <- function(M, n_out, rows, cols, vals) {
             gf <- rep.int(cols[1L], n)
             wf[rows] <- vals
             gf[rows] <- cols
-            S <- xtx::design_statistic(wf * M, "sum", by = gf)
+            S <- XtX::design_statistic(wf * M, "sum", by = gf)
             out <- matrix(0, nrow = n_out, ncol = ncol(M))
             out[as.integer(rownames(S)), ] <- S
             colnames(out) <- colnames(M)

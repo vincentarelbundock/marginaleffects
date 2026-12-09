@@ -16,9 +16,9 @@
 # so no observation-level Jacobian is formed.
 #
 # Each side gets its model matrix the cheapest way available: by replacing
-# the changed variables in one base xtx design (within(), no model
+# the changed variables in one base XtX design (within(), no model
 # frame and no matrix), or else by building it from the side's data like the
-# default path does (an xtx design or a dense matrix, see
+# default path does (an XtX design or a dense matrix, see
 # R/model_matrix_shims.R). Everything after that is shared: the linear
 # predictor, the check against the model's own predictions, and the
 # Jacobian sums.
@@ -324,13 +324,13 @@ aggregate_evaluate <- function(side, newdata, ctx, need_se) {
     if (!is.data.frame(ref) || nrow(ref) != length(ctx$probe) || "group" %in% colnames(ref) ||
         !plan_replay_agrees(pred[ctx$probe], ref[["estimate"]])) {
         # (the reason string is matched by the tests)
-        return("xtx prediction check")
+        return("XtX prediction check")
     }
     list(pred = pred, X = X, d = d)
 }
 
 
-# The base design for replacing variables. xtx keeps a design in structured
+# The base design for replacing variables. XtX keeps a design in structured
 # form: the variables of the model frame, not the n x p matrix.
 # `within()` sets one variable to new values while sharing the rest,
 # and a variable set to one value in every row (a factor level, a numeric
@@ -338,31 +338,31 @@ aggregate_evaluate <- function(side, newdata, ctx, need_se) {
 # set costs almost nothing and no model matrix is ever formed.
 #
 # Returns the base design and what replacing needs, or a reason string when
-# no base design is available (xtx not installed, a class whose design xtx
+# no base design is available (XtX not installed, a class whose design XtX
 # cannot build): every side then builds its own model matrix. Whether the
 # design reproduces the model's own predictions is checked on every side
 # (aggregate_evaluate()).
 aggregate_design_setup <- function(mfx, newdata, beta, spec, probe) {
     model <- mfx@model
     if (!mm_xtx()) {
-        return("no base design: xtx")
+        return("no base design: XtX")
     }
     if (is.null(spec) || is.null(beta)) {
         return("no base design: jacobian spec")
     }
-    # The design of the training rows (xtx::design_matrix(fit)), a candidate
+    # The design of the training rows (XtX::design_matrix(fit)), a candidate
     # when `newdata` has as many rows as the model frame the fit stores, and
     # the design of `newdata`, built when needed. Either gives the terms.
     frame <- if (is.list(model)) model[["model"]] else NULL
     D_train <- NULL
     if (is.data.frame(frame) && nrow(frame) == nrow(newdata)) {
-        D_train <- tryCatch(xtx::design_matrix(model), error = function(e) NULL)
+        D_train <- tryCatch(XtX::design_matrix(model), error = function(e) NULL)
     }
     D_new <- NULL
     design_new <- function() {
         if (is.null(D_new)) {
             D_new <<- tryCatch(
-                xtx::design_matrix(model, newdata = as.data.frame(newdata)),
+                XtX::design_matrix(model, newdata = as.data.frame(newdata)),
                 error = function(e) NULL
             )
         }
@@ -451,7 +451,7 @@ aggregate_context <- function(mfx, newdata, type, dots, need_se, beta, spec) {
 
 
 # Does `newdata` hold the training rows, those of the model frame the fit
-# stores? Then the design of the training rows (xtx::design_matrix(fit)) is
+# stores? Then the design of the training rows (XtX::design_matrix(fit)) is
 # the base design, and transformations such as a spline basis are not
 # evaluated again. The rows must match the frame: every variable that the
 # frame keeps as it is is compared exactly on all rows, and every transformed
@@ -501,7 +501,7 @@ aggregate_xtx_training_rows <- function(frame, newdata, frame_names, predvars, e
 
 
 # The base design with new values of some of its frame variables (a list
-# named by variable), through xtx's within(): the values, already in the
+# named by variable), through XtX's within(): the values, already in the
 # form of the model frame, are assigned as they are. The functions are
 # inlined in the expression, which within() evaluates among the variables of
 # the design, so that a variable named `values` or `environment` cannot
@@ -532,14 +532,14 @@ aggregate_xtx_values <- function(ds, side, nd_full) {
         }
         val <- tryCatch(eval(expr, env, ds$env), error = function(e) NULL)
         if (is.null(val)) {
-            return(sprintf("xtx value: %s", nm))
+            return(sprintf("XtX value: %s", nm))
         }
         old <- ds$dvars[[nm]]
         if (is.factor(old)) {
             val <- factor(as.character(val), levels = levels(old))
             class(val) <- class(old)
             if (anyNA(val)) {
-                return(sprintf("xtx level: %s", nm))
+                return(sprintf("XtX level: %s", nm))
             }
         } else if (is.numeric(val) || is.logical(val)) {
             if (is.matrix(val)) {
@@ -548,10 +548,10 @@ aggregate_xtx_values <- function(ds, side, nd_full) {
                 val <- as.double(val)
             }
             if (!all(is.finite(val))) {
-                return(sprintf("xtx value: %s", nm))
+                return(sprintf("XtX value: %s", nm))
             }
         } else {
-            return(sprintf("xtx value class: %s", nm))
+            return(sprintf("XtX value class: %s", nm))
         }
         out[[nm]] <- val
     }

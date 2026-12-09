@@ -201,7 +201,7 @@ Suggests:
     workflows,
     yaml,
     xgboost,
-    xtx,
+    XtX,
     altdoc,
     knitr,
     quarto
