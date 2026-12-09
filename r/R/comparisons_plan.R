@@ -474,11 +474,11 @@ comparison_plan_build <- function(
             }
             prediction_cols <- intersect(prediction_cols, colnames(out))
             out_cols <- setdiff(colnames(out), prediction_cols)
-            out <- cbind(
-                out[, ..out_cols],
-                original[idx_extra, ..cols],
-                out[, ..prediction_cols]
-            )
+            # `out` is built in this function: add and move the columns in
+            # place instead of copying every column through cbind().
+            extra <- original[idx_extra, ..cols]
+            data.table::set(out, j = cols, value = extra)
+            data.table::setcolorder(out, c(out_cols, cols, prediction_cols))
         }
     }
 

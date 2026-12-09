@@ -43,7 +43,15 @@ components.marginaleffects <- function(object, component = NULL, ...) {
 
     checkmate::assert_choice(component, choices = valid_components)
 
-    return(methods::slot(mfx, component))
+    out <- methods::slot(mfx, component)
+    # Structured (XtX) matrices are internal: components() returns base
+    # matrices.
+    if (identical(component, "jacobian") && !is.null(out)) {
+        out <- mm_dense(out)
+    } else if (identical(component, "newdata")) {
+        out <- mm_cache_dense(out)
+    }
+    return(out)
 }
 
 #' @export

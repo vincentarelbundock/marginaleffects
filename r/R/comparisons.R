@@ -325,6 +325,68 @@ comparisons <- function(
 
     ############### sanity checks are over
 
+    dots[["modeldata"]] <- NULL # dont' pass twice
+
+    finish <- function(cmp, mfx, plan, original) {
+        cmp <- merge_original_data(
+            cmp,
+            original,
+            by = by,
+            keys = c("rowid", "rowidcf", "term", "contrast", "by"),
+            deduplicate = TRUE
+        )
+
+        capture_replay <- identical(inferences_method, "simulation") ||
+            settings_equal("marginaleffects_capture_simulation_replay", TRUE)
+        mfx <- simulation_replay_store(
+            mfx,
+            plan,
+            transforms = list(transform),
+            enabled = capture_replay
+        )
+
+        finalize_estimates(
+            out = cmp,
+            mfx = mfx,
+            by = by,
+            transform = transform,
+            equivalence = equivalence,
+            class_name = "comparisons",
+            inferences_method = inferences_method,
+            ...
+        )
+    }
+
+    # aggregate path: averaged estimands without stacked comparison data
+    mode <- aggregate_mode()
+    fast <- NULL
+    if (!identical(mode, "off")) {
+        fast <- comparisons_aggregate(
+            mfx = mfx,
+            variables = predictors,
+            by = by,
+            cross = cross,
+            hypothesis = hypothesis,
+            unconditional = unconditional,
+            inferences_method = inferences_method,
+            dots = dots
+        )
+        if (is.character(fast)) {
+            aggregate_log(paste0("fallback: ", fast))
+            fast <- NULL
+        } else {
+            aggregate_log("aggregate")
+        }
+    }
+    if (!is.null(fast) && identical(mode, "on")) {
+        return(finish(fast$cmp, fast$mfx, plan = NULL, original = NULL))
+    }
+    if (!is.null(fast)) {
+        # The default path modifies `newdata` by reference (it strips labels,
+        # say): the result to compare keeps its own copy.
+        fast$mfx@newdata <- data.table::copy(fast$mfx@newdata)
+    }
+
     # compute contrasts and standard errors
     args <- list(
         mfx = mfx,
@@ -332,7 +394,6 @@ comparisons <- function(
         cross = cross,
         unconditional = unconditional
     )
-    dots[["modeldata"]] <- NULL # dont' pass twice
     args <- utils::modifyList(args, dots)
     contrast_data <- do_call(get_comparisons_data, args)
 
@@ -373,35 +434,13 @@ comparisons <- function(
     mfx <- se$mfx
     cmp <- se$estimates
 
-    # Common path for both the analytic and fallback paths
+    out <- finish(cmp, mfx, plan = built$plan, original = contrast_data$original)
 
-    cmp <- merge_original_data(
-        cmp,
-        contrast_data$original,
-        by = by,
-        keys = c("rowid", "rowidcf", "term", "contrast", "by"),
-        deduplicate = TRUE
-    )
+    if (!is.null(fast)) {
+        aggregate_compare(out, finish(fast$cmp, fast$mfx, plan = NULL, original = NULL))
+    }
 
-    capture_replay <- identical(inferences_method, "simulation") ||
-        settings_equal("marginaleffects_capture_simulation_replay", TRUE)
-    mfx <- simulation_replay_store(
-        mfx,
-        built$plan,
-        transforms = list(transform),
-        enabled = capture_replay
-    )
-
-    return(finalize_estimates(
-        out = cmp,
-        mfx = mfx,
-        by = by,
-        transform = transform,
-        equivalence = equivalence,
-        class_name = "comparisons",
-        inferences_method = inferences_method,
-        ...
-    ))
+    return(out)
 }
 
 

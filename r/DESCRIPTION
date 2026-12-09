@@ -1,6 +1,6 @@
 Package: marginaleffects
 Title: Predictions, Comparisons, Slopes, Marginal Means, and Hypothesis Tests
-Version: 1.0.0.10011
+Version: 1.0.0.10012
 Authors@R:
     c(person(given = "Vincent",
              family = "Arel-Bundock",
@@ -201,9 +201,12 @@ Suggests:
     workflows,
     yaml,
     xgboost,
+    XtX,
     altdoc,
     knitr,
     quarto
+Remotes:
+    vincentarelbundock/XtX/r
 Collate:
     'add_hypothesis.R'
     'add_rowid.R'
@@ -213,6 +216,7 @@ Collate:
     'by.R'
     'class.R'
     'comparisons.R'
+    'comparisons_aggregate.R'
     'comparisons_plan.R'
     'comparisons_plan_draws.R'
     'comparisons_plan_record.R'
@@ -269,6 +273,7 @@ Collate:
     'methods_Rchoice.R'
     'methods_WeightIt.R'
     'methods_aaa.R'
+    'model_matrix_shims.R'
     'methods_afex.R'
     'methods_aod.R'
     'methods_betareg.R'

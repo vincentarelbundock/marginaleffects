@@ -77,12 +77,14 @@ comparison_plan_record_groups <- function(
         perm <- seq_len(n_out)
         bounds <- data.table::data.table(first = 1L, last = n_out)
     }
-    out_sorted <- out[perm]
+    perm_store <- if (identical(perm, seq_len(n_out))) NULL else perm
+    # `out` belongs to the caller's build: rows already in group order are
+    # used as they are rather than copied.
+    out_sorted <- if (is.null(perm_store)) out else out[perm]
     point_rows <- point_rows[perm]
     point_hi <- point$hi[point_rows]
     point_lo <- point$lo[point_rows]
     point_y <- if (is.null(point$y)) NULL else point$y[point_rows]
-    perm_store <- if (identical(perm, seq_len(n_out))) NULL else perm
 
     plan_groups <- vector("list", nrow(bounds))
     out_rows <- vector("list", nrow(bounds))

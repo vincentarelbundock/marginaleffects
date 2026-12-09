@@ -181,3 +181,22 @@ avg_cmp <- avg_comparisons(ord_svy, wts = "(weights)")
 expect_true(any(!is.na(avg_cmp$std.error)))
 avg_pred <- avg_predictions(ord_svy, wts = "(weights)")
 expect_true(any(!is.na(avg_pred$std.error)))
+
+# avg_comparisons() and avg_slopes() with `by` on svyglm models: the `by`
+# columns were dropped and the estimates pooled, because get_predict.svyglm()
+# returned no rowid.
+dat <- mtcars
+dat$weights <- 1:32
+mod <- suppressWarnings(svyglm(
+    am ~ mpg + cyl,
+    design = svydesign(ids = ~1, weights = ~weights, data = dat),
+    family = binomial
+))
+cmp <- avg_comparisons(mod, variables = "mpg", wts = "weights", newdata = dat, by = "cyl")
+expect_true("cyl" %in% colnames(cmp))
+expect_equal(nrow(cmp), 3)
+mfx <- avg_slopes(mod, variables = "mpg", wts = "weights", newdata = dat, by = "cyl")
+expect_equal(nrow(mfx), 3)
+# each group's estimate equals the estimate on that group's rows alone
+sub <- avg_comparisons(mod, variables = "mpg", wts = "weights", newdata = subset(dat, cyl == 6))
+expect_equivalent(cmp$estimate[cmp$cyl == 6], sub$estimate)
