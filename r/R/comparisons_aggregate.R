@@ -16,7 +16,7 @@
 # so no observation-level Jacobian is formed.
 #
 # Each side gets its model matrix the cheapest way available: by replacing
-# the changed variables in one base xtx design (design_replace(), no model
+# the changed variables in one base xtx design (within(), no model
 # frame and no matrix), or else by building it from the side's data like the
 # default path does (an xtx design or a dense matrix, see
 # R/model_matrix_shims.R). Everything after that is shared: the linear
@@ -275,7 +275,7 @@ aggregate_evaluate <- function(side, newdata, ctx, need_se) {
             X <- if (length(values) == 0) {
                 ds$D0
             } else {
-                tryCatch(xtx::design_replace(ds$D0, values), error = function(e) NULL)
+                tryCatch(aggregate_replace(ds$D0, values), error = function(e) NULL)
             }
         }
     }
@@ -332,7 +332,7 @@ aggregate_evaluate <- function(side, newdata, ctx, need_se) {
 
 # The base design for replacing variables. xtx keeps a design in structured
 # form: the variables of the model frame, not the n x p matrix.
-# `design_replace()` sets one variable to new values while sharing the rest,
+# `within()` sets one variable to new values while sharing the rest,
 # and a variable set to one value in every row (a factor level, a numeric
 # value) is folded into the products, so the design of a counterfactual data
 # set costs almost nothing and no model matrix is ever formed.
@@ -350,11 +350,36 @@ aggregate_design_setup <- function(mfx, newdata, beta, spec, probe) {
     if (is.null(spec) || is.null(beta)) {
         return("no base design: jacobian spec")
     }
-    parts <- tryCatch(xtx::design_parts(model), error = function(e) NULL)
-    if (!is.list(parts) || !inherits(parts$terms, "terms") || isTRUE(parts$drop_intercept)) {
-        return("no base design: design parts")
+    # The design of the training rows (xtx::design_matrix(fit)), a candidate
+    # when `newdata` has as many rows as the model frame the fit stores, and
+    # the design of `newdata`, built when needed. Either gives the terms.
+    frame <- if (is.list(model)) model[["model"]] else NULL
+    D_train <- NULL
+    if (is.data.frame(frame) && nrow(frame) == nrow(newdata)) {
+        D_train <- tryCatch(xtx::design_matrix(model), error = function(e) NULL)
     }
-    tt <- parts$terms
+    D_new <- NULL
+    design_new <- function() {
+        if (is.null(D_new)) {
+            D_new <<- tryCatch(
+                xtx::design_matrix(model, newdata = as.data.frame(newdata)),
+                error = function(e) NULL
+            )
+        }
+        D_new
+    }
+    D_any <- if (inherits(D_train, "xtx_matrix")) D_train else design_new()
+    if (!inherits(D_any, "xtx_matrix")) {
+        return("no base design: design")
+    }
+    tt <- stats::terms(D_any)
+    if (!inherits(tt, "terms")) {
+        return("no base design: terms")
+    }
+    # (a class whose design drops the intercept column that its terms have)
+    if (identical(attr(tt, "intercept"), 1L) && !"(Intercept)" %in% colnames(D_any)) {
+        return("no base design: intercept")
+    }
     vars <- as.list(attr(tt, "variables"))[-1L]
     pv <- attr(tt, "predvars")
     pv <- if (is.null(pv)) vars else as.list(pv)[-1L]
@@ -368,13 +393,14 @@ aggregate_design_setup <- function(mfx, newdata, beta, spec, probe) {
     }
     frame_names <- vapply(vars, function(x) paste(deparse(x, width.cutoff = 500L), collapse = " "), "")
 
-    D0 <- aggregate_xtx_training_design(model, newdata, frame_names, pv, environment(tt), probe)
+    D0 <- NULL
+    if (inherits(D_train, "xtx_matrix") &&
+        aggregate_xtx_training_rows(frame, newdata, frame_names, pv, environment(tt), probe)) {
+        D0 <- D_train
+    }
     aggregate_log(if (is.null(D0)) "base design: newdata" else "base design: training frame")
     if (is.null(D0)) {
-        D0 <- tryCatch(
-            xtx::design_matrix(model, newdata = as.data.frame(newdata)),
-            error = function(e) NULL
-        )
+        D0 <- design_new()
     }
     if (is.null(D0) || nrow(D0) != nrow(newdata)) {
         return("no base design: design")
@@ -424,17 +450,16 @@ aggregate_context <- function(mfx, newdata, type, dots, need_se, beta, spec) {
 }
 
 
-# The design of the training rows, from the model frame the fit stores
-# (xtx::design_matrix(fit)), when `newdata` holds those rows: transformations
-# such as a spline basis are then not evaluated again. NULL otherwise. The
-# rows must match the frame: every variable that the frame keeps as it is is
-# compared exactly on all rows, and every transformed variable on the probe
-# rows, to a relative 1e-12.
-aggregate_xtx_training_design <- function(model, newdata, frame_names, predvars, env, probe) {
-    frame <- if (is.list(model)) model[["model"]] else NULL
+# Does `newdata` hold the training rows, those of the model frame the fit
+# stores? Then the design of the training rows (xtx::design_matrix(fit)) is
+# the base design, and transformations such as a spline basis are not
+# evaluated again. The rows must match the frame: every variable that the
+# frame keeps as it is is compared exactly on all rows, and every transformed
+# variable on the probe rows, to a relative 1e-12.
+aggregate_xtx_training_rows <- function(frame, newdata, frame_names, predvars, env, probe) {
     if (!is.data.frame(frame) || nrow(frame) != nrow(newdata) ||
         !all(frame_names %in% names(frame))) {
-        return(NULL)
+        return(FALSE)
     }
     same <- function(a, b, tolerance = 0) {
         if (is.factor(a) || is.character(a) || is.logical(a) ||
@@ -460,23 +485,35 @@ aggregate_xtx_training_design <- function(model, newdata, frame_names, predvars,
         if (is.symbol(expr)) {
             col <- as.character(expr)
             if (!col %in% colnames(newdata) || !same(newdata[[col]], frame[[nm]])) {
-                return(NULL)
+                return(FALSE)
             }
         } else {
             val <- tryCatch(eval(expr, newdata[probe], env), error = function(e) NULL)
             # (a transformation evaluated by predict() can differ from the one
             # the fit computed in the last bits: poly(), say)
             if (is.null(val) || !same(val, probe_rows(frame[[nm]]), tolerance = 1e-12)) {
-                return(NULL)
+                return(FALSE)
             }
         }
     }
-    tryCatch(xtx::design_matrix(model), error = function(e) NULL)
+    TRUE
+}
+
+
+# The base design with new values of some of its frame variables (a list
+# named by variable), through xtx's within(): the values, already in the
+# form of the model frame, are assigned as they are. The functions are
+# inlined in the expression, which within() evaluates among the variables of
+# the design, so that a variable named `values` or `environment` cannot
+# shadow them.
+aggregate_replace <- function(D, values) {
+    assign_values <- function(env) list2env(values, env)
+    eval(bquote(within(.(D), .(assign_values)(.(environment)()))))
 }
 
 
 # The values of the frame variables that depend on `side$name`, computed as
-# model.frame() would from the predvars, for xtx's design_replace().
+# model.frame() would from the predvars, for aggregate_replace().
 aggregate_xtx_values <- function(ds, side, nd_full) {
     out <- list()
     vals <- stats::setNames(aggregate_side_values(side), side$name)

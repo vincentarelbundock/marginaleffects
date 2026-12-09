@@ -25,12 +25,13 @@
 # same model in one session.
 
 
-# Is a recent enough xtx available? `as_design()` marks the version whose
-# functions accept dense matrices and whose design_matrix() can fall back.
+# Is a recent enough xtx available? `design_finite()` marks the version with
+# the current interface: design_matrix() falls back to a dense design, and
+# design_statistic() and quadratic_diagonal() accept dense matrices.
 mm_xtx <- function() {
     !isTRUE(getOption("marginaleffects_xtx_disable", FALSE)) &&
         requireNamespace("xtx", quietly = TRUE) &&
-        "as_design" %in% getNamespaceExports("xtx")
+        "design_finite" %in% getNamespaceExports("xtx")
 }
 
 
@@ -110,12 +111,9 @@ mm_all_finite <- function(x) {
     if (is.matrix(x)) {
         return(matrix_all_finite(x))
     }
-    # (xtx::design_all_finite() bounds the entries from the stored variables,
-    # with no product over the columns; older xtx: the column sums)
-    if ("design_all_finite" %in% getNamespaceExports("xtx")) {
-        return(xtx::design_all_finite(x))
-    }
-    is.finite(sum(crossprod(x, rep(1, nrow(x)))))
+    # (xtx::design_finite() bounds the entries from the stored variables, with
+    # no product over the columns)
+    xtx::design_finite(x)
 }
 
 
@@ -143,28 +141,28 @@ mm_quadratic_diagonal <- function(J, V) {
 
 # t(W) %*% M for an aggregation recorded as sparse weights (rows, cols,
 # vals): row `rows[k]` of M enters output `cols[k]` with weight `vals[k]`.
-# With xtx (a version with design_statistic()): when each source row feeds one
-# output, one grouped sum of the weighted design; when a row feeds several,
-# xtx's product of a sparse W and the design. Neither forms the dense
-# matrix. Otherwise a sparse product with the dense matrix.
+# With xtx: when each source row feeds one output, one grouped sum of the
+# weighted design (or dense matrix); when a row feeds several, the product of
+# a sparse W and the design. Neither forms the dense matrix. Otherwise a
+# sparse product with the dense matrix.
 mm_weighted_group_sums <- function(M, n_out, rows, cols, vals) {
     cols <- as.integer(cols)
-    if (mm_xtx() && "design_statistic" %in% getNamespaceExports("xtx")) {
+    if (mm_xtx()) {
         if (anyDuplicated(rows) == 0L) {
             n <- nrow(M)
             wf <- numeric(n)
-            # integer codes: xtx then skips recoding the groups
+            # each row grouped by the output it feeds
             gf <- rep.int(cols[1L], n)
             wf[rows] <- vals
             gf[rows] <- cols
-            S <- xtx::design_statistic(wf * xtx::as_design(M), "sum", by = gf)
+            S <- xtx::design_statistic(wf * M, "sum", by = gf)
             out <- matrix(0, nrow = n_out, ncol = ncol(M))
             out[as.integer(rownames(S)), ] <- S
             colnames(out) <- colnames(M)
             return(out)
         }
         W <- Matrix::sparseMatrix(i = rows, j = cols, x = vals, dims = c(nrow(M), n_out))
-        out <- Matrix::crossprod(W, xtx::as_design(M))
+        out <- as.matrix(Matrix::crossprod(W, M))
         dimnames(out) <- list(NULL, colnames(M))
         return(out)
     }
