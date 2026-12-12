@@ -97,7 +97,7 @@ sanitize_model_specific(model, ...)
 
 \method{sanitize_model_specific}{ols}(model, ...)
 
-\method{sanitize_model_specific}{sdmTMB}(model, ...)
+\method{sanitize_model_specific}{sdmTMB}(model, vcov = TRUE, ...)
 
 \method{sanitize_model_specific}{svyolr}(model, calling_function = NULL, ...)
 

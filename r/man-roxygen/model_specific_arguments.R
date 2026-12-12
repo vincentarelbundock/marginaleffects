@@ -22,4 +22,8 @@
 #' |             |            | `allow.new.levels` |`robustlmm::predict.rlmerMod()`|
 #' | `MCMCglmm`  | `MCMCglmm` | `ndraws`           ||
 #' | `sampleSelection`  | `selection` | `part`           |`sampleSelection::predict.selection()`|
+#' | `sdmTMB`    | `sdmTMB`   | `re_form`          |`sdmTMB::predict.sdmTMB()`|
+#' |             |            | `re_form_iid`      |`sdmTMB::predict.sdmTMB()`|
+#'
+#' For `sdmTMB` models, `re_form` and `re_form_iid` accept `NA` or `~0`, which exclude the random effects (default), and `"all"`, which includes them.
 #'

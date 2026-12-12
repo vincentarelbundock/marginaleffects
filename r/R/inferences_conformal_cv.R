@@ -77,6 +77,9 @@ conformal_cv_plus <- function(x,
 
 
 conformal_refit_fold <- function(mfx, data_cv) {
+    if (inherits(mfx@model, "sdmTMB")) {
+        return(update_sdmTMB_data(mfx@model, data_cv))
+    }
     model_cv <- tryCatch(stats::update(mfx@model, data = data_cv),
         error = function(e) NULL)
     if (is.null(model_cv)) {

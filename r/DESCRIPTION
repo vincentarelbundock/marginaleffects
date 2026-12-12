@@ -174,7 +174,7 @@ Suggests:
     sampleSelection,
     sandwich,
     scam,
-    sdmTMB,
+    sdmTMB (>= 1.2.0),
     spelling,
     speedglm,
     splines,

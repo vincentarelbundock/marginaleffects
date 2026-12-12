@@ -52,6 +52,11 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
                 }
             }
         }
+        # `update.sdmTMB()` reuses the fitted mesh, whose projection matrix
+        # belongs to the rows of the original data.
+        if (inherits(model, "sdmTMB")) {
+            return(update_sdmTMB_data(model, data))
+        }
         # Try stats::update first
         model <- tryCatch(
             stats::update(model, data = data),

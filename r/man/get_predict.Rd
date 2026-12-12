@@ -278,9 +278,11 @@ get_predict(
   model,
   newdata = get_modeldata(model),
   type = "response",
+  mfx = NULL,
+  newparams = NULL,
+  ...,
   re_form = NA,
-  re_form_iid = NA,
-  ...
+  re_form_iid = NA
 )
 
 \method{get_predict}{svyolr}(

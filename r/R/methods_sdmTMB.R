@@ -3,13 +3,15 @@
 #' @export
 sanitize_model_specific.sdmTMB <- function(model, vcov = TRUE, ...) {
     insight::check_if_installed("sdmTMB", minimum_version = "1.2.0")
+    dots <- list(...)
+
     # Predictions are the fixed-effect linear predictor, optionally plus random
-    # fields. Models with several linear predictors (delta families) or with
-    # fixed effects outside `b_j` (smoothers, time-varying coefficients) are
-    # rejected, because `coef()` and `vcov()` do not describe all the
-    # parameters that the prediction uses.
-    if (isTRUE(model$family$delta)) {
-        stop_sprintf("Delta (hurdle) `sdmTMB` models are not supported. Fit each component as a separate model.")
+    # effects. `coef()` and `vcov()` describe only `b_j`, so models whose
+    # predictions use other parameters are rejected. A multi-family model with a
+    # delta family has a second linear predictor although `model$family$delta`
+    # is `NULL`, so we count the linear predictors.
+    if (isTRUE(model$family$delta) || length(model$formula) > 1 || length(model$parlist$b_j2) > 0) {
+        stop_sprintf("`sdmTMB` models with two linear predictors (delta or hurdle families) are not supported. Fit each component as a separate model.")
     }
     if (isTRUE(model$smoothers$has_smooths)) {
         stop_sprintf("`sdmTMB` models with smoothers (`s()`) are not supported.")
@@ -17,12 +19,150 @@ sanitize_model_specific.sdmTMB <- function(model, vcov = TRUE, ...) {
     if (!is.null(model$time_varying)) {
         stop_sprintf("`sdmTMB` models with `time_varying` coefficients are not supported.")
     }
-    # `insight::get_varcov()` ignores robust `vcov` choices for this class.
-    if (is.null(vcov)) vcov <- TRUE
-    if (!isTRUE(checkmate::check_flag(vcov))) {
-        stop_sprintf("For this model type, `vcov` must be `TRUE`, `FALSE`, or `NULL`.")
+    # The prediction reads the covariate from `nonlocal_data` and depends on
+    # the kernel parameters, so even the point estimates of comparisons are wrong.
+    if (!is.null(model$nonlocal_formula)) {
+        stop_sprintf("`sdmTMB` models with a `nonlocal_formula` are not supported.")
     }
+
+    # `insight::get_varcov()` ignores robust `vcov` choices for this class. The
+    # bootstrap and simulation shorthands are handled by `inferences()`.
+    if (is.null(vcov)) vcov <- TRUE
+    inference_methods <- c("rsample", "boot", "fwb", "simulation")
+    if (
+        isTRUE(checkmate::check_formula(vcov)) ||
+        (is.character(vcov) && !isTRUE(checkmate::check_choice(vcov, inference_methods)))
+    ) {
+        stop_sprintf('For this model type, `vcov` must be `TRUE`, `FALSE`, `NULL`, a matrix, a function, or one of "rsample", "boot", "fwb" and "simulation".')
+    }
+    # Standard errors from `coef()` and `vcov()`: the delta method and
+    # simulation. The bootstrap refits the model instead.
+    se_from_vcov <- !isFALSE(vcov) && !isTRUE(checkmate::check_choice(vcov, c("rsample", "boot", "fwb")))
+    families <- sdmTMB_families(model)
+    if (se_from_vcov && any(grepl("_mix$", families))) {
+        stop_sprintf(
+            'Standard errors are unavailable for the `%s` family, because its predictions depend on mixture parameters that `vcov()` does not cover. Set `vcov = FALSE`, or use `vcov = "boot"`.',
+            families[grepl("_mix$", families)][1]
+        )
+    }
+    if (se_from_vcov && isTRUE(model$reml)) {
+        stop_sprintf('Standard errors are unavailable for `sdmTMB` models fitted with `reml = TRUE`, because `vcov()` has no fixed-effect block. Set `vcov = FALSE`, use `vcov = "boot"`, or refit with `reml = FALSE`.')
+    }
+    if (se_from_vcov && isTRUE(model$threshold_function > 0)) {
+        stop_sprintf('Standard errors are unavailable for `sdmTMB` models with `breakpt()` or `logistic()` terms, because `coef()` includes threshold parameters that `vcov()` omits. Set `vcov = FALSE`, or use `vcov = "boot"`.')
+    }
+
+    # `NULL` cannot travel through `...` because `utils::modifyList()` drops it,
+    # and `predict.sdmTMB()` includes the random effects for every value other
+    # than `NA` or `~0`.
+    for (arg in c("re_form", "re_form_iid")) {
+        if (!arg %in% names(dots)) {
+            next
+        }
+        if (is.null(dots[[arg]])) {
+            stop_sprintf('`%s = NULL` is not supported. Use `%s = "all"` to include the random effects.', arg, arg)
+        }
+        if (!identical(dots[[arg]], "all") && !sdmTMB_re_excluded(dots[[arg]])) {
+            stop_sprintf('`%s` must be `NA` or `~0` to exclude the random effects, or "all" to include them.', arg)
+        }
+    }
+    re_all <- identical(dots[["re_form"]], "all") || identical(dots[["re_form_iid"]], "all")
+    if (se_from_vcov && re_all) {
+        msg <- 'For this model type, `marginaleffects` only takes into account the uncertainty in fixed-effect parameters. The random effects are held at their estimates, so standard errors are too small when `re_form = "all"` or `re_form_iid = "all"`. Call `options(marginaleffects_safe = FALSE)` to silence this warning.'
+        warn_sprintf(msg)
+    }
+
+    # `get_predict()` takes the offset from `newdata`, because marginaleffects
+    # adds and stacks rows, so a user-supplied vector cannot match them.
+    if ("offset" %in% names(dots)) {
+        stop_sprintf('The `offset` argument is not supported for `sdmTMB` models. Fit the model with `offset = "<column name>"`, and predictions use that column of `newdata`.')
+    }
+    # Warnings raised inside `get_predict()` are not shown, so we warn here.
+    if (
+        sdmTMB_has_offset(model) &&
+        is.null(sdmTMB_offset_column(model)) &&
+        !identical(dots[["calling_function"]], "hypotheses")
+    ) {
+        msg <- "This `sdmTMB` model was fitted with an offset vector, which cannot be matched to the rows of `newdata`. Predictions hold the offset at its mean in the fitted data. Fit the model with `offset = \"<column name>\"` to use the offset of each row."
+        warn_once(msg, "marginaleffects_warning_sdmTMB_offset")
+    }
+
+    # `insight` reads the time column from the model call, which holds a symbol
+    # when `time` was passed through a variable.
+    if (
+        is.character(model$time) &&
+        length(model$time) == 1 &&
+        !is.null(model$call$time) &&
+        !is.character(model$call$time)
+    ) {
+        model$call$time <- model$time
+    }
+
+    # `get_predict()` refuses response-scale predictions of some families when
+    # standard errors come from `vcov()`.
+    attr(model, "marginaleffects_sdmTMB_se") <- se_from_vcov
     return(model)
+}
+
+
+# Refit on new rows. `update.sdmTMB()` reuses the fitted mesh, whose
+# projection matrix belongs to the rows of the original data, so the mesh is
+# rebuilt on the new rows from the same triangulation.
+update_sdmTMB_data <- function(model, data) {
+    if (is.null(model$spde$mesh)) {
+        return(stats::update(model, data = data))
+    }
+    mesh <- sdmTMB::make_mesh(data, xy_cols = model$spde$xy_cols, mesh = model$spde$mesh)
+    stats::update(model, data = data, mesh = mesh)
+}
+
+
+sdmTMB_has_offset <- function(model) {
+    length(model$offset) > 0 && any(model$offset != 0)
+}
+
+
+# The column name given as `offset = "<column name>"`, or `NULL`.
+sdmTMB_offset_column <- function(model) {
+    off <- model$call$offset
+    if (is.character(off) && length(off) == 1 && off %in% colnames(model$data)) {
+        return(off)
+    }
+    NULL
+}
+
+
+# Family names, also for multi-family models, which store a list of families.
+sdmTMB_families <- function(model) {
+    fam <- model$family
+    if (!is.null(fam$family)) {
+        fam <- list(fam)
+    }
+    unlist(lapply(fam, function(f) as.character(f$family)), use.names = FALSE)
+}
+
+
+# `TRUE` for the values with which `predict.sdmTMB()` excludes the random
+# effects. `identical(x, ~0)` is always `FALSE`, because formulas carry their
+# environment.
+sdmTMB_re_excluded <- function(x) {
+    if (inherits(x, "formula")) {
+        return(identical(deparse(x), "~0"))
+    }
+    is.atomic(x) && length(x) == 1 && is.na(x)
+}
+
+
+# `predict.sdmTMB()` accepts only the fitted class of the time column. A grid
+# can hold it as a factor, for example with `as.factor(year)` in the formula.
+sdmTMB_time_class <- function(x, fitted) {
+    if (is.factor(x) && !is.factor(fitted)) {
+        x <- as.character(x)
+    }
+    if (is.character(x) && is.numeric(fitted)) {
+        x <- if (is.integer(fitted)) as.integer(x) else as.numeric(x)
+    }
+    x
 }
 
 
@@ -30,9 +170,9 @@ sanitize_model_specific.sdmTMB <- function(model, vcov = TRUE, ...) {
 #' @rdname set_coef
 #' @export
 set_coef.sdmTMB <- function(model, coefs, ...) {
-    # `predict()` reads the fixed effects (`b_j`) from the saved parameter
-    # list and from the parameter vectors of the fit. Update all of them.
-    # Random effects stay at their estimated values.
+    # `predict()` reads the fixed effects (`b_j`) from the saved parameter list
+    # and from the parameter vectors of the fit, and `coef()` reads them from
+    # `sd_report`. Update all of them. Random effects stay at their estimates.
     if (!is.null(model$parlist$b_j)) {
         if (length(model$parlist$b_j) != length(coefs)) {
             stop_sprintf("Unable to align the coefficients of this `sdmTMB` model.")
@@ -48,6 +188,9 @@ set_coef.sdmTMB <- function(model, coefs, ...) {
     }
     model$last.par.best <- set_b_j(model$last.par.best)
     model$model$par <- set_b_j(model$model$par)
+    if (!is.null(model$sd_report$par.fixed)) {
+        model$sd_report$par.fixed <- set_b_j(model$sd_report$par.fixed)
+    }
     return(model)
 }
 
@@ -59,39 +202,130 @@ get_predict.sdmTMB <- function(
     model,
     newdata = get_modeldata(model),
     type = "response",
+    mfx = NULL,
+    newparams = NULL,
+    ...,
     re_form = NA,
-    re_form_iid = NA,
-    ...) {
+    re_form_iid = NA) {
     type <- sanitize_type(model, type, calling_function = "predictions")
     newdata <- as.data.frame(newdata)
-    # `NULL` (include random effects) cannot travel through the `...` of
-    # `predictions()`, because `utils::modifyList()` drops `NULL` elements.
-    # `"all"` is accepted as an equivalent.
+
+    # The mean of these families depends on parameters outside `b_j`.
+    families <- sdmTMB_families(model)
+    response_only <- intersect(families, c("truncated_nbinom1", "truncated_nbinom2", "ordbeta"))
+    if (type == "response" && length(response_only) > 0 && isTRUE(attr(model, "marginaleffects_sdmTMB_se"))) {
+        stop_sprintf(
+            'Standard errors on the response scale are unavailable for the `%s` family, because its mean depends on parameters that `vcov()` does not cover. Use `type = "link"`, `vcov = FALSE`, or `vcov = "boot"`.',
+            response_only[1]
+        )
+    }
+
+    # `"all"` stands for `NULL` (include the random effects), which cannot
+    # travel through `...`.
     if (identical(re_form, "all")) re_form <- NULL
     if (identical(re_form_iid, "all")) re_form_iid <- NULL
-    # `predict()` requires a valid time column, even when the random fields are
-    # excluded. A grid from `datagrid()` can hold an unobserved time (such as the
-    # mean year) or no time at all. If time is not a predictor in the formula,
-    # it has no effect on the fixed-effect prediction, so we use a fitted time.
+    fields <- is.null(re_form) || !sdmTMB_re_excluded(re_form)
+
+    # `predict()` requires fitted values of the time column, even when the
+    # random fields are excluded. A grid from `datagrid()` can hold an unobserved
+    # time (such as the mean year) or no time at all. If time is not a predictor
+    # in the formula, it has no effect on the fixed-effect prediction, so we use
+    # a fitted time. Models without `time` use the internal column
+    # `_sdmTMB_time`, which `predict()` adds itself.
     tm <- model$time
-    fields_excluded <- identical(re_form, NA) || identical(re_form, ~0)
-    if (is.character(tm) && length(tm) == 1 && fields_excluded &&
-        tm %in% colnames(model$data) && !tm %in% all.vars(model$formula[[1]])) {
+    if (is.character(tm) && length(tm) == 1 && tm != "_sdmTMB_time" && tm %in% colnames(model$data)) {
         fitted_times <- unique(model$data[[tm]])
-        if (!tm %in% colnames(newdata)) {
-            newdata[[tm]] <- fitted_times[1]
-        } else if (!all(newdata[[tm]] %in% fitted_times)) {
-            newdata[[tm]] <- fitted_times[1]
+        if (!fields && !tm %in% all.vars(model$formula[[1]])) {
+            if (!tm %in% colnames(newdata) || !all(newdata[[tm]] %in% fitted_times)) {
+                newdata[[tm]] <- fitted_times[1]
+            }
+        } else if (!tm %in% colnames(newdata)) {
+            stop_sprintf(
+                "`predict.sdmTMB()` needs the time column `%s` in `newdata` when the random fields are included or when the time is a predictor.",
+                tm
+            )
+        } else {
+            newdata[[tm]] <- sdmTMB_time_class(newdata[[tm]], model$data[[tm]])
+            if (!all(newdata[[tm]] %in% fitted_times)) {
+                stop_sprintf(
+                    "`%s` is the time variable of this `sdmTMB` model, and `predict.sdmTMB()` only accepts the time values of the fitted data. Other values are needed for slopes, for numeric comparisons and for grids at the mean of `%s`. Exclude `%s` with the `variables` argument, supply `newdata` with fitted times, or fit the time as a factor.",
+                    tm, tm, tm
+                )
+            }
         }
     }
-    Yhat <- stats::predict(
-        model,
-        newdata = newdata,
-        type = type,
-        re_form = re_form,
-        re_form_iid = re_form_iid,
-        ...
-    )
+
+    # `predict()` needs columns that are not predictors of the fixed effects,
+    # which `datagrid()` leaves out. The coordinates are needed when the random
+    # fields are included.
+    xy <- model$spde$xy_cols
+    if (fields && length(xy) > 0 && !all(xy %in% colnames(newdata))) {
+        stop_sprintf(
+            '`re_form = "all"` includes the random fields, which need the coordinate columns %s in `newdata`.',
+            toString(sprintf("`%s`", xy))
+        )
+    }
+    # The dispersion formula and spatially varying coefficients do not enter
+    # the fixed-effect prediction of the supported families, so any fitted
+    # value fills a missing column. Spatially varying coefficients need the
+    # actual values when the random fields are included.
+    svc <- intersect(c(model$spatial_varying, all.vars(model$call$spatial_varying)), colnames(model$data))
+    if (fields && length(svc) > 0 && !all(svc %in% colnames(newdata))) {
+        stop_sprintf(
+            '`re_form = "all"` includes the spatially varying coefficients, which need the columns %s in `newdata`.',
+            toString(sprintf("`%s`", svc))
+        )
+    }
+    filler <- svc
+    if (isTRUE(model$has_dispformula)) {
+        filler <- c(filler, all.vars(model$dispformula))
+    }
+    for (v in setdiff(intersect(filler, colnames(model$data)), colnames(newdata))) {
+        newdata[[v]] <- model$data[[v]][1]
+    }
+
+    # `predict()` uses an offset of 0 for `newdata` unless it receives one. We
+    # use the offset column of `newdata` when the model was fitted with
+    # `offset = "<column name>"`. Otherwise, the offset is held at its mean,
+    # as `datagrid()` does for `offset()` terms in other models.
+    offset <- NULL
+    if (sdmTMB_has_offset(model)) {
+        off <- sdmTMB_offset_column(model)
+        if (!is.null(off) && off %in% colnames(newdata)) {
+            offset <- newdata[[off]]
+        } else {
+            offset <- rep(mean(model$offset), nrow(newdata))
+        }
+    }
+
+    pred <- function(nd) {
+        stats::predict(
+            model,
+            newdata = nd,
+            type = type,
+            re_form = re_form,
+            re_form_iid = re_form_iid,
+            offset = if (is.null(offset)) NULL else c(offset, rep(0, nrow(nd) - length(offset))),
+            ...
+        )
+    }
+    Yhat <- tryCatch(pred(newdata), error = function(e) e)
+    # `predict.sdmTMB()` evaluates the formula on `newdata` alone to look for
+    # missing values, so `poly()` and `scale()` fail on a grid with one value.
+    # The prediction itself uses the fitted transformation, so appending the
+    # fitted rows and dropping their predictions gives the right values.
+    if (inherits(Yhat, "error") && !fields) {
+        pad <- model$data[, intersect(colnames(model$data), colnames(newdata)), drop = FALSE]
+        nd <- data.table::rbindlist(list(newdata, pad), use.names = TRUE, fill = TRUE)
+        nd <- as.data.frame(nd)
+        Yhat <- tryCatch(pred(nd), error = function(e) Yhat)
+        if (!inherits(Yhat, "error")) {
+            Yhat <- Yhat[seq_len(nrow(newdata)), , drop = FALSE]
+        }
+    }
+    if (inherits(Yhat, "error")) {
+        stop(Yhat)
+    }
     out <- data.table(estimate = as.vector(Yhat[["est"]]))
     out <- add_rowid(out, newdata)
     return(out)
