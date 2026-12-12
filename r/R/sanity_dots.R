@@ -41,6 +41,7 @@ sanity_dots <- function(model, calling_function = NULL, ...) {
     valid[["bam"]] <- c("exclude", "discrete", "n.threads") # mgcv
     valid[["gam"]] <- c("exclude", "discrete") # mgcv
     valid[["rlmerMod"]] <- c("re.form", "allow.new.levels")
+    valid[["sdmTMB"]] <- c("re_form", "re_form_iid", "offset") # sdmTMB
     valid[["gamlss"]] <- c("what", "safe") # gamlss
     valid[["lme"]] <- c("level") # nlme::lme
     valid[["bife"]] <- c("alpha_new", "corrected") # nlme::lme

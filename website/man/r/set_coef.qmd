@@ -134,6 +134,9 @@ set_coef(model, coefs, ...)
 ## S3 method for class 'scam'
 set_coef(model, coefs, ...)
 
+## S3 method for class 'sdmTMB'
+set_coef(model, coefs, ...)
+
 ## S3 method for class 'svyolr'
 set_coef(model, coefs, ...)
 

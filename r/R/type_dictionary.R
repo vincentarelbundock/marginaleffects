@@ -178,6 +178,8 @@ selection,response
 selection,link
 selection,unconditional
 selection,conditional
+sdmTMB,response
+sdmTMB,link
 speedlm,response
 speedglm,response
 speedglm,link

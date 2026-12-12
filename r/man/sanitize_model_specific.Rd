@@ -5,8 +5,8 @@
 %   R/methods_glmmTMB.R, R/methods_lme4.R, R/methods_mclogit.R,
 %   R/methods_mlogit.R, R/methods_mlr3.R, R/methods_mmrm.R,
 %   R/methods_ordinal.R, R/methods_plm.R, R/methods_quantreg.R,
-%   R/methods_rms.R, R/methods_survey.R, R/methods_survival.R,
-%   R/methods_svyVGAM.R
+%   R/methods_rms.R, R/methods_sdmTMB.R, R/methods_survey.R,
+%   R/methods_survival.R, R/methods_svyVGAM.R
 \name{sanitize_model_specific}
 \alias{sanitize_model_specific}
 \alias{sanitize_model_specific.default}
@@ -32,6 +32,7 @@
 \alias{sanitize_model_specific.orm}
 \alias{sanitize_model_specific.lrm}
 \alias{sanitize_model_specific.ols}
+\alias{sanitize_model_specific.sdmTMB}
 \alias{sanitize_model_specific.svyolr}
 \alias{sanitize_model_specific.svyglm}
 \alias{sanitize_model_specific.coxph}
@@ -95,6 +96,8 @@ sanitize_model_specific(model, ...)
 \method{sanitize_model_specific}{lrm}(model, ...)
 
 \method{sanitize_model_specific}{ols}(model, ...)
+
+\method{sanitize_model_specific}{sdmTMB}(model, ...)
 
 \method{sanitize_model_specific}{svyolr}(model, calling_function = NULL, ...)
 

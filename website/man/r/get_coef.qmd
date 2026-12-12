@@ -92,6 +92,9 @@ get_coef(model, ...)
 ## S3 method for class 'scam'
 get_coef(model, ...)
 
+## S3 method for class 'sdmTMB'
+get_coef(model, ...)
+
 ## S3 method for class 'svyolr'
 get_coef(model, ...)
 
