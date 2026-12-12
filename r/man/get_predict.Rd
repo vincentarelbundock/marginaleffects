@@ -9,8 +9,9 @@
 %   R/methods_mlogit.R, R/methods_mlr3.R, R/methods_mmrm.R,
 %   R/methods_nestedLogit.R, R/methods_ordinal.R, R/methods_quantreg.R,
 %   R/methods_rms.R, R/methods_robustlmm.R, R/methods_rstanarm.R,
-%   R/methods_rstpm2.R, R/methods_survey.R, R/methods_survival.R,
-%   R/methods_svyVGAM.R, R/methods_tidymodels.R, R/methods_tobit1.R
+%   R/methods_rstpm2.R, R/methods_sdmTMB.R, R/methods_survey.R,
+%   R/methods_survival.R, R/methods_svyVGAM.R, R/methods_tidymodels.R,
+%   R/methods_tobit1.R
 \name{get_predict}
 \alias{get_predict}
 \alias{get_predict.default}
@@ -59,6 +60,7 @@
 \alias{get_predict.pstpm2}
 \alias{get_predict.gsm}
 \alias{get_predict.aft}
+\alias{get_predict.sdmTMB}
 \alias{get_predict.svyolr}
 \alias{get_predict.svyglm}
 \alias{get_predict.coxph}
@@ -271,6 +273,15 @@ get_predict(
 \method{get_predict}{gsm}(model, newdata = NULL, ...)
 
 \method{get_predict}{aft}(model, newdata = NULL, ...)
+
+\method{get_predict}{sdmTMB}(
+  model,
+  newdata = get_modeldata(model),
+  type = "response",
+  re_form = NA,
+  re_form_iid = NA,
+  ...
+)
 
 \method{get_predict}{svyolr}(
   model,

@@ -4,6 +4,7 @@
 
 New features:
 
+* Support for `sdmTMB::sdmTMB()` models without delta families, smoothers, or time-varying coefficients. Predictions use the fixed effects and exclude random fields and IID random intercepts by default; pass `re_form = "all"` or `re_form_iid = "all"` to include them. Thanks to @sschooler for report #1136.
 * Support for ordinal models fitted with `glmmTMB::glmmTMB(family = glmmTMB::ordinal())`. The default `type = "probs"` returns one probability per outcome level, and uncertainty accounts for both the fixed effects and the cutpoints. Thanks to @strengejacke for report #1759.
 * `vcov = "unconditional"` supports `WeightIt::glm_weightit()` and `WeightIt::lm_weightit()` models. `multinom_weightit` and `ordinal_weightit` remain unsupported. Thanks to @ngreifer for report #1765.
 

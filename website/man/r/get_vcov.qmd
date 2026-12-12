@@ -74,6 +74,9 @@ get_vcov(model, vcov = NULL, ...)
 ## S3 method for class 'scam'
 get_vcov(model, vcov = NULL, ...)
 
+## S3 method for class 'sdmTMB'
+get_vcov(model, vcov = NULL, ...)
+
 ## S3 method for class 'svy_vglm'
 get_vcov(model, vcov = NULL, ...)
 

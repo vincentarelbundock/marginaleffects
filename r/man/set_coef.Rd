@@ -8,9 +8,9 @@
 %   R/methods_mhurdle.R, R/methods_mlm.R, R/methods_mmrm.R,
 %   R/methods_nestedLogit.R, R/methods_nlme.R, R/methods_ordinal.R,
 %   R/methods_pscl.R, R/methods_robustlmm.R, R/methods_rstpm2.R,
-%   R/methods_sampleSelection.R, R/methods_scam.R, R/methods_survey.R,
-%   R/methods_survival.R, R/methods_svyVGAM.R, R/methods_systemfit.R,
-%   R/methods_tidymodels.R
+%   R/methods_sampleSelection.R, R/methods_scam.R, R/methods_sdmTMB.R,
+%   R/methods_survey.R, R/methods_survival.R, R/methods_svyVGAM.R,
+%   R/methods_systemfit.R, R/methods_tidymodels.R
 \name{set_coef}
 \alias{set_coef}
 \alias{set_coef.default}
@@ -54,6 +54,7 @@
 \alias{set_coef.aft}
 \alias{set_coef.selection}
 \alias{set_coef.scam}
+\alias{set_coef.sdmTMB}
 \alias{set_coef.svyolr}
 \alias{set_coef.survreg}
 \alias{set_coef.coxph}
@@ -146,6 +147,8 @@ set_coef(model, coefs, ...)
 \method{set_coef}{selection}(model, coefs, ...)
 
 \method{set_coef}{scam}(model, coefs, ...)
+
+\method{set_coef}{sdmTMB}(model, coefs, ...)
 
 \method{set_coef}{svyolr}(model, coefs, ...)
 
