@@ -1,12 +1,13 @@
-#' Check that an `sdmTMB` model is supported
-#'
-#' Predictions are the fixed-effect linear predictor, optionally plus random
-#' fields. Models with several linear predictors (delta families) or with
-#' fixed effects outside `b_j` (smoothers, time-varying coefficients) are
-#' rejected, because `coef()` and `vcov()` do not describe all the parameters
-#' that the prediction uses.
-#' @noRd
-sdmTMB_check_supported <- function(model) {
+#' @include sanity_model.R
+#' @rdname sanitize_model_specific
+#' @export
+sanitize_model_specific.sdmTMB <- function(model, vcov = TRUE, ...) {
+    insight::check_if_installed("sdmTMB", minimum_version = "1.2.0")
+    # Predictions are the fixed-effect linear predictor, optionally plus random
+    # fields. Models with several linear predictors (delta families) or with
+    # fixed effects outside `b_j` (smoothers, time-varying coefficients) are
+    # rejected, because `coef()` and `vcov()` do not describe all the
+    # parameters that the prediction uses.
     if (isTRUE(model$family$delta)) {
         stop_sprintf("Delta (hurdle) `sdmTMB` models are not supported. Fit each component as a separate model.")
     }
@@ -16,38 +17,12 @@ sdmTMB_check_supported <- function(model) {
     if (!is.null(model$time_varying)) {
         stop_sprintf("`sdmTMB` models with `time_varying` coefficients are not supported.")
     }
-    return(invisible(model))
-}
-
-
-#' @include sanity_model.R
-#' @rdname sanitize_model_specific
-#' @export
-sanitize_model_specific.sdmTMB <- function(model, ...) {
-    insight::check_if_installed("sdmTMB", minimum_version = "1.2.0")
-    sdmTMB_check_supported(model)
-    return(model)
-}
-
-
-#' @include get_coef.R
-#' @rdname get_coef
-#' @export
-get_coef.sdmTMB <- function(model, ...) {
-    sdmTMB_check_supported(model)
-    return(stats::coef(model))
-}
-
-
-#' @include get_vcov.R
-#' @rdname get_vcov
-#' @export
-get_vcov.sdmTMB <- function(model, vcov = NULL, ...) {
-    if (!is.null(vcov) && !isTRUE(checkmate::check_flag(vcov))) {
-        stop_sprintf("The `vcov` argument is not supported for models of this class.")
+    # `insight::get_varcov()` ignores robust `vcov` choices for this class.
+    if (is.null(vcov)) vcov <- TRUE
+    if (!isTRUE(checkmate::check_flag(vcov))) {
+        stop_sprintf("For this model type, `vcov` must be `TRUE`, `FALSE`, or `NULL`.")
     }
-    sdmTMB_check_supported(model)
-    return(stats::vcov(model))
+    return(model)
 }
 
 
@@ -55,7 +30,6 @@ get_vcov.sdmTMB <- function(model, vcov = NULL, ...) {
 #' @rdname set_coef
 #' @export
 set_coef.sdmTMB <- function(model, coefs, ...) {
-    sdmTMB_check_supported(model)
     # `predict()` reads the fixed effects (`b_j`) from the saved parameter
     # list and from the parameter vectors of the fit. Update all of them.
     # Random effects stay at their estimated values.
@@ -88,7 +62,6 @@ get_predict.sdmTMB <- function(
     re_form = NA,
     re_form_iid = NA,
     ...) {
-    sdmTMB_check_supported(model)
     type <- sanitize_type(model, type, calling_function = "predictions")
     newdata <- as.data.frame(newdata)
     # `NULL` (include random effects) cannot travel through the `...` of
