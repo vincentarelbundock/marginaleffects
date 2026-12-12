@@ -31,6 +31,9 @@ sanitize_model_specific(model, ...)
 ## S3 method for class 'biglm'
 sanitize_model_specific(model, vcov = NULL, ...)
 
+## S3 method for class 'rma'
+sanitize_model_specific(model, ...)
+
 ## S3 method for class 'brmsfit'
 sanitize_model_specific(model, ...)
 

@@ -29,6 +29,9 @@ get_vcov(model, vcov = NULL, ...)
 ## S3 method for class 'biglm'
 get_vcov(model, vcov = NULL, ...)
 
+## S3 method for class 'rma.uni'
+get_vcov(model, vcov = NULL, ...)
+
 ## S3 method for class 'brmsfit'
 get_vcov(model, vcov = NULL, ...)
 

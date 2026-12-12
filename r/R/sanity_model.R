@@ -129,6 +129,7 @@ sanity_model_supported_class <- function(model, custom = TRUE) {
             "Rchoice",
             "rendo.base",
             "rlmerMod",
+            c("rma.uni", "rma"),
             "rq",
             c("scam", "glm", "lm"),
             c("selection", "selection", "list"),

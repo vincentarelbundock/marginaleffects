@@ -54,6 +54,7 @@ MASS,rlm
 mclogit,mblogit
 mclogit,mclogit
 MCMCglmm,MCMCglmm
+metafor,rma.uni
 mgcv,bam
 mgcv,gam
 mhurdle,mhurdle

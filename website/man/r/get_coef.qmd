@@ -32,6 +32,9 @@ get_coef(model, ...)
 ## S3 method for class 'betareg'
 get_coef(model, ...)
 
+## S3 method for class 'rma.uni'
+get_coef(model, ...)
+
 ## S3 method for class 'multinom'
 get_coef(model, ...)
 

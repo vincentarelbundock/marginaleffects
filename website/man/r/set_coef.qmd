@@ -50,6 +50,9 @@ set_coef(model, coefs, ...)
 ## S3 method for class 'betareg'
 set_coef(model, coefs, ...)
 
+## S3 method for class 'rma.uni'
+set_coef(model, coefs, ...)
+
 ## S3 method for class 'multinom'
 set_coef(model, coefs, ...)
 
