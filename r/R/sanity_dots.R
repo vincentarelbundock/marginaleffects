@@ -12,6 +12,60 @@ sanity_dots <- function(model, calling_function = NULL, ...) {
         return(invisible(NULL))
     }
 
+    valid <- valid_predict_dots()
+
+    white_list <- c(
+        "conf.int",
+        "modeldata",
+        "internal_call",
+        "df",
+        "transform",
+        "comparison",
+        "side",
+        "delta",
+        "null",
+        "equivalence",
+        "draw",
+        "flag", # internal dev
+        "variables_grid", # backward compatibility in marginal_means()
+        "at" # topmodels procast
+    )
+
+    model_class <- class(model)[1]
+
+    good <- NULL
+    if (model_class %in% names(valid)) {
+        good <- valid[[model_class]]
+    }
+
+    backward_compatibility <- c("conf.level")
+    good <- c(good, backward_compatibility)
+
+    bad <- setdiff(...names(), c(good, white_list))
+    if (length(bad) > 0) {
+        if (model_class %in% names(valid)) {
+            msg <- sprintf(
+                "These arguments are not known to be supported for models of class `%s`: %s. These arguments are known to be valid: %s. All arguments are still passed to the model-specific prediction function, but users are encouraged to check if the argument is indeed supported by their modeling package. Please file a request on Github if you believe that an unknown argument should be added to the `marginaleffects` white list of known arguments, in order to avoid raising this warning: https://github.com/vincentarelbundock/marginaleffects/issues",
+                model_class,
+                toString(bad),
+                toString(valid[[model_class]])
+            )
+        } else {
+            msg <- sprintf(
+                "These arguments are not known to be supported for models of class `%s`: %s. All arguments are still passed to the model-specific prediction function, but users are encouraged to check if the argument is indeed supported by their modeling package. Please file a request on Github if you believe that an unknown argument should be added to the `marginaleffects` white list of known arguments, in order to avoid raising this warning: https://github.com/vincentarelbundock/marginaleffects/issues",
+                model_class,
+                toString(bad)
+            )
+        }
+        warning(msg, call. = FALSE)
+    }
+}
+
+
+# Known model-specific arguments of the prediction functions, by model class.
+# sanity_dots() warns about others; some get_predict() methods forward only
+# these to the modeling package.
+valid_predict_dots <- function() {
     valid <- list()
 
     # mixed effects
@@ -59,6 +113,7 @@ sanity_dots <- function(model, calling_function = NULL, ...) {
         "dpar"
     ) # mvgam
     valid[["mvgam_pooled"]] <- valid[["mvgam"]]
+    valid[["crch"]] <- valid[["hxlr"]] <- c("at", "left", "right", "thresholds") # crch
     valid[["flexsurvreg"]] <- c("times", "p", "start")
     valid[["nestedLogit"]] <- c("submodel")
 
@@ -68,49 +123,5 @@ sanity_dots <- function(model, calling_function = NULL, ...) {
     # WeightIt models
     valid[["ordinal_weightit"]] <- valid[["multinom_weightit"]] <- "values"
 
-    white_list <- c(
-        "conf.int",
-        "modeldata",
-        "internal_call",
-        "df",
-        "transform",
-        "comparison",
-        "side",
-        "delta",
-        "null",
-        "equivalence",
-        "draw",
-        "flag", # internal dev
-        "variables_grid", # backward compatibility in marginal_means()
-        "at" # topmodels procast
-    )
-
-    model_class <- class(model)[1]
-
-    good <- NULL
-    if (model_class %in% names(valid)) {
-        good <- valid[[model_class]]
-    }
-
-    backward_compatibility <- c("conf.level")
-    good <- c(good, backward_compatibility)
-
-    bad <- setdiff(...names(), c(good, white_list))
-    if (length(bad) > 0) {
-        if (model_class %in% names(valid)) {
-            msg <- sprintf(
-                "These arguments are not known to be supported for models of class `%s`: %s. These arguments are known to be valid: %s. All arguments are still passed to the model-specific prediction function, but users are encouraged to check if the argument is indeed supported by their modeling package. Please file a request on Github if you believe that an unknown argument should be added to the `marginaleffects` white list of known arguments, in order to avoid raising this warning: https://github.com/vincentarelbundock/marginaleffects/issues",
-                model_class,
-                toString(bad),
-                toString(valid[[model_class]])
-            )
-        } else {
-            msg <- sprintf(
-                "These arguments are not known to be supported for models of class `%s`: %s. All arguments are still passed to the model-specific prediction function, but users are encouraged to check if the argument is indeed supported by their modeling package. Please file a request on Github if you believe that an unknown argument should be added to the `marginaleffects` white list of known arguments, in order to avoid raising this warning: https://github.com/vincentarelbundock/marginaleffects/issues",
-                model_class,
-                toString(bad)
-            )
-        }
-        warning(msg, call. = FALSE)
-    }
+    valid
 }

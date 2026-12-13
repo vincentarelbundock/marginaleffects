@@ -53,23 +53,10 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
             }
         }
         # Try stats::update first
-        model_old <- model
         model <- tryCatch(
             stats::update(model, data = data),
             error = function(e) NULL
         )
-        # Issue #1803: calls like `lda(...)` (fitted with MASS::lda) fail when
-        # the package is not attached. Qualify the function with its namespace.
-        if (is.null(model)) {
-            call_new <- tryCatch(
-                stats::update(model_old, data = data, evaluate = FALSE),
-                error = function(e) NULL
-            )
-            call_new <- qualify_model_call(call_new, model_old)
-            if (is.call(call_new)) {
-                model <- tryCatch(eval(call_new), error = function(e) NULL)
-            }
-        }
         # Fallback: modify call and re-evaluate
         if (is.null(model)) {
             if (is.call(mfx@call_model) && "data" %in% names(mfx@call_model)) {
@@ -140,30 +127,3 @@ refit.slopes <- refit.marginaleffects
 #' @rdname refit
 #' @export
 refit.hypotheses <- refit.marginaleffects
-
-
-# Issue #1803: prefix an unqualified model-fitting function (e.g. `lda`) with
-# the namespace that defines its class's predict() method, when the bare name
-# cannot be found from the calling environment.
-qualify_model_call <- function(call, model) {
-    if (!is.call(call) || !is.symbol(call[[1L]])) {
-        return(call)
-    }
-    fn <- as.character(call[[1L]])
-    if (exists(fn, envir = parent.frame(2L), mode = "function")) {
-        return(call)
-    }
-    for (cl in class(model)) {
-        method <- utils::getS3method("predict", cl, optional = TRUE)
-        if (is.null(method)) {
-            next
-        }
-        ns <- environmentName(environment(method))
-        if (nzchar(ns) && ns %in% loadedNamespaces() &&
-            exists(fn, envir = asNamespace(ns), mode = "function", inherits = FALSE)) {
-            call[[1L]] <- call("::", as.name(ns), as.name(fn))
-            return(call)
-        }
-    }
-    call
-}

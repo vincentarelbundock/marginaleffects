@@ -15,7 +15,7 @@ get_predict.MCMCglmm <- function(
         # Issue #1803: deterministic, evenly spaced draws. Random indices
         # differed between the calls that predict the two sides of a contrast,
         # so slopes and comparisons paired unrelated draws.
-        idx <- unique(round(seq(1, ndraws_mod, length.out = ndraws)))
+        idx <- even_draw_ids(ndraws_mod, ndraws)
     } else {
         idx <- seq_len(ndraws_mod)
     }

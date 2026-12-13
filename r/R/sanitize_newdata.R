@@ -157,7 +157,7 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     }
 
     safe <- isTRUE(getOption("marginaleffects_safe", default = TRUE))
-    nc <- ncol(newdata)
+    nc <- ncol(newdata) - length(modeldata_rowid_col(newdata))
     if (safe && isTRUE(nc > 100)) {
         warn_sprintf("The `newdata` data frame has %s columns. This can slow down computation and increase memory costs. Please supply a data frame with fewer columns to the `newdata` argument, or set `options('marginaleffects_safe'=FALSE)` to silence this warning.", nc)
     }
@@ -240,22 +240,12 @@ add_newdata <- function(
     # Step 1: Handle quoted calls to datagrid, subset, etc.
     newdata <- sanitize_newdata_call(scall, newdata, mfx = mfx, by = by)
 
-    # Issue #1803: a `rowid` column in a user-built data frame identifies
-    # model-data rows; the ones in `datagrid()` outputs and in marginaleffects
-    # results number their own rows.
-    if (inherits(newdata, "data.frame") && "rowid" %in% colnames(newdata) &&
-        is.null(attr(newdata, "variable_names_datagrid")) &&
-        is.null(attr(newdata, "marginaleffects_variable_class")) &&
-        !inherits(newdata, c("predictions", "comparisons", "slopes", "hypotheses"))) {
-        mfx@id_provenance <- union(mfx@id_provenance, "rowid")
-    }
-    grid_hash <- attr(newdata, "marginaleffects_rowidcf_modeldata")
+    # Issue #1803: a counterfactual grid built from this model data stores its
+    # model-data row ids in `rowidcf` (see datagrid())
+    id_col <- attr(newdata, "marginaleffects_rowidcf_modeldata")
     if (inherits(newdata, "data.frame") && "rowidcf" %in% colnames(newdata) &&
-        is.character(grid_hash) && identical(grid_hash, rlang::hash(mfx@modeldata))) {
-        mfx@id_provenance <- union(mfx@id_provenance, "rowidcf")
-    }
-    if (inherits(newdata, "data.frame") && isTRUE(attr(newdata, "marginaleffects_rowidcf_unknown"))) {
-        mfx@id_provenance <- union(mfx@id_provenance, "rowidcf_unknown")
+        length(id_col) == 1 && identical(id_col, modeldata_rowid_col(mfx@modeldata))) {
+        newdata[[id_col]] <- newdata[["rowidcf"]]
     }
 
     # Step 2: Streamlined newdata processing (combines sanitize_newdata + build_newdata)

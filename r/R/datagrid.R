@@ -140,14 +140,13 @@ datagrid <- function(
     previous_datagrid <- if (identical(grid_type, "counterfactual")) {
         attr(newdata, "variable_names_datagrid")
     }
-    # an earlier counterfactual expansion whose overwritten columns are unknown
-    previous_unknown <- identical(grid_type, "counterfactual") &&
-        inherits(newdata, "data.frame") && "rowidcf" %in% colnames(newdata) &&
-        (is.null(previous_datagrid) || isTRUE(attr(newdata, "marginaleffects_rowidcf_unknown")))
+
+    # name of the hidden model-data id column whose values a counterfactual
+    # grid stores in `rowidcf` (see below)
+    previous_ids <- attr(newdata, "marginaleffects_rowidcf_modeldata")
 
     # priority: newdata. fallback: modeldata
-    from_modeldata <- is.null(newdata)
-    if (from_modeldata) {
+    if (is.null(newdata)) {
         newdata <- mfx@modeldata
     }
 
@@ -163,6 +162,8 @@ datagrid <- function(
             hush(insight::find_variables(mfx@model, flatten = TRUE)),
             hush(insight::find_weights(mfx@model, flatten = TRUE)),
             "marginaleffects_wts_internal",
+            # counterfactual rows are copies of the original rows
+            if (grid_type == "counterfactual") modeldata_rowid_col(newdata),
             by)
         variable_names <- intersect(sort(unique(variable_names)), colnames(newdata))
         if (length(variable_names) > 0) {
@@ -171,9 +172,13 @@ datagrid <- function(
     } else {
         variable_names <- colnames(newdata)
     }
+    # summary grids (means, modes, ...) are not rows of the model data
+    if (grid_type != "counterfactual") {
+        newdata <- drop_modeldata_rowid(newdata)
+    }
 
     variable_class <- mfx@variable_class
-    missing <- setdiff(colnames(newdata), names(variable_class))
+    missing <- setdiff(colnames(newdata), c(names(variable_class), modeldata_rowid_col(newdata)))
     if (length(missing) > 0) {
         variable_class[missing] <- detect_variable_class(subset(newdata, select = missing))
     }
@@ -181,6 +186,7 @@ datagrid <- function(
     # Counterfactual grids must identify the original row across `by` groups:
     # assign `rowidcf` before splitting, otherwise it restarts in each group.
     if (grid_type == "counterfactual" && !"rowidcf" %in% colnames(newdata)) {
+        previous_ids <- NULL
         newdata <- as.data.frame(newdata)
         newdata <- cbind(data.frame(rowidcf = seq_len(nrow(newdata))), newdata)
     }
@@ -270,15 +276,19 @@ datagrid <- function(
         "marginaleffects_internal"
     )))
     attr(out, "marginaleffects_variable_class") <- variable_class
-    # Issue #1803: `rowidcf` numbers the model-data rows only when the grid
-    # was built from the model data, so we record which model data (a hash).
-    # The ids travel with their rows, so they stay valid when the grid is
-    # subset or reordered.
-    if (grid_type == "counterfactual" && from_modeldata) {
-        attr(out, "marginaleffects_rowidcf_modeldata") <- rlang::hash(mfx@modeldata)
-    }
-    if (previous_unknown) {
-        attr(out, "marginaleffects_rowidcf_unknown") <- TRUE
+
+    # Grids returned to the user do not show the hidden model-data id column
+    # (see add_modeldata_rowid()). Its values are in `rowidcf`, and its name,
+    # which identifies the model data, is kept in an attribute. add_newdata()
+    # restores the column. Row subsets keep the attribute; selecting columns
+    # drops it, and rows are then matched by value.
+    if (grid_type == "counterfactual" && !"marginaleffects_internal" %in% ...names()) {
+        id_col <- modeldata_rowid_col(out)
+        if (length(id_col) == 1 && identical(out[[id_col]], out[["rowidcf"]])) {
+            previous_ids <- id_col
+        }
+        out <- drop_modeldata_rowid(out)
+        attr(out, "marginaleffects_rowidcf_modeldata") <- previous_ids
     }
 
     return(out)

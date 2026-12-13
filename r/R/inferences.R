@@ -190,13 +190,13 @@ inferences <- function(
         if (!isTRUE(mfx@modeldata_available)) {
             checkmate::assert_data_frame(data_train, null.ok = FALSE)
         } else {
-            data_train <- mfx@modeldata
+            data_train <- drop_modeldata_rowid(mfx@modeldata)
         }
     }
 
     if (is.null(data_test)) {
         checkmate::assert_data_frame(mfx@newdata)
-        data_test <- mfx@newdata
+        data_test <- drop_modeldata_rowid(mfx@newdata)
         # Issue #1803: the stored `newdata` includes the factor-padding rows
         # (non-positive `rowid`), which are not test observations.
         if ("rowid" %in% colnames(data_test) && is.numeric(data_test[["rowid"]])) {

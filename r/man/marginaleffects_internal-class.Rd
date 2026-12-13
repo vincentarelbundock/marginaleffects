@@ -26,8 +26,8 @@ functions to simplify the function signatures and reduce redundant argument pass
 \item{\code{eps}}{Epsilon value for numerical derivatives}
 
 \item{\code{inference_unavailable}}{NULL, or a message explaining why the stored
-jacobian, covariance and draws can no longer be used for downstream
-inference (e.g., rows were subset or reordered after estimation)}
+jacobian, covariance and draws cannot be used for downstream inference
+(e.g., estimates pooled across imputations)}
 
 \item{\code{jacobian}}{The jacobian matrix or NULL}
 
@@ -41,11 +41,8 @@ or NULL}
 
 \item{\code{newdata}}{The new data frame for predictions}
 
-\item{\code{id_provenance}}{What is known about the row identifiers of \code{newdata}
-(used by unconditional covariance): "rowid" when the user supplied it,
-"rowidcf" when counterfactual ids point at original model-data rows, and
-"rowidcf_unknown" when a nested counterfactual grid lost the record of
-the columns an earlier expansion overwrote}
+\item{\code{row_keys}}{NULL, or the \code{estimate_row_keys()} fingerprint of the result
+rows at creation, used to detect results subset or reordered afterwards}
 
 \item{\code{type}}{The sanitized type from sanitize_type()}
 

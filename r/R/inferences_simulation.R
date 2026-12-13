@@ -80,17 +80,7 @@ inferences_simulation <- function(x, R = 1000, conf_level = 0.95, conf_type = "p
     }
 
     # Issue #1803: rmvnorm() pairs B and V by position; align V by name.
-    bnames <- names(B)
-    vnames <- colnames(V)
-    if (
-        !is.null(bnames) && !is.null(vnames) && !identical(bnames, vnames) &&
-            anyDuplicated(bnames) == 0L && anyDuplicated(vnames) == 0L &&
-            setequal(bnames, vnames)
-    ) {
-        V <- V[bnames, bnames, drop = FALSE]
-    } else if (isTRUE(length(B) == ncol(V))) {
-        check_names_aligned(bnames, vnames)
-    }
+    V <- align_vcov_by_name(names(B), V)
 
     # Draw R sets of coefficients from multivariate normal
     coefmat <- mvtnorm::rmvnorm(R, B, V)
@@ -211,16 +201,7 @@ inferences_simulation <- function(x, R = 1000, conf_level = 0.95, conf_type = "p
                 nrow(out)
             )
         }
-        direction <- rep_len(hypothesis_direction, nrow(out))
-        out$p.value <- 2 * stats::pnorm(-abs(out$statistic))
-        idx <- direction == "<="
-        if (any(idx)) {
-            out$p.value[idx] <- stats::pnorm(-out$statistic[idx])
-        }
-        idx <- direction == ">="
-        if (any(idx)) {
-            out$p.value[idx] <- stats::pnorm(out$statistic[idx])
-        }
+        out$p.value <- p_value_direction(out$statistic, hypothesis_direction)
         out$s.value <- -log2(out$p.value)
 
         cols <- setdiff(names(out), "df")

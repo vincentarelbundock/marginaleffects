@@ -28,8 +28,8 @@ setClassUnion("logicalOrNULL", c("logical", "NULL"))
 #' @slot df The degrees of freedom
 #' @slot eps Epsilon value for numerical derivatives
 #' @slot inference_unavailable NULL, or a message explaining why the stored
-#'   jacobian, covariance and draws can no longer be used for downstream
-#'   inference (e.g., rows were subset or reordered after estimation)
+#'   jacobian, covariance and draws cannot be used for downstream inference
+#'   (e.g., estimates pooled across imputations)
 #' @slot jacobian The jacobian matrix or NULL
 #' @slot jacobian_method String naming the differentiation path which produced
 #'   the jacobian: "analytic", "analytic+numeric_stage", "numeric", "custom",
@@ -37,11 +37,8 @@ setClassUnion("logicalOrNULL", c("logical", "NULL"))
 #' @slot model The fitted model object
 #' @slot modeldata The model data frame
 #' @slot newdata The new data frame for predictions
-#' @slot id_provenance What is known about the row identifiers of `newdata`
-#'   (used by unconditional covariance): "rowid" when the user supplied it,
-#'   "rowidcf" when counterfactual ids point at original model-data rows, and
-#'   "rowidcf_unknown" when a nested counterfactual grid lost the record of
-#'   the columns an earlier expansion overwrote
+#' @slot row_keys NULL, or the `estimate_row_keys()` fingerprint of the result
+#'   rows at creation, used to detect results subset or reordered afterwards
 #' @slot type The sanitized type from sanitize_type()
 #' @slot vcov_model The variance-covariance matrix
 #' @slot wts The weights specification
@@ -65,6 +62,7 @@ setClass(
         hypothesis_direction = "ANY",
         inferences = "ANY",
         inference_unavailable = "characterOrNULL",
+        row_keys = "ANY",
         jacobian = "matrixOrNULL",
         jacobian_method = "characterOrNULL",
         model = "ANY",
@@ -72,7 +70,6 @@ setClass(
         modeldata_available = "logical",
         newdata = "ANY", # Changed from "data.frame" to handle mira deferred processing
         numderiv = "list",
-        id_provenance = "character",
         type = "characterOrNULL",
         variables = "list",
         variable_class = "characterOrNULL",
@@ -133,6 +130,7 @@ new_marginaleffects_internal <- function(
     }
 
     variable_class <- detect_variable_class(modeldata, model = model)
+    modeldata <- add_modeldata_rowid(modeldata)
 
     variable_names_response <- hush(insight::find_response(model,
         combine = TRUE, component = "all", flatten = TRUE))
@@ -167,12 +165,12 @@ new_marginaleffects_internal <- function(
         hypothesis_null = hypothesis_null,
         hypothesis_direction = hypothesis_direction,
         inference_unavailable = NULL,
+        row_keys = NULL,
         jacobian = jacobian,
         jacobian_method = jacobian_method,
         model = model,
         modeldata = modeldata,
         modeldata_available = TRUE,
-        id_provenance = character(),
         newdata = data.frame(),
         numderiv = numderiv,
         type = type,

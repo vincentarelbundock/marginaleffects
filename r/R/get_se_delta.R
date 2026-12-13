@@ -80,44 +80,51 @@ check_names_aligned <- function(a, b) {
 }
 
 
-align_jacobian_vcov <- function(J, V, object, ...) {
-    # Equal dimensions with matching name sets still need reordering: without
-    # it the multiplication downstream is positional and silently wrong for a
-    # permuted matrix.
-    jnames <- colnames(J)
+# Reorder `V` to follow `names` when both name the same set of parameters.
+# Without it, downstream multiplication or sampling is positional and silently
+# wrong for a permuted matrix. When the sets differ but the lengths match,
+# fail loudly via check_names_aligned().
+align_vcov_by_name <- function(names, V) {
     vnames <- colnames(V)
     if (
-        !is.null(jnames) && !is.null(vnames) &&
-            anyDuplicated(jnames) == 0L && anyDuplicated(vnames) == 0L &&
-            setequal(jnames, vnames)
+        !is.null(names) && !is.null(vnames) &&
+            anyDuplicated(names) == 0L && anyDuplicated(vnames) == 0L &&
+            setequal(names, vnames)
     ) {
-        if (!identical(jnames, vnames)) {
-            V <- V[jnames, jnames, drop = FALSE]
+        # Reorder only when the orders actually differ: subsetting an
+        # already-aligned matrix copies p x p doubles for nothing.
+        if (!identical(names, vnames)) {
+            V <- V[names, names, drop = FALSE]
         }
-        return(list(J = J, V = V))
+    } else if (isTRUE(length(names) == ncol(V))) {
+        check_names_aligned(names, vnames)
     }
-    if (!isTRUE(ncol(J) == ncol(V))) {
-        beta <- get_coef(object, ...)
-        # Issue #718: ordinal::clm in test-pkg-ordinal.R
-        if (
-            anyNA(beta) &&
-                ncol(J) > ncol(V) &&
-                ncol(J) == length(beta) &&
-                length(stats::na.omit(beta)) == ncol(V)
-        ) {
-            J <- J[, !is.na(beta), drop = FALSE]
-        } else {
-            cols <- intersect(colnames(J), colnames(V))
-            if (length(cols) == 0) {
-                stop_sprintf(
-                    "The jacobian does not match the variance-covariance matrix."
-                )
-            }
-            V <- V[cols, cols, drop = FALSE]
-            J <- J[, cols, drop = FALSE]
-        }
+    V
+}
+
+
+align_jacobian_vcov <- function(J, V, object, ...) {
+    if (isTRUE(ncol(J) == ncol(V))) {
+        return(list(J = J, V = align_vcov_by_name(colnames(J), V)))
+    }
+    beta <- get_coef(object, ...)
+    # Issue #718: ordinal::clm in test-pkg-ordinal.R
+    if (
+        anyNA(beta) &&
+            ncol(J) > ncol(V) &&
+            ncol(J) == length(beta) &&
+            length(stats::na.omit(beta)) == ncol(V)
+    ) {
+        J <- J[, !is.na(beta), drop = FALSE]
     } else {
-        check_names_aligned(jnames, vnames)
+        cols <- intersect(colnames(J), colnames(V))
+        if (length(cols) == 0) {
+            stop_sprintf(
+                "The jacobian does not match the variance-covariance matrix."
+            )
+        }
+        V <- V[cols, cols, drop = FALSE]
+        J <- J[, cols, drop = FALSE]
     }
     return(list(J = J, V = V))
 }
@@ -126,25 +133,9 @@ align_jacobian_vcov <- function(J, V, object, ...) {
 std_error_from_jacobian <- function(J, V, object, ...) {
     # Covariance propagation is shared algebra. Eligibility for the analytic
     # Jacobian remains independent of this helper.
-    jnames <- colnames(J)
-    vnames <- colnames(V)
-    if (
-        !is.null(jnames) && !is.null(vnames) &&
-            !identical(jnames, vnames) &&
-            anyDuplicated(jnames) == 0L && anyDuplicated(vnames) == 0L &&
-            setequal(jnames, vnames)
-    ) {
-        # Reorder only when the orders actually differ: subsetting an
-        # already-aligned matrix copies p x p doubles for nothing.
-        V <- V[jnames, jnames, drop = FALSE]
-    }
-    if (!isTRUE(ncol(J) == ncol(V))) {
-        aligned <- align_jacobian_vcov(J, V, object, ...)
-        J <- aligned$J
-        V <- aligned$V
-    } else {
-        check_names_aligned(jnames, vnames)
-    }
+    aligned <- align_jacobian_vcov(J, V, object, ...)
+    J <- aligned$J
+    V <- aligned$V
 
     # Avoid constructing the full J V J' matrix when only its diagonal is used.
     variances <- rowSums(tcrossprod(J, V) * J)

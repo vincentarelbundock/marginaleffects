@@ -1,3 +1,12 @@
+# Issue #1803: these internal columns are overwritten during estimation, so
+# grouping by a user variable with the same name gave wrong groups. `df` holds
+# the degrees of freedom used for inference (#1803).
+by_reserved_columns <- c(
+    "predicted", "predicted_lo", "predicted_hi", "tmp_idx", "rowid_dedup",
+    "marginaleffects_wts_internal", "df"
+)
+
+
 sanitize_by <- function(
     mfx,
     by,
@@ -22,15 +31,8 @@ sanitize_by <- function(
         colnames(mfx@newdata)
     )
 
-    # Issue #1803: these internal columns are overwritten during estimation,
-    # so grouping by a user variable with the same name gave wrong groups.
-    # `df` holds the degrees of freedom used for inference (#1803).
-    internal <- c(
-        "predicted", "predicted_lo", "predicted_hi", "tmp_idx", "rowid_dedup",
-        "marginaleffects_wts_internal", "df"
-    )
     by_names <- if (is.data.frame(by)) colnames(by) else if (is.character(by)) by else character(0)
-    bad <- intersect(by_names, internal)
+    bad <- intersect(by_names, by_reserved_columns)
     if (length(bad) > 0) {
         stop_sprintf(
             "These variable names are reserved for internal use by `marginaleffects` and cannot be used in `by`: %s. Please rename the variable.",

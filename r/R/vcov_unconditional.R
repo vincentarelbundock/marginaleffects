@@ -172,7 +172,11 @@ plan_unconditional_se <- function(
     validate_unconditional_model_support(model, kind)
     modeldata <- data.table::as.data.table(mfx@modeldata)
     n <- nrow(modeldata)
-    allow_mismatch <- get_unconditional_allow_mismatch(mfx, variables)
+    # Counterfactual values: grid variables, and the `variables` of
+    # predictions(). The focal variables of comparisons keep their observed
+    # values in the original rows, so they identify rows too.
+    allow_mismatch <- get_unconditional_allow_mismatch(
+        mfx, if (identical(kind, "predictions")) variables)
     numderiv <- tryCatch(mfx@numderiv, error = function(e) numderiv) %||% list("fdforward")
 
     rowid <- sanitize_unconditional_plan(
@@ -181,8 +185,7 @@ plan_unconditional_se <- function(
         modeldata = modeldata,
         n = n,
         n_estimates = nrow(estimates),
-        allow_mismatch = allow_mismatch,
-        trusted = tryCatch(mfx@id_provenance, error = function(e) character())
+        allow_mismatch = allow_mismatch
     )
 
     # Derivative of every final estimand with respect to beta. This includes
@@ -399,7 +402,7 @@ get_unconditional_comparison_base <- function(plan, model, rowid, n) {
 
         est[g$out_idx] <- con
         if (length(con) == length(g$idx)) {
-            check_unconditional_row_local(g, con, hi = hi, lo = lo, y = y)
+            check_unconditional_row_local(g)
             est_rowid[g$out_idx] <- rowid[g$idx]
         } else if (length(con) == 1L && length(g$idx) > 1L) {
             phi[, g$out_idx] <- get_unconditional_scalar_comparison_phi(
@@ -424,57 +427,17 @@ get_unconditional_comparison_base <- function(plan, model, rowid, n) {
 
 
 # Issue #1803: unit-level influence assumes each output of a vector-valued
-# comparison depends only on its own row. A custom function such as
-# `function(hi, lo) hi - lo - mean(hi - lo)` uses the whole sample, and the
-# resulting standard errors were wrong. Built-in unit-level comparisons are
-# row-local. A row-local custom function gives the same values when evaluated
-# on any subset of rows, so we check single rows (all of them in groups of up
-# to 200 rows) and interleaved subsets, and that reversing the rows reverses
-# the output. This is a heuristic: it cannot rule out every dependence.
-check_unconditional_row_local <- function(g, con, hi, lo, y) {
+# comparison depends only on its own row. Built-in comparisons satisfy this,
+# but we cannot verify it for custom functions such as
+# `function(hi, lo) hi - lo - mean(hi - lo)`, so custom functions must return
+# a single summary value per group.
+check_unconditional_row_local <- function(g) {
     if (!is.na(g$fun_key %||% NA_character_) || length(g$idx) < 2L) {
         return(invisible(NULL))
     }
-    ng <- length(g$idx)
-    h0 <- hi[g$idx]
-    l0 <- lo[g$idx]
-    y0 <- if (isTRUE(g$uses_y)) y[g$idx] else NULL
-    reeval <- function(keep) {
-        args <- lapply(g$args, subset_unconditional_delete_one_arg, keep = keep, n = ng)
-        args$hi <- h0[keep]
-        args$lo <- l0[keep]
-        if (!is.null(y0)) {
-            args$y <- y0[keep]
-        }
-        tryCatch(as.numeric(do_call(g$fun, args)), error = function(e) NULL)
-    }
-    same <- function(a, b) {
-        length(a) == length(b) && isTRUE(all.equal(a, as.numeric(b), tolerance = 1e-8))
-    }
-    ok <- same(reeval(rev(seq_len(ng))), rev(con))
-    # small groups: every row alone; large groups: 20 rows alone, plus
-    # interleaved subsets that separate rows whose influence could cancel
-    probes <- if (ng <= 200L) {
-        as.list(seq_len(ng))
-    } else {
-        single <- as.list(unique(round(seq(1, ng, length.out = 20L))))
-        interleaved <- unlist(lapply(c(2L, 3L, 5L, 7L), function(k) {
-            lapply(seq_len(k) - 1L, function(r) which(seq_len(ng) %% k == r))
-        }), recursive = FALSE)
-        c(single, interleaved)
-    }
-    for (keep in probes) {
-        if (!ok) {
-            break
-        }
-        ok <- same(reeval(keep), con[keep])
-    }
-    if (!ok) {
-        stop_sprintf(
-            "`vcov = \"unconditional\"` requires a custom `comparison` function to return either a single value, or one value per row computed from that row only. This function's output for one row depends on other rows (e.g., through `mean()`). Return a single summary value instead, or use a bootstrap method."
-        )
-    }
-    invisible(NULL)
+    stop_sprintf(
+        "`vcov = vcovUnconditional()` requires a custom `comparison` function to return a single value per group, not one value per row. Return a single summary value instead (e.g., `function(hi, lo) mean(hi - lo)`), or use a bootstrap method."
+    )
 }
 
 

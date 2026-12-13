@@ -111,7 +111,7 @@ get_predict.lda <- function(
     # Issue #1803: forward the arguments of MASS:::predict.lda (they change
     # the posterior and the class). Other arguments in ... are internal.
     dots <- list(...)
-    dots <- dots[intersect(names(dots), c("prior", "dimen", "method"))]
+    dots <- dots[intersect(names(dots), valid_predict_dots()[["lda"]])]
     out <- do.call(stats::predict, c(list(model, newdata = newdata), dots))
     if (type == "class") {
         out <- data.table(estimate = out$class)

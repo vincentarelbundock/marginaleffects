@@ -48,7 +48,8 @@ prune.marginaleffects <- function(tree, component = "all", ...) {
             mfx@variable_names_response,
             mfx@variable_names_wts,
             mfx@variable_names_by,
-            mfx@variable_names_by_hypothesis
+            mfx@variable_names_by_hypothesis,
+            modeldata_rowid_col(mfx@modeldata)
         )
 
         # fixest-specific syntax: i.groupid and ~weights

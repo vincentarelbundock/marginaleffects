@@ -91,6 +91,7 @@ finalize_estimates <- function(
     }
 
     out[["marginaleffects_wts_internal"]] <- NULL
+    out <- drop_modeldata_rowid(out)
     data.table::setDF(out)
     class(out) <- c(class_name, class(out))
 
@@ -105,6 +106,7 @@ finalize_estimates <- function(
     if (isTRUE(drop_group)) {
         out <- drop_trivial_group(out)
     }
+    out <- set_row_keys(out)
 
     if (!is.null(inferences_method)) {
         out <- inferences(out, method = inferences_method)

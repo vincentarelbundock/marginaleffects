@@ -123,8 +123,8 @@ def test_issue_1803_unconditional_row_local_custom_comparison():
     d = pl.read_csv("tests/data/mtcars.csv")
     m = smf.ols("mpg ~ wt * hp", data=d.to_pandas()).fit()
     v = vcovUnconditional()
-    a = avg_comparisons(m, variables="wt", comparison=lambda hi, lo: hi - lo, vcov=v)
-    assert a["std_error"][0] == pytest.approx(0.501716, rel=1e-5)
+    with pytest.raises(ValueError, match="single value"):
+        avg_comparisons(m, variables="wt", comparison=lambda hi, lo: hi - lo, vcov=v)
     with pytest.raises(ValueError, match="single value"):
         avg_comparisons(
             m,

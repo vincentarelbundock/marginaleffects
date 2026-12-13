@@ -290,70 +290,22 @@ def _known_scalar_phi(group, hi, lo, rowid, n, y=None, eps=None):
     return _rowsum(n * w / w.sum() * unit, rid, n)
 
 
-def _check_row_local(group, value, h, lw, y, eps):
-    """Reject custom vector comparisons whose rows depend on other rows.
+def _check_row_local(group):
+    """Reject custom comparisons that return one value per row.
 
     Issue #1803: unit-level influence assumes each output depends only on its
-    own row. A function such as ``hi - lo - mean(hi - lo)`` uses the whole
-    sample, and the standard errors were wrong. As in R, the check evaluates
-    the function on single rows (all of them in groups of up to 200 rows),
-    on interleaved subsets, and on the reversed rows. It is a heuristic.
+    own row. Built-in comparisons satisfy this, but we cannot verify it for a
+    custom function such as ``hi - lo - mean(hi - lo)``, so custom functions
+    must return a single summary value per group, as in R.
     """
-    ng = h.size
-    if ng < 2:
+    if group.fun_key is not None or len(group.idx) < 2:
         return
-    x = None if group.x is None else np.asarray(group.x)
-    w = None if group.w is None else np.asarray(group.w, dtype=float)
-    eps_arr = np.asarray(eps) if eps is not None else None
-
-    def reeval(hh, ll, keep):
-        e = eps
-        if eps_arr is not None and eps_arr.ndim > 0 and eps_arr.size == ng:
-            e = eps_arr[keep]
-        try:
-            out = group.fun(
-                hi=pl.Series("predicted_hi", hh[keep]),
-                lo=pl.Series("predicted_lo", ll[keep]),
-                eps=e,
-                x=None if x is None else pl.Series("x", x[keep]),
-                y=None if y is None else pl.Series("predicted", y[keep]),
-                w=None if w is None else pl.Series("w", w[keep]),
-            )
-            return np.asarray(out, dtype=float).reshape(-1)
-        except (ValueError, TypeError, IndexError, ArithmeticError):
-            return None
-
-    def close(a, b):
-        return (
-            a is not None
-            and a.size == b.size
-            and np.allclose(a, b, rtol=1e-8, atol=1e-12)
-        )
-
-    value = np.asarray(value, dtype=float).reshape(-1)
-    order = np.arange(ng)
-    h = np.asarray(h, dtype=float)
-    lw = np.asarray(lw, dtype=float)
-    # a row-local function gives the same value when evaluated on one row
-    ok = close(reeval(h, lw, order[::-1]), value[::-1])
-    if ng <= 200:
-        probes = [np.array([j]) for j in range(ng)]
-    else:
-        single = np.unique(np.round(np.linspace(0, ng - 1, 20)).astype(int))
-        probes = [np.array([j]) for j in single]
-        probes += [order[order % k == r] for k in (2, 3, 5, 7) for r in range(k)]
-    for keep in probes:
-        if not ok:
-            break
-        ok = close(reeval(h, lw, keep), value[keep])
-    if not ok:
-        raise ValueError(
-            "`vcov=vcovUnconditional()` requires a custom `comparison` function "
-            "to return either a single value, or one value per row computed "
-            "from that row only. This function's output for one row depends on "
-            "other rows (e.g., through `mean()`). Return a single summary value "
-            "instead, or use a bootstrap method."
-        )
+    raise ValueError(
+        "`vcov=vcovUnconditional()` requires a custom `comparison` function "
+        "to return a single value per group, not one value per row. Return a "
+        "single summary value instead (e.g., `lambda hi, lo: (hi - lo).mean()`), "
+        "or use a bootstrap method."
+    )
 
 
 def _jackknife_scalar_phi(group, hi, lo, y, eps, rowid, n):
@@ -762,8 +714,7 @@ def _comparison_empirical(plan, model, rowid, n):
         est[group.out_idx] = value
 
         if value.size == idx.size:
-            if group.fun_key is None:
-                _check_row_local(group, value, hi[idx], lo[idx], yi, eps)
+            _check_row_local(group)
             est_rowid[group.out_idx] = np.asarray(rowid, dtype=int)[idx]
         elif value.size == 1 and idx.size > 1:
             if not np.isfinite(value[0]):

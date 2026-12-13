@@ -56,7 +56,7 @@ get_predict.brmsfit <- function(
         insight::check_if_installed("brms")
         total <- brms::ndraws(model)
         if (dots[["ndraws"]] < total) {
-            dots[["draw_ids"]] <- unique(round(seq(1, total, length.out = dots[["ndraws"]])))
+            dots[["draw_ids"]] <- even_draw_ids(total, dots[["ndraws"]])
             dots[["ndraws"]] <- NULL
         } else if (dots[["ndraws"]] == total) {
             dots[["ndraws"]] <- NULL
@@ -175,4 +175,11 @@ get_vcov.brmsfit <- function(model, vcov = NULL, ...) {
     }
     sanitize_vcov(model, vcov)
     return(NULL)
+}
+
+
+# At most `n` evenly spaced draw indices out of `total`. Deterministic, so
+# that the calls predicting both sides of a contrast use the same draws.
+even_draw_ids <- function(total, n) {
+    unique(round(seq(1, total, length.out = n)))
 }

@@ -140,13 +140,15 @@ process_imputation <- function(mfx) {
     # `out` holds the first imputation's jacobian and vcov, which ignore the
     # between-imputation variance. Covariance-based post-processing would be
     # overconfident, so we disable it instead of returning wrong answers.
-    out <- invalidate_inference(out, paste(
+    mfx <- attr(out, "marginaleffects")
+    mfx@inference_unavailable <- paste(
         "Covariance-based inference is not available for results pooled across",
         "multiple imputations: the stored jacobian and covariance matrix come",
         "from a single imputation and ignore between-imputation variance. Pass",
         "the `hypothesis` argument in the original call instead, so that it is",
         "applied within each imputation and pooled using Rubin's rules."
-    ))
+    )
+    attr(out, "marginaleffects") <- mfx
 
     return(out)
 }

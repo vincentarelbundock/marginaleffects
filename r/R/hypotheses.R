@@ -206,15 +206,13 @@ hypotheses <- function(
 
     # Handle marginaleffects objects vs regular models
     if (inherits(model, internal_classes)) {
-        check_inference_available(model)
-        mfx <- components(model, "all")
-        if (!is.null(mfx) && !is.null(mfx@draws)) {
+        if (!is.null(components(model, "draws"))) {
             stop_sprintf(
                 "The `hypotheses()` function cannot be used to post-process `marginaleffects` objects that include draws from a bootstrap, simulation, or bayesian posterior distribution. Users should call the `get_draws()` function and process draws manually."
             )
         }
         if (is.null(conf_level)) {
-            conf_level <- mfx@conf_level
+            conf_level <- components(model, "conf_level")
         }
     }
 
@@ -376,6 +374,7 @@ hypotheses <- function(
     # Add common attributes from mfx S4 slots
     out <- add_attributes(out, mfx)
     out <- prune_attributes(out)
+    out <- set_row_keys(out)
 
     # must be after attributes for vcov
     out <- multcomp_test(

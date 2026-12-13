@@ -122,15 +122,12 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
         # fwb p-values invert two-sided intervals. A one-sided p-value is only
         # available from the Wald statistic; otherwise report NA for those rows.
         direction <- rep_len(hypothesis_direction, length(p))
-        lower <- direction == "<="
-        upper <- direction == ">="
-        if (any(lower | upper)) {
+        one_sided <- direction != "="
+        if (any(one_sided)) {
             if ("statistic" %in% names(fwb_summary)) {
-                z <- fwb_summary$statistic
-                p[lower] <- stats::pnorm(-z[lower])
-                p[upper] <- stats::pnorm(z[upper])
+                p[one_sided] <- p_value_direction(fwb_summary$statistic, direction)[one_sided]
             } else {
-                p[lower | upper] <- NA_real_
+                p[one_sided] <- NA_real_
             }
         }
         out$p.value <- p
@@ -169,92 +166,13 @@ fwb_is_averaged <- function(mfx) {
 
 
 # Map each row of `newdata` to its row in the model data, or return NULL when
-# some rows of `newdata` are not rows of the model data.
-#
-# 1. Row identifiers, where available: `rowidcf` in a counterfactual grid, and
-#    `rowid` when `newdata` is the model data. An identifier is only trusted
-#    after checking the values of the rows it points to, because `rowid` is
-#    `seq_len(nrow(newdata))` for any other `newdata`. This check is cheap.
-# 2. Otherwise, match rows on their values. This is slower.
-#
-# Values are compared exactly: a row shifted by a small step is another row.
+# some rows of `newdata` are not rows of the model data. A counterfactual grid
+# overwrites the grid variables, and `predictions(variables = )` the focal
+# variables, in copies of each row.
 fwb_row_index <- function(mfx) {
-    newdata <- mfx@newdata
-    modeldata <- mfx@modeldata
-    if (!inherits(newdata, "data.frame") || !inherits(modeldata, "data.frame")) {
-        return(NULL)
-    }
-    n <- nrow(modeldata)
-    ignored <- c("rowid", "rowidcf", "rowid_dedup", "marginaleffects_wts_internal")
-    common <- setdiff(intersect(colnames(newdata), colnames(modeldata)), ignored)
-    # a counterfactual grid overwrites these variables in copies of each row
-    overwritten <- c(mfx@variable_names_datagrid, names(mfx@variables))
-
-    # `as.vector()` drops classes and dimensions: factors become character,
-    # and a `poly()` matrix compares to its plain matrix subset.
-    same_values <- function(a, b) {
-        isTRUE(all.equal(as.vector(a), as.vector(b), check.attributes = FALSE, tolerance = 0))
-    }
-    take <- function(x, i) if (length(dim(x)) == 2) x[i, , drop = FALSE] else x[i]
-
-    for (id in intersect(c("rowidcf", "rowid"), colnames(newdata))) {
-        candidate <- newdata[[id]]
-        cols <- if (id == "rowidcf") setdiff(common, overwritten) else common
-        valid <- is.numeric(candidate) &&
-            length(cols) > 0 &&
-            !anyNA(candidate) &&
-            all(candidate >= 1 & candidate <= n & candidate == round(candidate))
-        if (!valid) {
-            next
-        }
-        same <- TRUE
-        for (v in cols) {
-            if (!same_values(newdata[[v]], take(modeldata[[v]], candidate))) {
-                same <- FALSE
-                break
-            }
-        }
-        if (same) {
-            return(as.integer(candidate))
-        }
-    }
-
-    fwb_match_rows(newdata, modeldata, common)
-}
-
-
-# Match rows on their values. Among identical rows of the model data, the k-th
-# copy in `newdata` is paired with the k-th copy in the model data: identical
-# rows are interchangeable, but each one keeps its own weight.
-fwb_match_rows <- function(newdata, modeldata, common) {
-    if (length(common) == 0) {
-        return(NULL)
-    }
-    keys <- sprintf("marginaleffects_key_%s", seq_along(common))
-    key_table <- function(dat) {
-        out <- lapply(common, function(v) {
-            x <- dat[[v]]
-            if (is.factor(x)) as.character(x) else x
-        })
-        if (!all(vapply(out, function(x) is.atomic(x) && is.null(dim(x)), logical(1)))) {
-            stop("unsupported column")
-        }
-        out <- data.table::as.data.table(stats::setNames(out, keys))
-        out[, "marginaleffects_copy" := seq_len(.N), by = keys]
-        out
-    }
-    out <- tryCatch(
-        {
-            tab_model <- key_table(modeldata)
-            tab_model[, "marginaleffects_row" := seq_len(.N)]
-            tab_new <- key_table(newdata)
-            on <- c(keys, "marginaleffects_copy")
-            tab_model[tab_new, on = on][["marginaleffects_row"]]
-        },
-        error = function(e) NULL
-    )
-    if (is.null(out) || length(out) != nrow(newdata) || anyNA(out)) {
-        return(NULL)
-    }
-    as.integer(out)
+    focal <- if (identical(mfx@calling_function, "predictions")) names(mfx@variables)
+    modeldata_row_index(
+        mfx@newdata,
+        mfx@modeldata,
+        overwritten = c(mfx@variable_names_datagrid, focal))
 }

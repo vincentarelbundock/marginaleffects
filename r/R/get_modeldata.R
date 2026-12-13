@@ -83,6 +83,127 @@ get_modeldata <- function(model, ...) {
 }
 
 
+# Hidden column numbering the rows of the model data. It is added once, when
+# the model data is stored in `mfx@modeldata`, and travels with every row
+# copied from it: the default `newdata`, `subset()` and `filter()` calls,
+# counterfactual grids, and `variables` expansions. Nothing else creates it.
+# Row identifiers such as `rowid` number the rows of `newdata`, not the model
+# data. The column name ends with a hash of the model data, so ids carried
+# over from another model data (e.g., a grid built for another model) are
+# never mistaken for ids of this one.
+modeldata_rowid_prefix <- "marginaleffects_rowid_"
+
+
+modeldata_rowid_col <- function(x) {
+    grep(paste0("^", modeldata_rowid_prefix), colnames(x), value = TRUE)
+}
+
+
+add_modeldata_rowid <- function(modeldata) {
+    if (!inherits(modeldata, "data.frame") || nrow(modeldata) == 0) {
+        return(modeldata)
+    }
+    modeldata <- drop_modeldata_rowid(modeldata)
+    col <- paste0(modeldata_rowid_prefix, rlang::hash(modeldata))
+    modeldata[[col]] <- seq_len(nrow(modeldata))
+    modeldata
+}
+
+
+drop_modeldata_rowid <- function(x) {
+    # `[[<-` keeps the other attributes and works on data.tables
+    if (inherits(x, "data.frame")) {
+        for (col in modeldata_rowid_col(x)) {
+            x[[col]] <- NULL
+        }
+    }
+    x
+}
+
+
+# Map each row of `x` to its row in `modeldata`, or return NULL.
+# 1. The hidden id column of this model data, when every row carries it.
+# 2. Otherwise, an exact match on the values of the shared columns, except
+#    `overwritten` columns (counterfactual values). Each row of `x` must match
+#    exactly one row of the model data. Counterfactual grids (`rowidcf`) are
+#    never matched by value.
+modeldata_row_index <- function(x, modeldata, overwritten = character()) {
+    if (!inherits(x, "data.frame") || !inherits(modeldata, "data.frame") || nrow(modeldata) == 0) {
+        return(NULL)
+    }
+    col <- modeldata_rowid_col(modeldata)
+    if (length(col) == 1 && col %in% colnames(x) && !anyNA(x[[col]])) {
+        return(as.integer(x[[col]]))
+    }
+
+    # In a counterfactual grid, assigned values look like observed ones, and
+    # the record of which columns were overwritten is easily lost (e.g., by
+    # selecting columns, or nesting grids). Its rows are never matched by
+    # value: only ids inherited from the model data identify them.
+    if ("rowidcf" %in% colnames(x)) {
+        return(NULL)
+    }
+
+    ignored <- c("rowid", "rowidcf", "rowid_dedup", "marginaleffects_wts_internal")
+    common <- setdiff(intersect(colnames(x), colnames(modeldata)), c(ignored, overwritten))
+    common <- setdiff(common, modeldata_rowid_col(modeldata))
+    if (length(common) == 0) {
+        return(NULL)
+    }
+    key_table <- function(dat, cols) {
+        out <- lapply(cols, function(v) exact_key(dat[[v]]))
+        data.table::as.data.table(stats::setNames(out, sprintf("k%s", seq_along(cols))))
+    }
+    out <- tryCatch(
+        {
+            tab_model <- key_table(modeldata, common)
+            tab_x <- key_table(x, common)
+            keys <- colnames(tab_x)
+            # Model rows that tie on every column are interchangeable: pair the
+            # k-th copy in `x` with the k-th copy in the model data. Rows that
+            # tie only on the matched columns stay ambiguous.
+            all_cols <- setdiff(colnames(modeldata), c(ignored, modeldata_rowid_col(modeldata)))
+            if (nrow(unique(tab_model)) == nrow(unique(key_table(modeldata, all_cols)))) {
+                tab_model[, "copy" := data.table::rowidv(tab_model, cols = keys)]
+                tab_x[, "copy" := data.table::rowidv(tab_x, cols = keys)]
+                keys <- c(keys, "copy")
+            }
+            tab_model[, "marginaleffects_row" := seq_len(.N)]
+            # several matches for one row make the result too long
+            tab_model[tab_x, on = keys, allow.cartesian = TRUE][["marginaleffects_row"]]
+        },
+        error = function(e) NULL
+    )
+    if (is.null(out) || length(out) != nrow(x) || anyNA(out)) {
+        return(NULL)
+    }
+    as.integer(out)
+}
+
+
+# Column values for exact row matching: numbers (including dates, date-times,
+# and durations in seconds) as doubles, and categories as text. Other classes
+# (e.g., measurement units) cannot be compared safely and raise an error.
+exact_key <- function(z) {
+    if (!is.atomic(z) || !is.null(dim(z))) {
+        stop("unsupported column")
+    }
+    if (inherits(z, "POSIXlt")) {
+        z <- as.POSIXct(z)
+    }
+    if (inherits(z, "difftime")) {
+        return(as.numeric(z, units = "secs"))
+    }
+    if (is.factor(z) || is.character(z)) {
+        return(as.character(z))
+    }
+    if (!is.null(oldClass(z)) && !inherits(z, c("Date", "POSIXct"))) {
+        stop("unsupported column")
+    }
+    as.numeric(unclass(z))
+}
+
+
 # Match the row names of the model frame stored by lm(), glm() and similar
 # models (no model.frame() call) to the recovered data. Return NULL unless the
 # match is complete, unique, a proper subset, and consistent with the values of

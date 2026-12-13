@@ -1,11 +1,24 @@
-prediction_prepare_newdata <- function(mfx, variables = NULL, unconditional = FALSE) {
+prediction_prepare_newdata <- function(mfx, variables = NULL) {
     # analogous to comparisons(variables=list(...))
     if (!is.null(variables)) {
         mfx <- add_variables(
             variables = variables,
             mfx = mfx
         )
-        source_ids <- if (isTRUE(unconditional)) unconditional_source_ids(mfx)
+        # Issue #1803: the expansion overwrites the focal variables, after
+        # which rows of a user-built `newdata` can become ambiguous (e.g., a
+        # treated and an untreated unit with the same covariates). Identify
+        # the model-data rows first, while the focal values are observed.
+        col <- modeldata_rowid_col(mfx@modeldata)
+        if (length(col) == 1 && !col %in% colnames(mfx@newdata)) {
+            ids <- modeldata_row_index(
+                mfx@newdata,
+                mfx@modeldata,
+                overwritten = mfx@variable_names_datagrid)
+            if (!is.null(ids)) {
+                mfx@newdata[[col]] <- ids
+            }
+        }
         args <- list(
             model = mfx@model,
             newdata = mfx@newdata,
@@ -16,13 +29,6 @@ prediction_prepare_newdata <- function(mfx, variables = NULL, unconditional = FA
             args[[v$name]] <- v$value
         }
         mfx@newdata <- do.call("datagrid", args)
-        # `datagrid()` renumbers the pre-expansion rows in `rowidcf`, so any
-        # earlier trust in that column is void unless the ids are remapped
-        mfx@id_provenance <- setdiff(mfx@id_provenance, "rowidcf")
-        if (!is.null(source_ids) && "rowidcf" %in% colnames(mfx@newdata)) {
-            mfx@newdata[["rowidcf"]] <- source_ids[mfx@newdata[["rowidcf"]]]
-            mfx@id_provenance <- union(mfx@id_provenance, "rowidcf")
-        }
     }
 
     if (!"rowid" %in% colnames(mfx@newdata)) {
@@ -30,43 +36,6 @@ prediction_prepare_newdata <- function(mfx, variables = NULL, unconditional = FA
     }
 
     mfx
-}
-
-
-# Issue #1803: the counterfactual expansion overwrites the focal variables,
-# after which the original model-data rows can be ambiguous (e.g., a treated
-# and an untreated unit with the same covariates). For unconditional
-# covariance, resolve each `newdata` row to its model-data row first, while
-# the focal variables still hold observed values. Trusted counterfactual ids
-# from an earlier expansion are reused; untrusted ones are ignored. Errors when
-# rows cannot be resolved.
-unconditional_source_ids <- function(mfx) {
-    newdata <- mfx@newdata
-    if (!inherits(newdata, "data.frame") ||
-        !isTRUE(mfx@modeldata_available) || is.null(mfx@modeldata)) {
-        return(NULL)
-    }
-    if ("rowidcf" %in% colnames(newdata)) {
-        if ("rowidcf" %in% mfx@id_provenance) {
-            return(as.integer(newdata[["rowidcf"]]))
-        }
-        newdata <- newdata[, setdiff(colnames(newdata), "rowidcf"), drop = FALSE]
-    }
-    modeldata <- data.table::as.data.table(mfx@modeldata)
-    datagrid_vars <- unique(stats::na.omit(mfx@variable_names_datagrid %||% character()))
-    allow <- datagrid_vars
-    attr(allow, "rowid_allow") <- datagrid_vars
-    resolve_unconditional_rowid(
-        newdata,
-        n = nrow(modeldata),
-        modeldata = modeldata,
-        allow_mismatch = allow,
-        trusted = mfx@id_provenance,
-        message = paste0(
-            "`vcov = \"unconditional\"` requires each row of `newdata` to identify a ",
-            "unique row of the original model data before the counterfactual ",
-            "values in `variables` are assigned. Supply full rows of the model ",
-            "data, or a valid `rowid` column."))
 }
 
 

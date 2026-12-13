@@ -28,7 +28,7 @@ get_predict.crch <- function(model, newdata = NULL, type = "location", ...) {
     # sets where densities, probabilities, and quantiles are evaluated. Other
     # arguments in ... are internal.
     dots <- list(...)
-    dots <- dots[intersect(names(dots), c("at", "left", "right", "thresholds"))]
+    dots <- dots[intersect(names(dots), valid_predict_dots()[["crch"]])]
     if (!is.null(dots[["at"]]) && !length(dots[["at"]]) %in% c(1L, NROW(newdata))) {
         stop_sprintf(
             "`at` must be a single value or have one value per row of `newdata`. To evaluate several values, call the function once per value."

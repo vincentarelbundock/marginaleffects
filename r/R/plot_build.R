@@ -115,22 +115,18 @@ plot_build <- function(
         points <- 0
     }
 
-    # Issue #1803: observed points and the y-rug must be on the scale of the
-    # predictions. See plot_points_response().
-    dat_points <- mfx@modeldata
+    # Issue #1803: observed points and the y-rug are shown only when they are
+    # on the scale of the predictions. See plot_points_response().
     y_rug <- isTRUE(rug) && !is.null(dv_plot) &&
         !check_variable_class(mfx, dv, "categorical")
-    if ((points > 0 || y_rug) && !is.null(dat_points)) {
-        resp <- plot_points_response(mfx, dat_points, dv_plot, transform, type)
-        if (is.null(resp)) {
+    if (points > 0 || y_rug) {
+        dv_plot <- plot_points_response(mfx, transform, type)
+        if (is.null(dv_plot)) {
             warn_sprintf(
                 "The observed responses were omitted from the plot because they could not be shown on the scale of the predictions."
             )
             points <- 0
             y_rug <- FALSE
-        } else {
-            dv_plot <- ".marginaleffects_points_response"
-            dat_points[[dv_plot]] <- resp
         }
     }
 
@@ -141,6 +137,7 @@ plot_build <- function(
             !x_is_discrete &&
             !check_variable_class(mfx, dv, "categorical")
     ) {
+        dat_points <- mfx@modeldata
         if (!is.null(dat_points)) {
             if (is_discrete(dat_points, v_x, mfx)) {
                 dat_points[[v_x]] <- factor(dat_points[[v_x]])
@@ -187,7 +184,7 @@ plot_build <- function(
         p <- p + ggplot2::geom_rug(data = mfx@modeldata, ggplot2::aes(x = .data[[v_x]]))
         if (isTRUE(y_rug)) {
             p <- p +
-                ggplot2::geom_rug(data = dat_points, ggplot2::aes(y = .data[[dv_plot]]))
+                ggplot2::geom_rug(data = mfx@modeldata, ggplot2::aes(y = .data[[dv_plot]]))
         }
     }
 
@@ -284,66 +281,25 @@ plot_build <- function(
 }
 
 
-# Issue #1803: the observed response on the scale of the predictions, or NULL
-# when that scale cannot be matched:
-# * a `transform` or a link-scale prediction with a non-identity link changes
-#   the scale, so the observed values cannot be compared;
-# * a transformed response such as log(mpg) uses the modeled response, taken
-#   from the stored model frame when it is aligned (data-dependent transforms
-#   like scale() must not be recomputed), otherwise by evaluating the formula;
-# * a two-column binomial response cbind(s, f) uses the proportion s / (s + f).
-plot_points_response <- function(mfx, dat_points, dv, transform = NULL, type = NULL) {
-    if (!is.null(transform)) {
-        return(NULL)
-    }
-    # prediction types on the scale of the (mean) response; auxiliary scales
-    # such as zero-inflation probabilities or dispersion are not comparable
-    mean_types <- c(
-        "response", "invlink(link)", "link", "lp", "linear.predictor",
-        "conditional", "prediction", "expected", "mean", "fitted", "epred",
-        "average", "numeric"
+# Issue #1803: name of the observed response column when it is on the scale of
+# the predictions, or NULL. Requires a plain variable on the left-hand side of
+# the formula (not log(y) or cbind(s, f)), no `transform`, and a response-scale
+# `type`.
+plot_points_response <- function(mfx, transform = NULL, type = NULL) {
+    response_types <- c(
+        "response", "invlink(link)", "prediction", "expected", "mean",
+        "conditional", "epred", "fitted", "numeric"
     )
-    if (!is.null(type) && !type %in% mean_types) {
+    if (!is.null(transform) || (!is.null(type) && !type %in% response_types)) {
         return(NULL)
     }
-    if (isTRUE(grepl("link", type)) && !isTRUE(grepl("invlink", type))) {
-        link <- tryCatch(stats::family(mfx@model)$link, error = function(e) NULL)
-        if (!identical(link, "identity")) {
-            return(NULL)
-        }
-    }
-    n <- nrow(dat_points)
     f <- tryCatch(stats::formula(mfx@model), error = function(e) NULL)
     if (inherits(f, "brmsformula")) {
         f <- f$formula
     }
-    lhs <- if (!is.null(f) && length(f) == 3L) f[[2L]] else NULL
-    if (!is.call(lhs)) {
-        return(dat_points[[dv]])
-    }
-    y <- NULL
-    mf <- tryCatch(mfx@model[["model"]], error = function(e) NULL)
-    # the stored model frame must match the rows of modeldata, in order
-    if (is.data.frame(mf) && nrow(mf) == n && identical(row.names(mf), row.names(dat_points))) {
-        y <- tryCatch(stats::model.response(mf), error = function(e) NULL)
-    }
-    if (is.null(y)) {
-        y <- tryCatch(
-            eval(lhs, as.data.frame(dat_points), environment(f)),
-            error = function(e) NULL
-        )
-    }
-    family <- tryCatch(stats::family(mfx@model)$family, error = function(e) NULL)
-    binomial <- isTRUE(family %in% c("binomial", "quasibinomial"))
-    if (binomial && is.matrix(y) && identical(lhs[[1L]], as.name("cbind")) && ncol(y) == 2L) {
-        total <- y[, 1] + y[, 2]
-        y <- ifelse(total > 0, y[, 1] / total, NA_real_)
-    }
-    if (is.matrix(y) && ncol(y) == 1L) {
-        y <- drop(y)
-    }
-    if (!is.numeric(y) || is.matrix(y) || length(y) != n) {
+    lhs <- if (inherits(f, "formula") && length(f) == 3L) f[[2L]] else NULL
+    if (!is.name(lhs) || !as.character(lhs) %in% colnames(mfx@modeldata)) {
         return(NULL)
     }
-    as.vector(y)
+    as.character(lhs)
 }

@@ -421,28 +421,29 @@ add_functions_and_labels <- function(predictors, comparison_config, mfx) {
 }
 
 # Issue #1803: x +/- eps / 2 is evaluated at the magnitude of x. When the
-# default step is near the spacing of representable values there (e.g., a
-# timestamp-like predictor with a tiny range), the perturbation is partly or
-# completely rounded away and slopes collapse to 0. Round the half-step to a
-# representable increment at the largest |x|, with a ~1 ulp floor. Normal data
-# never reach this branch, so their step is unchanged.
-representable_eps <- function(eps, x) {
-    if (!is.numeric(x)) {
-        return(eps)
+# default step is below the spacing of representable values there (e.g., a
+# timestamp-like predictor with a tiny range), the perturbation is rounded away
+# and slopes collapse to 0. Error instead of returning wrong slopes. Only
+# slopes use the step; contrasts are unaffected.
+check_eps_representable <- function(eps, x, variable, label) {
+    slopes <- c("dY/dX", "eY/eX", "eY/dX", "dY/eX", "d exp(Y)/dX")
+    if (!isTRUE(label %in% c(slopes, sprintf("mean(%s)", slopes))) || !is.numeric(x)) {
+        return(invisible(NULL))
     }
     x <- x[is.finite(x)]
     if (length(x) == 0) {
-        return(eps)
+        return(invisible(NULL))
     }
     a <- max(abs(x))
-    if (eps >= 1000 * .Machine$double.eps * a) {
-        return(eps)
+    if (a + eps / 2 == a) {
+        stop_sprintf(
+            "The finite-difference step for `%s` (%s) is lost to floating-point rounding at the magnitude of its values (up to %s). Rescale or center this predictor, or supply a larger `eps`.",
+            variable,
+            format(eps, digits = 3),
+            format(a, digits = 3)
+        )
     }
-    half <- (a + eps / 2) - a
-    if (half == 0) {
-        half <- (a + .Machine$double.eps * a) - a
-    }
-    2 * half
+    invisible(NULL)
 }
 
 add_epsilon_values <- function(predictors, mfx, eps) {
@@ -459,9 +460,11 @@ add_epsilon_values <- function(predictors, mfx, eps) {
             if (predictors[[v]][["eps"]] == 0) {
                 predictors[[v]][["eps"]] <- 1e-4
             }
-            predictors[[v]][["eps"]] <- representable_eps(
+            check_eps_representable(
                 predictors[[v]][["eps"]],
-                c(modeldata[[v]], mfx@newdata[[v]])
+                c(modeldata[[v]], mfx@newdata[[v]]),
+                v,
+                predictors[[v]][["label"]]
             )
         } else {
             predictors[[v]]["eps"] <- list(NULL)
