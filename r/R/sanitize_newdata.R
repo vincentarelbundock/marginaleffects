@@ -7,6 +7,8 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL) 
 
     if (rlang::quo_is_call(scall)) {
         df <- FALSE
+        # name of the data argument, when the call is evaluated on the model data
+        data_arg <- NULL
         if (grepl("^datagrid", rlang::call_name(scall))) {
             if (!"model" %in% rlang::call_args_names(scall)) {
                 scall <- rlang::call_modify(scall, model = mfx@model)
@@ -16,19 +18,23 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL) 
         } else if (isTRUE(rlang::call_name(scall) == "subset")) {
             argnames <- rlang::call_args_names(scall)
             if (!"x" %in% argnames && length(argnames) == 1) {
-                scall <- rlang::call_modify(scall, x = mfx@modeldata)
+                data_arg <- "x"
             }
         } else if (isTRUE(rlang::call_name(scall) == "filter")) {
             argnames <- rlang::call_args_names(scall)
             if (!".data" %in% argnames && length(argnames) == 1) {
-                scall <- rlang::call_modify(scall, .data = mfx@modeldata)
+                data_arg <- ".data"
             }
         } else if (rlang::call_name(scall) %in% "visualisation_matrix") {
             if (!"x" %in% rlang::call_args_names(scall)) {
                 scall <- rlang::call_modify(scall, x = mfx@modeldata)
             }
         }
-        out <- rlang::eval_tidy(scall)
+        if (is.null(data_arg)) {
+            out <- rlang::eval_tidy(scall)
+        } else {
+            out <- eval_on_modeldata(scall, data_arg, mfx@modeldata)
+        }
         # newdata=data.frame() all columns must be printed as explicit in print.R
         if (isTRUE(df)) {
             attr(out, "implicit") <- unique(c(attr(out, "implicit"), colnames(out)))
@@ -37,6 +43,43 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL) 
         out <- newdata
     }
     return(out)
+}
+
+
+# Evaluate a `subset()` or `filter()` call on the model data. The call must
+# not see the hidden column which numbers the rows (see add_modeldata_rowid()):
+# a predicate over every column, such as `if_all(everything(), ...)`, would
+# test it too and select other rows. The rows come from an evaluation on the
+# data without that column. A second evaluation, with the column, tells which
+# rows of the model data they are; its ids are kept only when both evaluations
+# return the same rows.
+eval_on_modeldata <- function(scall, data_arg, modeldata) {
+    with_data <- function(data) {
+        rlang::call_modify(scall, !!!stats::setNames(list(data), data_arg))
+    }
+    id_col <- modeldata_rowid_col(modeldata)
+    out <- rlang::eval_tidy(with_data(drop_modeldata_rowid(modeldata)))
+    if (length(id_col) != 1 || !inherits(out, "data.frame")) {
+        return(out)
+    }
+    # The call already ran once: do not repeat its warnings.
+    traced <- tryCatch(
+        suppressWarnings(suppressMessages(rlang::eval_tidy(with_data(modeldata)))),
+        error = function(e) NULL
+    )
+    same_rows <- inherits(traced, "data.frame") &&
+        nrow(traced) == nrow(out) &&
+        id_col %in% colnames(traced) &&
+        identical(setdiff(colnames(traced), id_col), colnames(out)) &&
+        all(vapply(
+            colnames(out),
+            function(v) identical(traced[[v]], out[[v]]),
+            logical(1)
+        ))
+    if (same_rows) {
+        out[[id_col]] <- traced[[id_col]]
+    }
+    out
 }
 
 

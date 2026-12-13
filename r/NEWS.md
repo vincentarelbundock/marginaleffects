@@ -45,6 +45,7 @@ Bug fixes:
 * `inferences(method = "fwb")` supports the `wts` argument, which previously raised an error. User weights are multiplied by the bootstrap weights where rows can be mapped to the model data, and kept as given otherwise. Weights are treated as fixed and known, so the intervals do not account for weights estimated from the data, such as propensity score weights.
 * `inferences(method = "fwb")` with a model fit with weights: the bootstrap no longer weights the averaging by the model weights unless `wts` requests them, so that the standard errors and intervals describe the same estimand as the point estimate. Use `wts = TRUE` to average with the model weights.
 * `vcov = "unconditional"` with `survey::svyglm()` models now accounts for the survey design: clusters, strata, finite population corrections, and calibration. Previously, the observations were treated as independent, which gave standard errors that were too small for clustered designs. Supplying `cluster` to `vcovUnconditional()` for these models is now an error, since the design identifies the clusters. The `wts` argument must also be supplied explicitly: use `wts = TRUE` or `wts = "(weights)"` to average with the survey weights. Thanks to @ngreifer for PR #1791.
+* `newdata = filter(...)` and `newdata = subset(...)` with a predicate over every column, such as `dplyr::if_all(everything(), ...)`, selected the wrong rows: the predicate also tested an internal column which numbers the rows of the model data. This was a regression in the development version (#1805).
 
 Misc:
 
