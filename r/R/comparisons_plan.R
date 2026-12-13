@@ -314,11 +314,23 @@ comparison_plan_build <- function(
 
     by_regex <- "^term$|^contrast_?|^group$"
     implicit_by <- unique(grep(by_regex, colnames(out), value = TRUE))
+    by_input <- by
+    by_nonlinear_avg <- FALSE
+    by_mapped_keys <- character(0)
     if (isTRUE(checkmate::check_data_frame(by))) {
         tmp <- setdiff(intersect(colnames(out), colnames(by)), "by")
-        by <- harmonize_by_types(out, by)
+        by <- check_by_mapping(harmonize_by_types(out, by), tmp)
         out[by, by := by, on = tmp]
         by <- "by"
+        # Issue #1803: a predictor mapping with a nonlinear avg comparison
+        # (ratio of means, etc.) must match a character `by`: keep the
+        # unmapped implicit dimensions as groups, in the same order.
+        by_nonlinear_avg <- by_maps_predictors(by_input, colnames(newdata)) &&
+            comparison_nonlinear_avg(variables)
+        if (by_nonlinear_avg) {
+            by_mapped_keys <- setdiff(tmp, "term")
+            by <- c("by", setdiff(implicit_by, c(tmp, "term")), intersect("term", implicit_by))
+        }
     } else {
         by <- sanitize_by(
             mfx,
@@ -370,6 +382,11 @@ comparison_plan_build <- function(
         colnames(out),
         value = TRUE
     )
+    # Issue #1803: mapped predictors whose names look like output columns
+    # (e.g., `contrastDose`) must not split the mapped groups.
+    if (isTRUE(by_nonlinear_avg)) {
+        idx <- setdiff(idx, by_mapped_keys)
+    }
 
     if (isTRUE(checkmate::check_character(by))) {
         # Join on row identifiers only. Joining on every shared column name
@@ -511,4 +528,13 @@ comparison_plan_build <- function(
     validate_plan_replay("comparison", baseline, out[["estimate"]])
 
     list(cmp = out, plan = plan)
+}
+
+
+# TRUE when every comparison function is a nonlinear group average, whose
+# estimand differs from the mean of unit-level comparisons.
+comparison_nonlinear_avg <- function(variables) {
+    keys <- unlist(lapply(variables, function(v) v[["fun_key"]]), use.names = FALSE)
+    nonlinear <- c("ratioavg", "lnratioavg", "lnoravg", "liftavg")
+    length(keys) > 0 && all(!is.na(keys) & keys %in% c(nonlinear, paste0(nonlinear, "wts")))
 }

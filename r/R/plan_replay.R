@@ -26,14 +26,21 @@ record_plan_aggregation <- function(
     # but store source row ids and weights for each aggregate row in a list column.
     # Equal-length groups are stacked into matrix blocks for replay with
     # colMeans()/colSums().
-    if (is.null(by) || isFALSE(by) || nrow(estimates) <= 1) {
+    # Issue #1803: a single estimate still goes through a `by` data frame
+    # mapping, which validates it and can exclude it.
+    by_mapping <- isTRUE(checkmate::check_data_frame(by)) ||
+        "by" %in% colnames(estimates)
+    if (is.null(by) || isFALSE(by) || (nrow(estimates) <= 1 && !by_mapping)) {
         return(list(out = estimates, agg = NULL))
     }
 
     # Only a `by` data frame can reorder or drop rows on its way through the
     # resolver's merges and joins; explicit source ids keep the replay
     # indices anchored to the original estimate positions in that case.
-    needs_source_id <- isTRUE(checkmate::check_data_frame(by))
+    # Issue #1803: comparisons join a `by` data frame before aggregating and
+    # pass `by = "by"`, so uncovered rows (NA labels) are dropped here too.
+    needs_source_id <- isTRUE(checkmate::check_data_frame(by)) ||
+        ("by" %in% colnames(estimates) && anyNA(estimates[["by"]]))
     if (isTRUE(needs_source_id)) {
         estimates <- data.table::copy(estimates)
         plan_id <- ".marginaleffects_plan_est_id"
@@ -51,23 +58,31 @@ record_plan_aggregation <- function(
     weighted <- "marginaleffects_wts_internal" %in% colnames(newdata)
 
     # Record replay indices with the same groups as the displayed aggregate.
+    # Issue #1803: read the index and weight columns by position. Named
+    # columns (`idx`, `w`) collided with grouping columns of the same name,
+    # and names held in local variables can be shadowed by columns inside the
+    # data.table call.
     if (isTRUE(weighted)) {
-        groups_dt <- estimates[,
-            .(
-                idx = list(if (isTRUE(needs_source_id)) get(plan_id) else .I),
-                w = list(marginaleffects_wts_internal)
-            ),
-            keyby = bycols
-        ]
+        groups_dt <- eval(substitute(
+            estimates[, list(list(.I), list(marginaleffects_wts_internal)), keyby = B],
+            list(B = bycols)
+        ))
     } else {
-        groups_dt <- estimates[,
-            .(idx = list(if (isTRUE(needs_source_id)) get(plan_id) else .I)),
-            keyby = bycols
-        ]
+        groups_dt <- eval(substitute(
+            estimates[, list(list(.I)), keyby = B],
+            list(B = bycols)
+        ))
     }
+    n_by <- length(bycols)
 
-    idx <- groups_dt[["idx"]]
-    w <- if (isTRUE(weighted)) groups_dt[["w"]] else NULL
+    idx <- groups_dt[[n_by + 1L]]
+    # Map row positions to source ids outside the data.table call: a column
+    # named like a local variable (e.g., `needs_source_id`) would shadow it.
+    if (isTRUE(needs_source_id)) {
+        source_id <- estimates[[plan_id]]
+        idx <- lapply(idx, function(i) source_id[i])
+    }
+    w <- if (isTRUE(weighted)) groups_dt[[n_by + 2L]] else NULL
     n_groups <- length(idx)
     group_len <- lengths(idx)
 
@@ -89,7 +104,7 @@ record_plan_aggregation <- function(
     }
 
     agg <- list(blocks = blocks, n = n_groups, weighted = weighted)
-    out <- groups_dt[, ..bycols]
+    out <- groups_dt[, seq_len(n_by), with = FALSE]
     out[, estimate := apply_plan_aggregation(agg, estimate_source)]
     return(list(out = out, agg = agg))
 }

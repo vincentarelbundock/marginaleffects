@@ -18,7 +18,13 @@ set_coef.afex_aov <- function(model, coefs, ...) {
 #' @export
 get_coef.afex_aov <- function(model, ...) {
     b <- insight::get_parameters(model)
-    b <- stats::setNames(b$Estimate, paste(b$Parameter, b$Response, sep = ":"))
+    # Issue #1803: "Response:Parameter", the order used by vcov() for mlm, so
+    # that the covariance matrix can be aligned by name.
+    if ("Response" %in% colnames(b) && !all(is.na(b$Response) | b$Response == "")) {
+        b <- stats::setNames(b$Estimate, paste(b$Response, b$Parameter, sep = ":"))
+    } else {
+        b <- stats::setNames(b$Estimate, b$Parameter)
+    }
     return(b)
 }
 

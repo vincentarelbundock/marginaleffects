@@ -282,9 +282,13 @@ sanitize_unconditional_plan <- function(
     }
 
     msg <- paste0(
-        "`vcov = \"unconditional\"` requires effects evaluated over ",
-        "original model-data rows, a subset of original rows with valid ",
-        "row IDs, or a full counterfactual grid that preserves `rowidcf`."
+        "`vcov = \"unconditional\"` requires each row of `newdata` to identify a ",
+        "unique row of the original model data: use original model-data rows, ",
+        "a subset of them, or a counterfactual grid built from them by ",
+        "`datagrid(model = model, ...)` or by a `datagrid()` call in the ",
+        "`newdata` argument (these carry their row IDs). Otherwise, rows are ",
+        "matched by value: supply full rows (including the response) when units ",
+        "share predictor values."
     )
     rowid <- resolve_unconditional_rowid(
         source,
@@ -317,95 +321,23 @@ get_unconditional_allow_mismatch <- function(mfx, variables = NULL) {
 }
 
 
+# Map evaluation rows to model-data rows; see modeldata_row_index(). Focal
+# and grid variables may hold counterfactual values, so they are not used to
+# match rows by value.
 resolve_unconditional_rowid <- function(
     x,
     n,
     modeldata = NULL,
     allow_mismatch = character(),
     message = NULL) {
-
     if (is.null(message)) {
         message <- "`vcov = \"unconditional\"` currently requires evaluation rows to map to the original model data."
     }
-    out <- NULL
-
-    common <- character()
-    if (!is.null(modeldata)) {
-        ignored <- c(
-            "rowid",
-            "rowidcf",
-            "marginaleffects_wts_internal",
-            "rowid_dedup"
-        )
-        common <- intersect(colnames(x), colnames(modeldata))
-        common <- setdiff(common, c(ignored, allow_mismatch))
-    }
-
-    rowid_cols <- intersect(c("rowidcf", "rowid"), colnames(x))
-    for (rowid_col in rowid_cols) {
-        candidate <- as.integer(x[[rowid_col]])
-        if (anyNA(candidate) || !all(candidate %in% seq_len(n))) {
-            next
-        }
-        if (identical(rowid_col, "rowidcf") &&
-            length(allow_mismatch) == 0L &&
-            !setequal(unique(candidate), seq_len(n))) {
-            next
-        }
-        if (is.null(modeldata)) {
-            out <- candidate
-        } else {
-            matches <- vapply(common, function(column) {
-                isTRUE(all.equal(
-                    x[[column]],
-                    modeldata[[column]][candidate],
-                    check.attributes = FALSE
-                ))
-            }, logical(1))
-            if (all(matches)) {
-                out <- candidate
-            }
-        }
-        if (!is.null(out)) {
-            break
-        }
-    }
-
-    if (is.null(out) && !is.null(modeldata)) {
-        matched <- match_unconditional_source_modeldata(
-            x,
-            modeldata,
-            common = common)
-        if (!is.null(matched)) {
-            out <- matched
-        }
-    }
-
-    if (is.null(out) || anyNA(out) || any(out < 1L) || any(out > n)) {
+    out <- modeldata_row_index(x, modeldata, overwritten = allow_mismatch)
+    if (is.null(out) || any(out < 1L | out > n)) {
         stop_sprintf(message)
     }
-    as.integer(out)
-}
-
-
-match_unconditional_source_modeldata <- function(source, modeldata, common) {
-    source <- data.table::as.data.table(source)
-    modeldata <- data.table::as.data.table(modeldata)
-    if (length(common) == 0) {
-        return(NULL)
-    }
-
-    model_keys <- data.table::copy(modeldata[, common, with = FALSE])
-    if (anyDuplicated(model_keys, by = common) > 0) {
-        return(NULL)
-    }
-    model_keys[, ".marginaleffects_unconditional_rowid" := seq_len(.N)]
-    source_keys <- source[, common, with = FALSE]
-    out <- model_keys[source_keys, on = common][[".marginaleffects_unconditional_rowid"]]
-    if (length(out) != nrow(source) || anyNA(out)) {
-        return(NULL)
-    }
-    as.integer(out)
+    out
 }
 
 
@@ -489,6 +421,22 @@ get_unconditional_auxdata <- function(mfx, n) {
     }
     if (nrow(auxdata) != n) {
         auxdata <- data.table::as.data.table(mfx@modeldata)
+    } else {
+        # Issue #1803: `newdata` rows can come in any order, but auxiliary
+        # columns (e.g., cluster labels) must follow the model-data rows.
+        ids <- modeldata_row_index(
+            auxdata,
+            mfx@modeldata,
+            overwritten = mfx@variable_names_datagrid)
+        if (is.null(ids) || !setequal(ids, seq_len(n))) {
+            stop_sprintf(paste0(
+                "`vcovUnconditional(cluster = ~...)` could not align the rows of `newdata` ",
+                "with the rows of the model data. Supply full rows of the model data."))
+        }
+        # a bare symbol in `i` is evaluated in the calling scope, so a user
+        # column named `ids` cannot shadow it
+        model_order <- order(ids)
+        auxdata <- auxdata[model_order]
     }
     additional_data <- tryCatch(
         data.table::as.data.table(get_modeldata(mfx@model, additional_variables = TRUE)),

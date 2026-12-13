@@ -102,35 +102,11 @@ get_ci_internal <- function(
         x[["statistic"]] <- (x[["estimate"]] - hypothesis_null) / x[["std.error"]]
 
         # Handle vectorized hypothesis_direction
-        if (length(hypothesis_direction) == 1) {
-            # Single direction: apply to all rows
-            if (hypothesis_direction == "=") {
-                x[["p.value"]] <- 2 * cdf(-abs(x$statistic))
-            } else if (hypothesis_direction == "<=") {
-                x[["p.value"]] <- 1 - cdf(x$statistic)
-            } else if (hypothesis_direction == ">=") {
-                x[["p.value"]] <- cdf(x$statistic)
-            }
-        } else {
-            # Multiple directions: apply row-wise
-            if (length(hypothesis_direction) != nrow(x)) {
-                stop_sprintf("Length of hypothesis_direction (%s) must equal number of rows (%s)",
-                           length(hypothesis_direction), nrow(x))
-            }
-            x[["p.value"]] <- numeric(nrow(x))
-            idx <- hypothesis_direction == "="
-            if (any(idx)) {
-                x[["p.value"]][idx] <- 2 * cdf(-abs(x$statistic[idx]), df = x[["df"]][idx])
-            }
-            idx <- hypothesis_direction == "<="
-            if (any(idx)) {
-                x[["p.value"]][idx] <- 1 - cdf(x$statistic[idx], df = x[["df"]][idx])
-            }
-            idx <- hypothesis_direction == ">="
-            if (any(idx)) {
-                x[["p.value"]][idx] <- cdf(x$statistic[idx], df = x[["df"]][idx])
-            }
+        if (!length(hypothesis_direction) %in% c(1L, nrow(x))) {
+            stop_sprintf("Length of hypothesis_direction (%s) must equal number of rows (%s)",
+                       length(hypothesis_direction), nrow(x))
         }
+        x[["p.value"]] <- p_value_direction(x$statistic, hypothesis_direction, cdf = cdf, df = x[["df"]])
     }
 
     if (ci_overwrite) {
@@ -302,6 +278,12 @@ get_hdi <- function(object, credMass = 0.95, ...) {
         x <- sort.int(object, method = "quick") # removes NA/NaN, but not Inf
         n <- length(x)
         if (n > 0) {
+            # Issue #1803: candidate windows span floor(n * credMass) + 1 sorted
+            # draws, counting both endpoints. This is HDInterval's convention;
+            # coda::HPDinterval() (used by emmeans, which the tests match)
+            # agrees when n * credMass is an integer. The shortest window with
+            # at least credMass of the draws would use ceiling(n * credMass)
+            # draws, which differs by one draw when n * credMass is an integer.
             # exclude <- ceiling(n * (1 - credMass)) # Not always the same as...
             exclude <- n - floor(n * credMass) # Number of values to exclude
             low.poss <- x[1:exclude] # Possible lower limits...
@@ -319,4 +301,27 @@ get_hdi <- function(object, credMass = 0.95, ...) {
     }
     names(result) <- c("lower", "upper")
     return(result)
+}
+
+
+# p-values of a test statistic. `direction` holds "=" (two-sided), "<=", or
+# ">=" and is recycled across rows. `cdf` is the null distribution's CDF; when
+# `df` is not NULL, it is recycled across rows and passed to `cdf` row-wise.
+p_value_direction <- function(statistic, direction, cdf = stats::pnorm, df = NULL) {
+    n <- length(statistic)
+    direction <- rep_len(direction, n)
+    if (!is.null(df)) {
+        df <- rep_len(df, n)
+    }
+    out <- rep(NA_real_, n)
+    for (d in c("=", "<=", ">=")) {
+        idx <- direction == d
+        if (!any(idx)) {
+            next
+        }
+        k <- switch(d, "=" = -abs(statistic[idx]), "<=" = -statistic[idx], ">=" = statistic[idx])
+        p <- if (is.null(df)) cdf(k) else cdf(k, df = df[idx])
+        out[idx] <- if (d == "=") 2 * p else p
+    }
+    out
 }

@@ -830,6 +830,11 @@ expect_equivalent(
 cmp <- avg_comparisons(brms_factor, variables = list("cyl_fac" = "pairwise"))
 expect_error(hypotheses(cmp), pattern = "posterior.*get_draws")
 
+# Issue #1803: hypotheses() on a raw Bayesian model silently used frequentist
+# equivalence tests and returned no uncertainty
+expect_error(hypotheses(brms_factor, equivalence = c(-0.1, 0.1)), pattern = "Bayesian model objects")
+expect_error(hypotheses(brms_factor, joint = TRUE), pattern = "Bayesian model objects")
+
 
 # Issue #1392: type="link" doesn't work
 p <- predictions(brms_categorical_2_num, type = "link")
@@ -856,3 +861,6 @@ void <- capture.output({
 })
 p <- plot_predictions(brms_binomial_trials, condition = "dose", points = 1)
 expect_snapshot_plot(p, "pkg-brms_issue1615")
+
+# Issue #1803: the observed responses of a `y | trials(n)` model are still shown
+expect_true(any(vapply(p$layers, function(l) inherits(l$geom, "GeomPoint"), logical(1))))

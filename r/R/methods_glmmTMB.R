@@ -17,6 +17,9 @@ get_predict.glmmTMB <- function(
     }
 
     np <- model$fit$par
+    if (is.null(newparams)) {
+        newparams <- model[["marginaleffects_newparams"]]
+    }
     if (!is.null(newparams)) {
         idx <- glmmTMB_coef_index(model)
         if (length(newparams) != length(idx)) {
@@ -84,6 +87,15 @@ get_coef.glmmTMB <- function(model, ...) {
     psi <- names(out) == "psi"
     nam[psi] <- paste0("psi~", seq_len(sum(psi)))
     names(out) <- nam
+    # Issue #1803: coefficients stored by set_coef.glmmTMB(), so a perturbed
+    # model reports the coefficients its predictions use.
+    newparams <- model[["marginaleffects_newparams"]]
+    if (!is.null(newparams)) {
+        if (length(newparams) != length(out)) {
+            stop_sprintf("Unable to align the parameters of this `glmmTMB` model.")
+        }
+        out[] <- newparams
+    }
     return(out)
 }
 
@@ -92,7 +104,11 @@ get_coef.glmmTMB <- function(model, ...) {
 #' @rdname set_coef
 #' @export
 set_coef.glmmTMB <- function(model, coefs, ...) {
-    # use predict(`newparams`) for this kind of model
+    # Issue #1803: predictions use predict(`newparams`) for this kind of
+    # model. Store the coefficients so get_predict.glmmTMB() applies them even
+    # when the caller does not pass `newparams` (e.g., simulation inference,
+    # which previously produced identical draws and zero uncertainty).
+    model[["marginaleffects_newparams"]] <- unname(coefs)
     return(model)
 }
 

@@ -43,6 +43,11 @@ components.marginaleffects <- function(object, component = NULL, ...) {
 
     checkmate::assert_choice(component, choices = valid_components)
 
+    # every downstream reader of row-specific inference goes through here
+    if (component %in% c("jacobian", "draws")) {
+        check_inference_available(object)
+    }
+
     out <- methods::slot(mfx, component)
     # Structured (XtX) matrices are internal: components() returns base
     # matrices.

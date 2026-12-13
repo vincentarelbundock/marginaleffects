@@ -509,7 +509,16 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
     if (!isTRUE(checkmate::check_character(bycols)) && !is.null(mfx) && length(mfx@variable_names_datagrid) > 0) {
         bycols <- intersect(mfx@variable_names_datagrid, colnames(x))
     }
-    labels <- get_labels(x, by = bycols, hypothesis_by = group)
+    # Issue #1803: group variables from newdata are not columns of the
+    # estimates; supply them for the label uniqueness check.
+    x_lab <- x
+    if (length(group) > 0) {
+        gv <- hypothesis_formula_groups(x, newdata, group)
+        for (g in setdiff(colnames(gv), colnames(x))) {
+            x_lab[[g]] <- gv[[g]]
+        }
+    }
+    labels <- get_labels(x_lab, by = bycols, hypothesis_by = group)
     if (is.null(labels)) {
         labels <- paste("Row", seq_len(nrow(x)))
     }
@@ -520,8 +529,11 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
         fun_comparison <- eval(parse(text = fun_comparison), envir = environment(hypothesis))
         fun_label <- eval(parse(text = fun_label), envir = environment(hypothesis))
     } else {
-        fun_label <- hypothesis_formula_list[[form$rhs]][[form$lhs]]$label
-        fun_comparison <- hypothesis_formula_list[[form$rhs]][[form$lhs]]$comparison
+        # Issue #1803: a group with a single estimate has nothing to compare. The
+        # shortcuts assume at least two estimates (e.g., `x[2:length(x)]`).
+        builtin <- hypothesis_formula_list[[form$rhs]][[form$lhs]]
+        fun_label <- function(x) if (length(x) < 2) character(0) else builtin$label(x)
+        fun_comparison <- function(x) if (length(x) < 2) numeric(0) else builtin$comparison(x)
     }
 
     # Groups, in sorted key order, and the key values of each group.
@@ -560,6 +572,11 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
         stop(msg, call. = FALSE)
     }
     lens <- lengths(values)
+    if (sum(lens) == 0) {
+        stop_sprintf(
+            "The `hypothesis` formula produced no estimates: every group contains a single estimate, so there is nothing to compare."
+        )
+    }
 
     template <- data.table::data.table(estimate = rep(NA_real_, sum(lens)))
     gk <- expand_keys(lens)
@@ -646,8 +663,7 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
         # symmetric, so the pullback applies H itself.
         shortcut <- form$rhs
         if (
-            shortcut %in% c("meandev", "meanotherdev") &&
-                !(identical(shortcut, "meanotherdev") && any(lengths(groups) < 2L))
+            shortcut %in% c("meandev", "meanotherdev") && all(lengths(groups) >= 2L)
         ) {
             hyp$pullback <- function(J) {
                 J <- as.matrix(J)

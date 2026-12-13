@@ -21,6 +21,18 @@ set_coef.lm <- function(model, coefs, ...) {
 }
 
 
+# Issue #1803: predictions through predict.lm() for an explicit
+# `rankdeficient` argument. The "non-estim" attribute is kept only when it was
+# requested: its positional indices do not survive aggregation or reordering.
+get_predict_rankdeficient <- function(model, newdata, type, ...) {
+    out <- get_predict.default(model = model, newdata = newdata, type = type, ...)
+    if (!identical(list(...)[["rankdeficient"]], "non-estim")) {
+        attr(out$estimate, "non-estim") <- NULL
+    }
+    out
+}
+
+
 #' @rdname get_predict
 #' @export
 get_predict.lm <- function(
@@ -30,6 +42,12 @@ get_predict.lm <- function(
     ...) {
     MM <- attr(newdata, "marginaleffects_model_matrix")
     beta <- get_coef(model)
+    # Issue #1803: an explicit `rankdeficient` request (R >= 4.3) is handled
+    # by predict.lm(); the cached model matrix shortcut and the model matrix
+    # retry would ignore it.
+    if ("rankdeficient" %in% ...names()) {
+        return(get_predict_rankdeficient(model, newdata, type, ...))
+    }
     if (!is_model_matrix(MM) || ncol(MM) != length(beta)) {
         out <- tryCatch(
             get_predict.default(
@@ -86,6 +104,9 @@ get_predict.glm <- function(
     link <- isTRUE(checkmate::check_choice(type, "link"))
     response <- isTRUE(checkmate::check_choice(type, "response")) || is.null(type)
     MM <- attr(newdata, "marginaleffects_model_matrix")
+    if ("rankdeficient" %in% ...names()) {
+        return(get_predict_rankdeficient(model, newdata, type, ...))
+    }
     if (is_model_matrix(MM) && (link || response)) {
         out <- get_predict.lm(model = model, newdata = newdata, ...)
         if (response) {

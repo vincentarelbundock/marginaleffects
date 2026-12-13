@@ -182,6 +182,17 @@ hypotheses <- function(
 
     # Early returns for special cases - removed mice check, moved later
 
+    # Issue #1803: raw Bayesian models returned posterior medians without
+    # uncertainty (or one row per draw), and `equivalence` silently used the
+    # frequentist test. Applying hypotheses to posterior draws of the
+    # coefficients is not supported.
+    # (`bart` models raise their own error later.)
+    if (inherits(model, c("brmsfit", "stanreg"))) {
+        stop_sprintf(
+            "The `hypotheses()` function does not support Bayesian model objects directly. Use the `hypothesis` argument of `predictions()`, `comparisons()`, or `slopes()`, or process posterior draws manually (e.g., with `get_draws()`)."
+        )
+    }
+
     if (!isFALSE(joint)) {
         return(joint_test(
             object = model,
@@ -195,14 +206,13 @@ hypotheses <- function(
 
     # Handle marginaleffects objects vs regular models
     if (inherits(model, internal_classes)) {
-        mfx <- components(model, "all")
-        if (!is.null(mfx) && !is.null(mfx@draws)) {
+        if (!is.null(components(model, "draws"))) {
             stop_sprintf(
                 "The `hypotheses()` function cannot be used to post-process `marginaleffects` objects that include draws from a bootstrap, simulation, or bayesian posterior distribution. Users should call the `get_draws()` function and process draws manually."
             )
         }
         if (is.null(conf_level)) {
-            conf_level <- mfx@conf_level
+            conf_level <- components(model, "conf_level")
         }
     }
 
@@ -364,6 +374,7 @@ hypotheses <- function(
     # Add common attributes from mfx S4 slots
     out <- add_attributes(out, mfx)
     out <- prune_attributes(out)
+    out <- set_row_keys(out)
 
     # must be after attributes for vcov
     out <- multcomp_test(

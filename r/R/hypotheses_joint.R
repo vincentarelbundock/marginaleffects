@@ -191,9 +191,9 @@ joint_test <- function(
 
     # Calculate the p-value
     if (joint_test == "f") {
-        p_value <- 1 - stats::pf(wald_statistic, df1, df2)
+        p_value <- stats::pf(wald_statistic, df1, df2, lower.tail = FALSE)
     } else if (joint_test == "chisq") {
-        p_value <- 1 - stats::pchisq(wald_statistic, df1)
+        p_value <- stats::pchisq(wald_statistic, df1, lower.tail = FALSE)
         df2 <- NULL
     }
 

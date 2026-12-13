@@ -200,3 +200,21 @@ expect_equal(nrow(mfx), 3)
 # each group's estimate equals the estimate on that group's rows alone
 sub <- avg_comparisons(mod, variables = "mpg", wts = "weights", newdata = subset(dat, cyl == 6))
 expect_equivalent(cmp$estimate[cmp$cyl == 6], sub$estimate)
+
+# Issue #1803: svyolr threshold names did not match vcov(), so the covariance
+# was matched by position; and 1-row newdata failed
+d <- transform(mtcars, y = ordered(cyl))
+m <- svyolr(y ~ wt, design = svydesign(ids = ~1, weights = ~hp, data = d))
+h <- hypotheses(m)
+expect_equivalent(h$std.error[h$term == "wt"], sqrt(vcov(m)["wt", "wt"]), tolerance = 1e-6)
+p <- predictions(m, newdata = data.frame(wt = c(3, 4)))
+g <- dlogis(m$zeta[1] - 3 * coef(m)[1]) * c(-3, 1, 0)
+expect_equivalent(
+    p$std.error[p$group == "4" & p$wt == 3],
+    sqrt(drop(t(g) %*% vcov(m) %*% g)),
+    tolerance = 1e-5
+)
+p1 <- predictions(m, newdata = data.frame(wt = 3))
+expect_equal(nrow(p1), 3L)
+expect_equivalent(p1$estimate, p$estimate[p$wt == 3])
+expect_equivalent(p1$std.error, p$std.error[p$wt == 3], tolerance = 1e-6)

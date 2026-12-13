@@ -16,6 +16,15 @@ predictions_hi_lo_frequentist <- function(model, lo, hi, type, ...) {
 }
 
 
+# Issue #1803: with no estimable comparison, report it rather than fail an
+# internal consistency check on an empty result.
+stop_all_comparisons_missing <- function() {
+    stop_sprintf(
+        "All the comparisons are missing (NA). This can happen when the model cannot estimate the predictions for the counterfactual data, for example with a rank-deficient model and `rankdeficient = \"NA\"`."
+    )
+}
+
+
 comparison_plan_record_groups <- function(
     out,
     idx,
@@ -52,7 +61,19 @@ comparison_plan_record_groups <- function(
     # through surfaced later as a misleading complaint about the user's
     # comparison function.
     keep_mask <- !is.na(out$predicted_lo) & !is.na(out$predicted_hi)
+    # Issue #1803: rows that a partial `by` data frame does not map are
+    # excluded here, before comparison functions that average within groups
+    # (e.g., "ratioavg") turn them into a spurious NA group.
+    if ("by" %in% colnames(out) && anyNA(out[["by"]])) {
+        warning(insight::format_message(
+            "The `by` data.frame does not cover all combinations of response levels and/or predictors. Some estimates will not be included in the aggregation."
+        ), call. = FALSE)
+        keep_mask <- keep_mask & !is.na(out[["by"]])
+    }
     na_keep <- if (all(keep_mask)) NULL else which(keep_mask)
+    if (length(na_keep) == 0 && !is.null(na_keep)) {
+        stop_all_comparisons_missing()
+    }
     if (!is.null(na_keep)) {
         out <- out[na_keep]
         point_rows <- point_rows[na_keep]
@@ -61,13 +82,18 @@ comparison_plan_record_groups <- function(
     idx <- intersect(idx, colnames(out))
     n_out <- nrow(out)
     if (length(idx) > 0) {
+        # Issue #1803: read the row indices by position, so that a grouping
+        # column named `rows` (or like any local variable) cannot shadow them.
+        # The grouping names are substituted as literals: `by = idx` would
+        # read a column named `idx` instead of the local variable.
         groups_dt <- if (isTRUE(preserve_order)) {
-            out[, .(rows = list(.I)), by = idx]
+            eval(substitute(out[, list(list(.I)), by = B], list(B = idx)))
         } else {
-            out[, .(rows = list(.I)), keyby = idx]
+            eval(substitute(out[, list(list(.I)), keyby = B], list(B = idx)))
         }
-        perm <- unlist(groups_dt$rows, use.names = FALSE)
-        group_len <- lengths(groups_dt$rows)
+        group_rows <- groups_dt[[length(idx) + 1L]]
+        perm <- unlist(group_rows, use.names = FALSE)
+        group_len <- lengths(group_rows)
         last <- cumsum(group_len)
         bounds <- data.table::data.table(
             first = last - group_len + 1L,
@@ -180,6 +206,9 @@ comparison_plan_record_groups <- function(
     }
 
     est_keep <- if (anyNA(out$estimate)) which(!is.na(out$estimate)) else NULL
+    if (length(est_keep) == 0 && !is.null(est_keep)) {
+        stop_all_comparisons_missing()
+    }
     if (!is.null(est_keep)) {
         out <- out[est_keep, drop = FALSE]
     }
