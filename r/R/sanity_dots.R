@@ -12,47 +12,7 @@ sanity_dots <- function(model, calling_function = NULL, ...) {
         return(invisible(NULL))
     }
 
-    valid <- list()
-
-    # mixed effects
-    me <- c("include_random", "re.form", "allow.new.levels", "random.only")
-    valid[["merMod"]] <- me
-    valid[["lmerMod"]] <- me
-    valid[["glmerMod"]] <- me
-    valid[["lmerModLmerTest"]] <- me
-
-    # bayes
-    valid[["brmsfit"]] <- c(
-        "draw_ids",
-        "incl_autocor",
-        "nlpar",
-        "ndraws",
-        "re_formula",
-        "allow_new_levels",
-        "sample_new_levels",
-        "dpar",
-        "resp"
-    )
-    valid[["brmsfit_multiple"]] <- valid[["brmsfit"]]
-
-    # misc
-    valid[["selection"]] <- c("part") # sampleSelection
-    valid[["glmmTMB"]] <- c("re.form", "allow.new.levels", "zitype") # glmmTMB
-    valid[["bam"]] <- c("exclude", "discrete", "n.threads") # mgcv
-    valid[["gam"]] <- c("exclude", "discrete") # mgcv
-    valid[["rlmerMod"]] <- c("re.form", "allow.new.levels")
-    valid[["gamlss"]] <- c("what", "safe") # gamlss
-    valid[["lme"]] <- c("level") # nlme::lme
-    valid[["bife"]] <- c("alpha_new", "corrected") # nlme::lme
-    valid[["process_error"]] <- c("times", "p", "start")
-    valid[["flexsurvreg"]] <- c("times", "p", "start")
-    valid[["nestedLogit"]] <- c("submodel")
-
-    # survival
-    valid[["survreg"]] <- c("p")
-
-    # WeightIt models
-    valid[["ordinal_weightit"]] <- valid[["multinom_weightit"]] <- "values"
+    valid <- valid_predict_dots()
 
     white_list <- c(
         "conf.int",
@@ -99,4 +59,69 @@ sanity_dots <- function(model, calling_function = NULL, ...) {
         }
         warning(msg, call. = FALSE)
     }
+}
+
+
+# Known model-specific arguments of the prediction functions, by model class.
+# sanity_dots() warns about others; some get_predict() methods forward only
+# these to the modeling package.
+valid_predict_dots <- function() {
+    valid <- list()
+
+    # mixed effects
+    me <- c("include_random", "re.form", "allow.new.levels", "random.only")
+    valid[["merMod"]] <- me
+    valid[["lmerMod"]] <- me
+    valid[["glmerMod"]] <- me
+    valid[["lmerModLmerTest"]] <- me
+
+    # bayes
+    valid[["brmsfit"]] <- c(
+        "draw_ids",
+        "incl_autocor",
+        "nlpar",
+        "ndraws",
+        "re_formula",
+        "allow_new_levels",
+        "sample_new_levels",
+        "dpar",
+        "resp"
+    )
+    valid[["brmsfit_multiple"]] <- valid[["brmsfit"]]
+
+    # misc
+    valid[["lm"]] <- valid[["glm"]] <- "rankdeficient" # stats::predict.lm
+    valid[["lda"]] <- c("prior", "dimen", "method") # MASS
+    valid[["MCMCglmm"]] <- "ndraws"
+    valid[["selection"]] <- c("part") # sampleSelection
+    valid[["glmmTMB"]] <- c("re.form", "allow.new.levels", "zitype") # glmmTMB
+    valid[["bam"]] <- c("exclude", "discrete", "n.threads") # mgcv
+    valid[["gam"]] <- c("exclude", "discrete") # mgcv
+    valid[["rlmerMod"]] <- c("re.form", "allow.new.levels")
+    valid[["gamlss"]] <- c("what", "safe") # gamlss
+    valid[["lme"]] <- c("level") # nlme::lme
+    valid[["bife"]] <- c("alpha_new", "corrected") # nlme::lme
+    valid[["mvgam"]] <- c(
+        "process_error",
+        "ndraws",
+        "draw_ids",
+        "re_formula",
+        "allow_new_levels",
+        "sample_new_levels",
+        "incl_autocor",
+        "resp",
+        "dpar"
+    ) # mvgam
+    valid[["mvgam_pooled"]] <- valid[["mvgam"]]
+    valid[["crch"]] <- valid[["hxlr"]] <- c("at", "left", "right", "thresholds") # crch
+    valid[["flexsurvreg"]] <- c("times", "p", "start")
+    valid[["nestedLogit"]] <- c("submodel")
+
+    # survival
+    valid[["survreg"]] <- c("p")
+
+    # WeightIt models
+    valid[["ordinal_weightit"]] <- valid[["multinom_weightit"]] <- "values"
+
+    valid
 }

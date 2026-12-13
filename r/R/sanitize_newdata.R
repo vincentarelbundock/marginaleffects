@@ -86,15 +86,18 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         # string -> datagrid()
         newdata <- do.call("datagrid", args)
     } else if (identical(newdata, "median")) {
-        args[["FUN_numeric"]] <- args[["FUN_integer"]] <- args[["FUN_logical"]] <-
+        # logicals keep their mode: `median()` of a logical returns 0.5 for even n
+        args[["FUN_numeric"]] <- args[["FUN_integer"]] <-
             function(x) stats::median(x, na.rm = TRUE)
         newdata <- do.call("datagrid", args)
     } else if (identical(newdata, "tukey")) {
-        args[["FUN_numeric"]] <- function(x) stats::fivenum(x, na.rm = TRUE)
+        args[["FUN_numeric"]] <- args[["FUN_integer"]] <-
+            function(x) unique(stats::fivenum(x, na.rm = TRUE))
         newdata <- do.call("datagrid", args)
     } else if (identical(newdata, "grid")) {
-        args[["FUN_numeric"]] <- function(x) stats::fivenum(x, na.rm = TRUE)
-        args[["FUN_factor"]] <- args[["FUN_character"]] <- args[["FUN_logical"]] <- unique
+        args[["FUN_numeric"]] <- args[["FUN_integer"]] <-
+            function(x) unique(stats::fivenum(x, na.rm = TRUE))
+        args[["FUN_factor"]] <- args[["FUN_character"]] <- args[["FUN_logical"]] <- args[["FUN_binary"]] <- unique
         newdata <- do.call("datagrid", args)
     } else if (identical(newdata, "balanced")) {
         # grid with all unique values of categorical variables, and numerics at their means
@@ -129,8 +132,15 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     }
 
     # Add rowid column for tracking
+    check_rowid_positive(newdata)
     if (!"rowid" %in% colnames(newdata)) {
         newdata$rowid <- seq_len(nrow(newdata))
+    } else {
+        # `setDT()` below modifies its argument by reference. The assignment
+        # above already yields a private copy; without one, the caller's
+        # object (a `datagrid()` output or a `predictions` object passed as
+        # `newdata`) would be converted to a data.table in place.
+        newdata <- data.table::copy(newdata)
     }
 
     # Add weights column if needed
@@ -141,13 +151,13 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     # but as.data.table() breaks a bunch of other models, for reasons I can't
     # quite figure out
     if (inherits(model, "mlogit")) {
-        out <- as.data.table(newdata)
+        newdata <- as.data.table(newdata)
     } else {
         data.table::setDT(newdata)
     }
 
     safe <- isTRUE(getOption("marginaleffects_safe", default = TRUE))
-    nc <- ncol(newdata)
+    nc <- ncol(newdata) - length(modeldata_rowid_col(newdata))
     if (safe && isTRUE(nc > 100)) {
         warn_sprintf("The `newdata` data frame has %s columns. This can slow down computation and increase memory costs. Please supply a data frame with fewer columns to the `newdata` argument, or set `options('marginaleffects_safe'=FALSE)` to silence this warning.", nc)
     }
@@ -170,6 +180,12 @@ add_wts_column <- function(wts, newdata, model) {
 
     if (isTRUE(wts)) {
         wtsname <- insight::find_weights(model)
+        # insight cannot find the weights of svyglm models fitted on some
+        # designs, such as subsets, but their model frame always stores the
+        # survey weights in "(weights)".
+        if (is.null(wtsname) && inherits(model, "svyglm") && "(weights)" %in% colnames(newdata)) {
+            wtsname <- "(weights)"
+        }
         if (
             !is.character(wtsname) ||
                 length(wtsname) != 1 ||
@@ -223,6 +239,16 @@ add_newdata <- function(
 
     # Step 1: Handle quoted calls to datagrid, subset, etc.
     newdata <- sanitize_newdata_call(scall, newdata, mfx = mfx, by = by)
+
+    # Issue #1803: a counterfactual grid built from this model data stores its
+    # model-data row ids in `rowidcf`, or the model-data row of each `rowidcf`
+    # in an attribute (see datagrid())
+    id_col <- attr(newdata, "marginaleffects_rowidcf_modeldata")
+    if (inherits(newdata, "data.frame") && "rowidcf" %in% colnames(newdata) &&
+        length(id_col) == 1 && identical(id_col, modeldata_rowid_col(mfx@modeldata))) {
+        rows <- attr(newdata, "marginaleffects_rowidcf_rows")
+        newdata[[id_col]] <- if (is.null(rows)) newdata[["rowidcf"]] else rows[newdata[["rowidcf"]]]
+    }
 
     # Step 2: Streamlined newdata processing (combines sanitize_newdata + build_newdata)
     newdata <- sanitize_newdata(
@@ -288,62 +314,32 @@ add_newdata <- function(
 }
 
 
-dedup_newdata <- function(
-    mfx,
-    newdata,
-    by,
-    wts,
-    comparison = "difference",
-    cross = FALSE) {
-    # init
-    model <- mfx@model
-
-    # issue #1113: elasticities or custom functions should skip dedup because it is difficult to align x and y
-    elasticities <- c("eyexavg", "eydxavg", "dyexavg")
-    if (
-        isTRUE(checkmate::check_choice(comparison, elasticities)) ||
-            isTRUE(checkmate::check_function(comparison))
-    ) {
-        return(newdata)
+# Issue #1803: non-positive row ids mark the padding rows that pad() prepends
+# (ids -1, -2, ...), which are dropped from the output. User-supplied ids of
+# zero or below were silently discarded. Data that already went through pad()
+# (e.g., the stored `newdata` re-evaluated by `inferences()`) keeps that exact
+# shape and is accepted.
+check_rowid_positive <- function(newdata) {
+    if (!"rowid" %in% colnames(newdata)) {
+        return(invisible(NULL))
     }
-
-    elasticities <- c("eyex", "eydx", "dyex")
-    if (!isFALSE(by) && isTRUE(checkmate::check_choice(comparison, elasticities))) {
-        return(data.table(newdata))
+    # padding rows are recognized by sign, so ids must be numeric
+    if (!is.numeric(newdata[["rowid"]])) {
+        stop_sprintf(
+            "The `rowid` column of `newdata` must be numeric: it is reserved for row identifiers. Please rename this column."
+        )
     }
-
-    flag <- isTRUE(checkmate::check_string(comparison, pattern = "avg"))
-    if (
-        !flag &&
-            (isFALSE(by) || # weights only make sense when we are marginalizing
-                !isFALSE(wts) ||
-                !isFALSE(cross) ||
-                isFALSE(getOption("marginaleffects_dedup", default = TRUE)))
-    ) {
-        return(newdata)
+    rid <- newdata[["rowid"]]
+    nonpos <- which(!is.na(rid) & rid <= 0)
+    if (length(nonpos) == 0) {
+        return(invisible(NULL))
     }
-
-    vclass <- attr(newdata, "marginaleffects_variable_class")
-
-    # copy to allow mod by reference later without overwriting newdata
-    out <- data.table(newdata)
-
-    dv <- mfx@variable_names_response
-    if (isTRUE(checkmate::check_string(dv)) && dv %in% colnames(out)) {
-        out[, (dv) := NULL]
-        vclass <- vclass[names(vclass) != dv]
+    k <- length(nonpos)
+    padded <- identical(nonpos, seq_len(k)) && all(rid[nonpos] == -seq_len(k))
+    if (!padded) {
+        stop_sprintf(
+            "The `rowid` column of `newdata` must contain positive numbers: zero and negative values are reserved for internal use. Please rename this column or renumber it."
+        )
     }
-
-    categ <- c("factor", "character", "logical", "strata", "cluster", "binary")
-    if (!all(vclass %in% categ)) {
-        return(newdata)
-    }
-
-    cols <- colnames(out)
-    out <- out[, .("marginaleffects_wts_internal" = .N), by = cols]
-
-    out[["rowid_dedup"]] <- seq_len(nrow(out))
-    attr(out, "marginaleffects_variable_class") <- vclass
-
-    return(out)
+    invisible(NULL)
 }

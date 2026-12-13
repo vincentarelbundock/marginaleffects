@@ -1,10 +1,10 @@
 # FET re
 
 import polars as pl
-import statsmodels.formula.api as smf
-import statsmodels.api as sm
-from polars.testing import assert_series_equal
 import pytest
+import statsmodels.api as sm
+import statsmodels.formula.api as smf
+from polars.testing import assert_series_equal
 
 import marginaleffects
 from marginaleffects import *
@@ -31,11 +31,11 @@ def test_def_contrast():
     # comment in r version:
     # interaction automatic flip from NULL to useful
     assert "contrast" in cmp2.columns
-    assert all([s in cmp3.columns for s in ["contrast_cyl", "contrast_gear"]])
+    assert all(s in cmp3.columns for s in ["contrast_cyl", "contrast_gear"])
 
 
 def test_interaction_01_data():
-    df = get_dataset("interaction_01")
+    df = pl.read_csv("tests/data/interaction_01.csv", null_values="NA")
     df = df.with_columns(pl.col("M").cast(pl.Categorical))
     mod = smf.glm("Y ~ X * M", data=df.to_pandas(), family=sm.families.Binomial()).fit()
     cmp_py = avg_comparisons(mod, by=["X", "M"]).sort(["term", "contrast"])
@@ -93,8 +93,8 @@ def test_variables_specified():
     # All variables used as numeric (no C() in formula)
     mod = smf.ols("mpg ~ am + cyl + wt + gear", data=mtcars.to_pandas()).fit()
     cmp = comparisons(mod, variables=["am", "cyl"], cross=True)
-    isinstance(cmp, marginaleffects.MarginaleffectsResult)
-    with pytest.raises(Exception):
+    assert isinstance(cmp, marginaleffects.MarginaleffectsResult)
+    with pytest.raises(ValueError, match="must be specified when `cross=True`"):
         comparisons(mod, cross=True)
 
 

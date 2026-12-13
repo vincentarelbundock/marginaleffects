@@ -2,12 +2,31 @@
 #' @rdname set_coef
 #' @export
 set_coef.multinom <- function(model, coefs, ...) {
-    # internally, coefficients are held in the `wts` vector, with 0s
-    # interspersed. When transforming that vector to a matrix, we see that the
-    # first row and first column are all zeros.
+    # `model$wts` interleaves the estimated coefficients with structural zeros,
+    # and `coef.multinom()` -- which `get_coef.multinom()` relies on -- is a
+    # pure reshape of that vector. Matching coefficient *values* against `wts`
+    # silently misfires whenever a coefficient is exactly zero (it hits a
+    # structural zero instead) or two coefficients tie (one slot is written
+    # twice, the other never). Probe the layout with a copy whose weights are
+    # their own indices, so the mapping is positional rather than value-based.
     # NOTE: must use `newdata` in predict otherwise returns stored object.
-    b_original <- get_coef(model)
-    model$wts[match(b_original, model$wts)] <- coefs
+    probe <- model
+    probe[["wts"]] <- seq_along(model[["wts"]])
+    pos <- tryCatch(get_coef.multinom(probe), error = function(e) NULL)
+    idx <- if (is.null(pos)) {
+        NA_integer_
+    } else if (is.null(names(coefs))) {
+        # unnamed input: `get_coef()` and the probe share an order
+        seq_along(pos)
+    } else {
+        match(names(coefs), names(pos))
+    }
+    if (length(idx) != length(coefs) || anyNA(idx) || anyDuplicated(pos[idx]) > 0L) {
+        b_original <- get_coef(model)
+        model$wts[match(b_original, model$wts)] <- coefs
+        return(model)
+    }
+    model[["wts"]][pos[idx]] <- coefs
     return(model)
 }
 
@@ -16,12 +35,7 @@ set_coef.multinom <- function(model, coefs, ...) {
 #' @rdname get_coef
 #' @export
 get_coef.multinom <- function(model, ...) {
-    out <- insight::get_parameters(model, ...)
-    out <- stats::setNames(
-        out$Estimate,
-        sprintf("%s:%s", out$Response, out$Parameter)
-    )
-    return(out)
+    get_coef.mlm(model, ...)
 }
 
 
@@ -29,12 +43,7 @@ get_coef.multinom <- function(model, ...) {
 #' @rdname get_group_names
 #' @export
 get_group_names.multinom <- function(model, ...) {
-    resp <- insight::get_response(model)
-    if (is.factor(resp)) {
-        out <- levels(resp)
-    } else {
-        out <- unique(resp)
-    }
+    out <- get_group_names.polr(model)
     return(out[2:length(out)])
 }
 
@@ -95,7 +104,18 @@ get_predict.multinom <- function(
             log_mu <- log(mu)
             return(sweep(log_mu, 1, STATS = rowMeans(log_mu), FUN = "-"))
         }
-        pred <- inverse_softMax(pred)
+        # Issue #1803: with two levels, predict() returns only P(level 2), and
+        # centering a single log probability gives 0. Rebuild both levels:
+        # log(p_k) - mean(log(1 - p), log(p)) = -/+ qlogis(p) / 2. nnet
+        # saturates probabilities at 0 or 1 for linear predictors beyond about
+        # +/-30, where this returns +/-Inf.
+        if (ncol(pred) == 1L && length(model$lev) == 2L) {
+            eta <- stats::qlogis(pred[, 1L]) / 2
+            pred <- cbind(-eta, eta)
+            colnames(pred) <- model$lev
+        } else {
+            pred <- inverse_softMax(pred)
+        }
     }
 
     # matrix with outcome levels as columns
@@ -104,6 +124,10 @@ get_predict.multinom <- function(
         estimate = c(pred)
     )
     out$group <- group_to_factor(out$group, model)
+    # keep nnet's fitted class order, which drops unused levels
+    if (is_nnet && length(model$lev) > 0 && all(unique(as.character(out$group)) %in% model$lev)) {
+        out$group <- factor(as.character(out$group), levels = model$lev)
+    }
     out <- add_rowid(out, newdata)
 
     return(out)

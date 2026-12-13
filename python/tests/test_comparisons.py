@@ -2,14 +2,14 @@ import re
 
 import numpy as np
 import polars as pl
-import statsmodels.formula.api as smf
-import statsmodels.api as sm
-from polars.testing import assert_series_equal
 import pytest
+import statsmodels.api as sm
+import statsmodels.formula.api as smf
+from polars.testing import assert_series_equal
 
 from marginaleffects import *
 from marginaleffects.comparisons import estimands
-from tests.helpers import mtcars, guerry
+from tests.helpers import guerry, mtcars
 from tests.utilities import sort_categories_pandas
 
 hiv = get_dataset("thornton")
@@ -20,7 +20,8 @@ dat = guerry.with_columns(
 dat = dat.with_columns(
     pl.col("Bin").cast(pl.Int32),
     pl.Series(
-        np.random.choice(["a", "b", "c"], dat.shape[0]), dtype=pl.Categorical
+        np.random.default_rng(1024).choice(["a", "b", "c"], dat.shape[0]),
+        dtype=pl.Categorical,
     ).alias("Char"),
 ).to_pandas()
 dat = sort_categories_pandas(dat)
@@ -44,7 +45,7 @@ def test_difference():
 
 
 def test_comparison_simple():
-    est = [k for k in estimands.keys() if not re.search("x|wts", k)]
+    est = [k for k in estimands if not re.search("x|wts", k)]
     for e in est:
         cmp_py = comparisons(mod, comparison=e).sort("term")
         cmp_r = pl.read_csv(f"tests/r/test_comparisons_03_{e}.csv").sort("term")
@@ -143,23 +144,20 @@ def test_bare_minimum():
         comparisons(fit, variables=["Pop1831", "Desertion"], by=True),
         MarginaleffectsResult,
     )
-    assert isinstance(
+    # Term names need unique terms; unit-level comparisons repeat them (as in R).
+    with pytest.raises(ValueError, match="unique row identifiers"):
         comparisons(
             fit,
             variables=["Pop1831", "Desertion"],
             comparison="ratio",
             hypothesis="Pop1831 = Desertion",
-        ),
-        MarginaleffectsResult,
-    )
+        )
     assert isinstance(
         comparisons(fit, comparison="difference", hypothesis=None),
         MarginaleffectsResult,
     )
-    assert isinstance(
-        comparisons(fit, comparison="difference", hypothesis="Pop1831 = 0"),
-        MarginaleffectsResult,
-    )
+    with pytest.raises(ValueError, match="unique row identifiers"):
+        comparisons(fit, comparison="difference", hypothesis="Pop1831 = 0")
 
 
 def test_variables_function():
@@ -438,5 +436,5 @@ def test_slope_family_recognized_across_variants():
     # the eps-sensitive expdydx estimand matches R tightly. The regression
     # this guards produced 18155 instead of roughly -7.3.
     exp = avg_comparisons(pois, variables="mpg", comparison="expdydx")
-    assert exp["contrast"][0] == "exp(dY/dX)"
-    np.testing.assert_allclose(exp["estimate"].to_numpy(), [-7.275478782587], rtol=1e-6)
+    assert exp["contrast"][0] == "d exp(Y)/dX"
+    np.testing.assert_allclose(exp["estimate"].to_numpy(), [-7.292596262888], rtol=1e-6)

@@ -116,9 +116,9 @@ one-way clustered unconditional inference.
 \item{slope}{string indicates the type of slope or (semi-)elasticity to compute:
 \itemize{
 \item "dydx": dY/dX
-\item "eyex": dY/dX * Y / X
-\item "eydx": dY/dX * Y
-\item "dyex": dY/dX / X
+\item "eyex": dY/dX * X / Y
+\item "eydx": dY/dX / Y
+\item "dyex": dY/dX * X
 \item Y is the predicted value of the outcome; X is the observed value of the predictor.
 }}
 
@@ -212,6 +212,7 @@ numerical problems in certain models.}
 \item "fdcenter": finite difference method with central differences
 \item "richardson": Richardson extrapolation method
 \item Extra arguments can be specified by passing a list to the \code{numDeriv} argument, with the name of the method first and named arguments following, ex: \code{numderiv=list("fdcenter", eps = 1e-5)}. When an unknown argument is used, \code{marginaleffects} prints the list of valid arguments for each method.
+\item Elasticities and semi-elasticities (\code{slope = "eyex"}, \code{"eydx"}, \code{"dyex"}) are computed with nested finite differences. When predictions are very large relative to their variation (e.g., an outcome with a huge constant offset), the default step can produce inaccurate standard errors; try a larger step such as \code{numderiv = list("fdcenter", eps = 0.1)}, or rescale the outcome.
 }}
 
 \item{...}{Additional arguments are passed to the \code{predict()} method
@@ -503,8 +504,9 @@ Some of the most common \code{type} values are:\tabular{ll}{
    clmm2 \tab prob \cr
    clogit \tab choice, expected, lp, risk, survival \cr
    coxph \tab survival, expected, lp, risk \cr
+   coxph.penal \tab lp, risk, expected \cr
    coxph_weightit \tab survival, expected, lp, risk \cr
-   crch \tab response, location, scale, density \cr
+   crch \tab response, location, scale, density, probability, quantile \cr
    fixest \tab invlink(link), response, link \cr
    flexsurvreg \tab survival, response, mean, link, lp, linear, rmst, hazard, cumhaz \cr
    gam \tab response, link \cr
@@ -516,6 +518,7 @@ Some of the most common \code{type} values are:\tabular{ll}{
    glmgee \tab response, link \cr
    glmmPQL \tab response, link \cr
    glmmTMB \tab response, link, conditional, zprob, zlink, disp \cr
+   glmmTMB_ordinal \tab probs, response, link \cr
    glmrob \tab response, link \cr
    glmx \tab response \cr
    gnm \tab response, link \cr

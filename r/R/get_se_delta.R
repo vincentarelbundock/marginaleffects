@@ -7,7 +7,13 @@
 # whose vcov methods return bare matrices.
 align_vcov_to_coef <- function(V, model, ...) {
     vnames <- colnames(V)
-    if (is.null(vnames) || anyDuplicated(vnames) > 0L) {
+    if (is.null(vnames)) {
+        warn_sprintf(
+            "The supplied `vcov` matrix has no column names, so it is assumed to be in the same order as the model coefficients. Supply a matrix with coefficient names to have it checked and aligned."
+        )
+        return(V)
+    }
+    if (anyDuplicated(vnames) > 0L) {
         return(V)
     }
     beta <- tryCatch(get_coef(model, ...), error = function(e) NULL)
@@ -37,46 +43,67 @@ align_vcov_to_coef <- function(V, model, ...) {
             "The supplied variance-covariance matrix has the same dimension as the coefficient vector, but its names do not match the coefficient names."
         )
     }
+    # A matrix which covers only a subset of the (non-aliased) coefficients
+    # would silently treat the missing ones as known constants downstream.
+    missing_names <- setdiff(bnames[!is.na(beta)], vnames)
+    if (length(missing_names) > 0) {
+        stop_sprintf(
+            "The supplied variance-covariance matrix does not cover all model coefficients. Missing: %s",
+            toString(missing_names)
+        )
+    }
+    V
+}
+
+
+# Reorder `V` to follow `names` when both name the same set of parameters.
+# Without it, downstream multiplication or sampling is positional and silently
+# wrong for a permuted matrix. Unnamed, partially named, or duplicated names
+# keep the positional order.
+align_vcov_by_name <- function(names, V) {
+    vnames <- colnames(V)
+    usable <- function(x) !is.null(x) && !anyNA(x) && all(nzchar(x)) && !anyDuplicated(x)
+    if (!usable(names) || !usable(vnames) || identical(names, vnames)) {
+        return(V)
+    }
+    if (setequal(names, vnames)) {
+        return(V[names, names, drop = FALSE])
+    }
+    # Issue #1803: equal lengths but different parameters (e.g., thresholds
+    # labelled "Intercept: 1|2" and "1|2") would pair the wrong coefficients.
+    if (length(names) == length(vnames)) {
+        stop_sprintf(
+            "The coefficient names do not match the names of the variance-covariance matrix, so they cannot be aligned safely (e.g., `%s` vs. `%s`). Please report this on the `marginaleffects` issue tracker: https://github.com/vincentarelbundock/marginaleffects/issues",
+            setdiff(names, vnames)[1],
+            setdiff(vnames, names)[1]
+        )
+    }
     V
 }
 
 
 align_jacobian_vcov <- function(J, V, object, ...) {
-    # Equal dimensions with matching name sets still need reordering: without
-    # it the multiplication downstream is positional and silently wrong for a
-    # permuted matrix.
-    jnames <- colnames(J)
-    vnames <- colnames(V)
-    if (
-        !is.null(jnames) && !is.null(vnames) &&
-            anyDuplicated(jnames) == 0L && anyDuplicated(vnames) == 0L &&
-            setequal(jnames, vnames)
-    ) {
-        if (!identical(jnames, vnames)) {
-            V <- V[jnames, jnames, drop = FALSE]
-        }
-        return(list(J = J, V = V))
+    if (isTRUE(ncol(J) == ncol(V))) {
+        return(list(J = J, V = align_vcov_by_name(colnames(J), V)))
     }
-    if (!isTRUE(ncol(J) == ncol(V))) {
-        beta <- get_coef(object, ...)
-        # Issue #718: ordinal::clm in test-pkg-ordinal.R
-        if (
-            anyNA(beta) &&
-                ncol(J) > ncol(V) &&
-                ncol(J) == length(beta) &&
-                length(stats::na.omit(beta)) == ncol(V)
-        ) {
-            J <- J[, !is.na(beta), drop = FALSE]
-        } else {
-            cols <- intersect(colnames(J), colnames(V))
-            if (length(cols) == 0) {
-                stop_sprintf(
-                    "The jacobian does not match the variance-covariance matrix."
-                )
-            }
-            V <- V[cols, cols, drop = FALSE]
-            J <- J[, cols, drop = FALSE]
+    beta <- get_coef(object, ...)
+    # Issue #718: ordinal::clm in test-pkg-ordinal.R
+    if (
+        anyNA(beta) &&
+            ncol(J) > ncol(V) &&
+            ncol(J) == length(beta) &&
+            length(stats::na.omit(beta)) == ncol(V)
+    ) {
+        J <- J[, !is.na(beta), drop = FALSE]
+    } else {
+        cols <- intersect(colnames(J), colnames(V))
+        if (length(cols) == 0) {
+            stop_sprintf(
+                "The jacobian does not match the variance-covariance matrix."
+            )
         }
+        V <- V[cols, cols, drop = FALSE]
+        J <- J[, cols, drop = FALSE]
     }
     return(list(J = J, V = V))
 }
@@ -85,23 +112,9 @@ align_jacobian_vcov <- function(J, V, object, ...) {
 std_error_from_jacobian <- function(J, V, object, ...) {
     # Covariance propagation is shared algebra. Eligibility for the analytic
     # Jacobian remains independent of this helper.
-    jnames <- colnames(J)
-    vnames <- colnames(V)
-    if (
-        !is.null(jnames) && !is.null(vnames) &&
-            !identical(jnames, vnames) &&
-            anyDuplicated(jnames) == 0L && anyDuplicated(vnames) == 0L &&
-            setequal(jnames, vnames)
-    ) {
-        # Reorder only when the orders actually differ: subsetting an
-        # already-aligned matrix copies p x p doubles for nothing.
-        V <- V[jnames, jnames, drop = FALSE]
-    }
-    if (!isTRUE(ncol(J) == ncol(V))) {
-        aligned <- align_jacobian_vcov(J, V, object, ...)
-        J <- aligned$J
-        V <- aligned$V
-    }
+    aligned <- align_jacobian_vcov(J, V, object, ...)
+    J <- aligned$J
+    V <- aligned$V
 
     # Avoid constructing the full J V J' matrix when only its diagonal is used.
     variances <- rowSums(tcrossprod(J, V) * J)
@@ -113,12 +126,12 @@ std_error_from_jacobian <- function(J, V, object, ...) {
     tol <- sqrt(.Machine$double.eps) * max(1, scale)
     variances[variances < 0 & variances > -tol] <- 0
     se <- sqrt(variances)
-    # A zero here is a statement, not a failure: a constant estimand -- a
-    # contrast of a level with itself, a zero row of an exact Jacobian -- has
-    # variance exactly zero. Test statistics on such rows are undefined and
-    # come out NaN downstream, which is the correct separate signal. The
-    # clamping above is deliberately kept separate: it removes negative noise
-    # without turning an exact zero into a missing value.
+    # Exact zeros typically identify structural or otherwise constant
+    # estimands. Report their inferential quantities as unavailable instead of
+    # suggesting that they were estimated with arbitrarily high precision.
+    # This is an exact comparison: genuinely small positive standard errors
+    # remain unchanged.
+    se[se == 0] <- NA_real_
     list(std.error = se, jacobian = J)
 }
 
@@ -134,7 +147,7 @@ std_error_from_jacobian <- function(J, V, object, ...) {
 #' @param FUN a function which accepts a `model` and other inputs and returns a
 #'   vector of estimates (marginal effects, marginal means, etc.)
 #' @param vcov accepted and ignored, so that callers can build a single
-#'   argument list for this function and for [get_se_delta()].
+#'   argument list for this function and for `get_se_delta()`.
 #' @return `NULL` when the model admits no delta method, otherwise a list with
 #'   the `jacobian`, the `method` which produced it ("custom" or "numeric"),
 #'   and the `coefs` it was differentiated at.

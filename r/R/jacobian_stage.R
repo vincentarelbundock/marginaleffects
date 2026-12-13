@@ -89,11 +89,21 @@ stage_jacobian_dense <- function(f, x, n_out = NULL) {
     }
 
     step <- stage_probe_step(x)
-    out <- matrix(NA_real_, nrow = n_out, ncol = length(x))
-    for (j in seq_along(x)) {
+    # central difference and a bound on its roundoff error, per output
+    central <- function(j, h, exact_spacing = FALSE) {
         hi <- lo <- x
-        hi[j] <- hi[j] + step[j]
-        lo[j] <- lo[j] - step[j]
+        hi[j] <- hi[j] + h
+        lo[j] <- lo[j] - h
+        # A collapsed perturbation is unusable. Once the step shrinks, divide
+        # by the representable spacing; the default step keeps 2 * h, so
+        # ordinary results are unchanged to the last bit.
+        spacing <- hi[j] - lo[j]
+        if (!is.finite(spacing) || spacing <= 0) {
+            return(NULL)
+        }
+        if (!exact_spacing) {
+            spacing <- 2 * h
+        }
         fhi <- tryCatch(f(hi), error = function(e) NULL)
         flo <- tryCatch(f(lo), error = function(e) NULL)
         if (
@@ -102,7 +112,51 @@ stage_jacobian_dense <- function(f, x, n_out = NULL) {
         ) {
             return(NULL)
         }
-        out[, j] <- (fhi - flo) / (2 * step[j])
+        d <- (fhi - flo) / spacing
+        round <- 20 * .Machine$double.eps * pmax(abs(fhi), abs(flo), abs(base)) / spacing
+        if (!all(is.finite(d)) || !all(is.finite(round))) {
+            return(NULL)
+        }
+        list(d = d, round = round)
+    }
+    # Issue #1803: the step has an absolute floor (see stage_probe_step()), so
+    # with tiny estimates it can reach a pole of a nonlinear hypothesis (e.g.,
+    # the denominator of a ratio) and return a finite but wrong derivative.
+    # Compare with a ten times smaller step. A gap explained by roundoff (or
+    # negligible) keeps the default-step result, so ordinary cases are
+    # unchanged; a larger gap signals truncation error, and the step shrinks
+    # until successive results agree, or the probe gives up.
+    # Convergence is tracked per output: each keeps its first accepted value,
+    # so one output that needs a smaller step does not push the others into
+    # roundoff.
+    agree <- function(a, b) {
+        abs(a$d - b$d) <= 1e-6 * pmax(abs(a$d), abs(b$d)) + b$round
+    }
+    out <- matrix(NA_real_, nrow = n_out, ncol = length(x))
+    for (j in seq_along(x)) {
+        h <- step[j]
+        cur <- central(j, h)
+        if (is.null(cur)) {
+            return(NULL)
+        }
+        done <- rep(FALSE, n_out)
+        for (k in seq_len(16L)) {
+            h <- h / 10
+            small <- central(j, h, exact_spacing = TRUE)
+            if (is.null(small)) {
+                break
+            }
+            ok <- !done & agree(cur, small)
+            out[ok, j] <- cur$d[ok]
+            done <- done | ok
+            if (all(done)) {
+                break
+            }
+            cur <- small
+        }
+        if (!all(done)) {
+            return(NULL)
+        }
     }
     if (!all(is.finite(out))) {
         return(NULL)

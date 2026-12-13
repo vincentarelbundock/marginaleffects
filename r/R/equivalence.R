@@ -3,8 +3,22 @@ equivalence <- function(x, equivalence = NULL, df = Inf, draws = NULL, ...) {
         return(x)
     }
 
+    # Issue #1803: validate before branching, so the Bayesian ROPE does not
+    # silently accept reversed or scalar bounds.
+    checkmate::assert_numeric(equivalence, min.len = 1, max.len = 2, any.missing = FALSE)
+    if (length(equivalence) == 2 && equivalence[1] > equivalence[2]) {
+        stop_sprintf(
+            "The `equivalence` argument must be a vector `c(lower, upper)` with `lower <= upper`."
+        )
+    }
+
     if (!is.null(draws)) {
         # `draws` is an Parameters x Draws matrix.
+        if (length(equivalence) != 2) {
+            stop_sprintf(
+                "With posterior draws, the `equivalence` argument must be a vector `c(lower, upper)` defining the region of practical equivalence."
+            )
+        }
 
         # Pr(Equivalence)
         idx_equiv <- draws > equivalence[1] & draws < equivalence[2]
@@ -24,7 +38,6 @@ equivalence <- function(x, equivalence = NULL, df = Inf, draws = NULL, ...) {
         stop_sprintf(msg)
     }
 
-    checkmate::assert_numeric(equivalence, min.len = 1, max.len = 2)
     if (length(equivalence) == 1) {
         equivalence <- c(equivalence, equivalence)
     }

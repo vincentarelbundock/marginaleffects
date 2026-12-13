@@ -7,6 +7,37 @@ predictions_hi_lo <- function(model, lo, hi, type, ...) {
 }
 
 
+predictions_hi_lo_bayesian <- function(model, lo, hi, type, ...) {
+    # brms models need to be combined to use a single seed when sample_new_levels="gaussian"
+    if (!"rowid" %in% colnames(lo)) {
+        lo$rowid <- hi$rowid <- seq_len(nrow(lo))
+    }
+
+    both <- rbindlist(list(lo, hi))
+
+    pred_both <- get_predict_error(
+        model,
+        type = type,
+        newdata = both,
+        ...
+    )
+
+    pred_both[, "lo" := seq_len(.N) <= .N / 2, by = "group"]
+
+    pred_lo <- pred_both[pred_both$lo, .(rowid, group, estimate), drop = FALSE]
+    pred_hi <- pred_both[!pred_both$lo, .(rowid, group, estimate), drop = FALSE]
+
+    draws <- attr(pred_both, "posterior_draws")
+    draws_lo <- draws[pred_both$lo, , drop = FALSE]
+    draws_hi <- draws[!pred_both$lo, , drop = FALSE]
+
+    attr(pred_lo, "posterior_draws") <- draws_lo
+    attr(pred_hi, "posterior_draws") <- draws_hi
+
+    list(pred_lo = pred_lo, pred_hi = pred_hi)
+}
+
+
 comparison_subset_newdata <- function(newdata, idx) {
     if (!is.data.frame(newdata) && !is.matrix(newdata)) {
         return(newdata)
@@ -283,11 +314,23 @@ comparison_plan_build <- function(
 
     by_regex <- "^term$|^contrast_?|^group$"
     implicit_by <- unique(grep(by_regex, colnames(out), value = TRUE))
+    by_input <- by
+    by_nonlinear_avg <- FALSE
+    by_mapped_keys <- character(0)
     if (isTRUE(checkmate::check_data_frame(by))) {
         tmp <- setdiff(intersect(colnames(out), colnames(by)), "by")
-        by <- harmonize_by_types(out, by)
+        by <- check_by_mapping(harmonize_by_types(out, by), tmp)
         out[by, by := by, on = tmp]
         by <- "by"
+        # Issue #1803: a predictor mapping with a nonlinear avg comparison
+        # (ratio of means, etc.) must match a character `by`: keep the
+        # unmapped implicit dimensions as groups, in the same order.
+        by_nonlinear_avg <- by_maps_predictors(by_input, colnames(newdata)) &&
+            comparison_nonlinear_avg(variables)
+        if (by_nonlinear_avg) {
+            by_mapped_keys <- setdiff(tmp, "term")
+            by <- c("by", setdiff(implicit_by, c(tmp, "term")), intersect("term", implicit_by))
+        }
     } else {
         by <- sanitize_by(
             mfx,
@@ -309,12 +352,22 @@ comparison_plan_build <- function(
         elasticities = elasticities
     )
 
+    # Posterior draws (n_pred x ndraws) are replayed through the same plan as
+    # the point estimates. The plan is recorded on the row means of the draws:
+    # the `estimate` column of a Bayesian prediction is not a usable point
+    # prediction (brms fills it with zeros).
     draws_lo <- attr(pred_lo, "posterior_draws")
     draws_hi <- attr(pred_hi, "posterior_draws")
     draws_or <- attr(pred_or, "posterior_draws")
-    # Scratch matrix overwritten with comparison draws; draws_lo stays unchanged
-    # as the low-prediction input to compare_hi_lo_bayesian().
-    draws <- draws_lo
+    data.table::setattr(out, "posterior_draws", NULL)
+    point <- NULL
+    if (!is.null(draws_lo)) {
+        point <- list(
+            hi = rowMeans(draws_hi),
+            lo = rowMeans(draws_lo),
+            y = if (is.null(draws_or)) NULL else rowMeans(draws_or)
+        )
+    }
 
     out[, predicted_lo := pred_lo[["estimate"]]]
     out[, predicted_hi := pred_hi[["estimate"]]]
@@ -329,16 +382,25 @@ comparison_plan_build <- function(
         colnames(out),
         value = TRUE
     )
+    # Issue #1803: mapped predictors whose names look like output columns
+    # (e.g., `contrastDose`) must not split the mapped groups.
+    if (isTRUE(by_nonlinear_avg)) {
+        idx <- setdiff(idx, by_mapped_keys)
+    }
 
     if (isTRUE(checkmate::check_character(by))) {
-        tmp <- intersect(colnames(newdata), c(by, colnames(out)))
-        if (length(tmp) > 1) {
-            tmp <- subset(newdata, select = tmp)
+        # Join on row identifiers only. Joining on every shared column name
+        # silently mismatched rows whenever `newdata` carried a column with an
+        # internal name such as `predicted`, `term`, or `contrast`.
+        keys <- intersect(c("rowid", "rowidcf"), intersect(colnames(newdata), colnames(out)))
+        need <- setdiff(intersect(by, colnames(newdata)), colnames(out))
+        if (length(need) > 0 && length(keys) > 0) {
+            tmp <- unique(subset(newdata, select = c(keys, need)))
             # A failed merge is only tolerable when the grouping columns are
             # already present: without them, downstream aggregation would
             # silently drop the user's `by` groups.
             out <- tryCatch(
-                merge(out, tmp, all.x = TRUE, sort = FALSE),
+                merge(out, tmp, by = keys, all.x = TRUE, sort = FALSE),
                 error = function(e) {
                     if (all(by %in% colnames(out))) {
                         warning(e)
@@ -351,8 +413,8 @@ comparison_plan_build <- function(
                     }
                 }
             )
-            idx <- unique(c(idx, by))
         }
+        idx <- unique(c(idx, by))
     }
 
     if (!"marginaleffects_wts_internal" %in% colnames(out)) {
@@ -366,39 +428,32 @@ comparison_plan_build <- function(
         out[, tmp_idx := seq_len(.N)]
     }
 
-    if (!is.null(draws)) {
-        built <- compare_hi_lo_bayesian(
-            out = out,
-            draws = draws,
-            draws_hi = draws_hi,
-            draws_lo = draws_lo,
-            draws_or = draws_or,
-            by = by,
-            context = comparison_context
-        )
-        out <- built$out
-        draws <- built$draws
-        plan <- NULL
-    } else {
-        built <- comparison_plan_build_frequentist(
-            out = out,
-            idx = idx,
-            context = comparison_context,
-            n_pred = length(pred_lo[["estimate"]]),
-            baseline_hi = pred_hi[["estimate"]],
-            baseline_lo = pred_lo[["estimate"]],
-            eta_hi = eta_hi,
-            eta_lo = eta_lo,
-            model_matrix_used = matrix_used_hi && matrix_used_lo,
-            type = type,
-            dots = dots,
-            hi = hi,
-            lo = lo,
-            original = original,
-            need_y = need_y
-        )
-        out <- built$out
-        plan <- built$plan
+    built <- comparison_plan_record_groups(
+        out = out,
+        idx = idx,
+        context = comparison_context,
+        n_pred = length(pred_lo[["estimate"]]),
+        baseline_hi = pred_hi[["estimate"]],
+        baseline_lo = pred_lo[["estimate"]],
+        eta_hi = eta_hi,
+        eta_lo = eta_lo,
+        model_matrix_used = matrix_used_hi && matrix_used_lo,
+        type = type,
+        dots = dots,
+        hi = hi,
+        lo = lo,
+        original = original,
+        need_y = need_y,
+        point = point,
+        preserve_order = !is.null(point)
+    )
+    out <- built$out
+    plan <- built$plan
+
+    draws <- NULL
+    if (!is.null(draws_lo)) {
+        draws <- comparison_plan_apply_groups(plan, draws_hi, draws_lo, draws_or)
+        out[, estimate := plan_draws_center(draws, "option")]
     }
 
     if ("rowid_dedup" %in% colnames(out)) {
@@ -407,26 +462,17 @@ comparison_plan_build <- function(
 
     auto_mean_fun_sub <- any(grepl("^mean\\(", unique(out$contrast)))
     if (!auto_mean_fun_sub && any(grepl("^contrast[_]?", colnames(out)))) {
-        if (is.null(draws) && !is.null(plan)) {
-            agg <- record_plan_aggregation(
-                out,
-                draws = NULL,
-                newdata = newdata,
-                by = by,
-                verbose = verbose
-            )
-            out <- agg$out
-            plan$agg <- agg$agg
-        } else {
-            out <- get_by(
-                out,
-                draws = draws,
-                newdata = newdata,
-                by = by,
-                verbose = verbose
-            )
-            draws <- attr(out, "posterior_draws")
-        }
+        agg <- record_plan_aggregation(
+            out,
+            newdata = newdata,
+            by = by,
+            verbose = verbose
+        )
+        out <- agg$out
+        plan$agg <- agg$agg
+        tmp <- plan_draws_aggregate(out, draws, agg$agg)
+        out <- tmp$out
+        draws <- tmp$draws
     }
 
     if (
@@ -453,34 +499,42 @@ comparison_plan_build <- function(
         }
     }
 
-    attr(out, "posterior_draws") <- draws
-    if (is.null(draws) && !is.null(plan)) {
-        hyp <- hypothesis_compile(
-            hypothesis,
-            out,
-            by = by,
-            newdata = original,
-            mfx = mfx
-        )
-        out <- hyp$cmp
-        plan$hyp <- hyp$hyp
-        baseline <- comparison_plan_apply(
-            plan,
-            pred_hi[["estimate"]],
-            pred_lo[["estimate"]],
-            if (!is.null(pred_or)) pred_or[["estimate"]] else NULL
-        )
-        validate_plan_replay("comparison", baseline, out[["estimate"]])
-    } else {
-        out <- get_hypothesis(
-            out,
-            hypothesis,
-            by = by,
-            newdata = original,
-            draws = draws,
-            mfx = mfx
-        )
+    plan_draws_check_hypothesis(hypothesis, draws)
+    hyp <- hypothesis_compile(
+        hypothesis,
+        out,
+        by = by,
+        newdata = original,
+        mfx = mfx
+    )
+    out <- hyp$cmp
+    plan$hyp <- hyp$hyp
+
+    if (!is.null(draws)) {
+        tmp <- plan_draws_hypothesis(out, draws, hyp$hyp, hypothesis)
+        out <- tmp$out
+        attr(out, "posterior_draws") <- tmp$draws
+        # Posterior draws carry their own uncertainty: no delta method, no
+        # simulation replay, so the plan is not exported.
+        return(list(cmp = out, plan = NULL))
     }
 
+    baseline <- comparison_plan_apply(
+        plan,
+        pred_hi[["estimate"]],
+        pred_lo[["estimate"]],
+        if (!is.null(pred_or)) pred_or[["estimate"]] else NULL
+    )
+    validate_plan_replay("comparison", baseline, out[["estimate"]])
+
     list(cmp = out, plan = plan)
+}
+
+
+# TRUE when every comparison function is a nonlinear group average, whose
+# estimand differs from the mean of unit-level comparisons.
+comparison_nonlinear_avg <- function(variables) {
+    keys <- unlist(lapply(variables, function(v) v[["fun_key"]]), use.names = FALSE)
+    nonlinear <- c("ratioavg", "lnratioavg", "lnoravg", "liftavg")
+    length(keys) > 0 && all(!is.na(keys) & keys %in% c(nonlinear, paste0(nonlinear, "wts")))
 }

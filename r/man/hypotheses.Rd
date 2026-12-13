@@ -135,6 +135,7 @@ one-way clustered unconditional inference.
 \item "fdcenter": finite difference method with central differences
 \item "richardson": Richardson extrapolation method
 \item Extra arguments can be specified by passing a list to the \code{numDeriv} argument, with the name of the method first and named arguments following, ex: \code{numderiv=list("fdcenter", eps = 1e-5)}. When an unknown argument is used, \code{marginaleffects} prints the list of valid arguments for each method.
+\item Elasticities and semi-elasticities (\code{slope = "eyex"}, \code{"eydx"}, \code{"dyex"}) are computed with nested finite differences. When predictions are very large relative to their variation (e.g., an outcome with a huge constant offset), the default step can produce inaccurate standard errors; try a larger step such as \code{numderiv = list("fdcenter", eps = 0.1)}, or rescale the outcome.
 }}
 
 \item{...}{Additional arguments are passed to the \code{predict()} method
@@ -235,7 +236,7 @@ cmp <- comparisons(mod, newdata = "mean")
 hypotheses(cmp, hypothesis = "b1 = b2")
 
 mfx <- slopes(mod, newdata = "mean")
-hypotheses(cmp, hypothesis = "b2 = 0.2")
+hypotheses(mfx, hypothesis = "b2 = 0.2")
 
 pre <- predictions(mod, newdata = datagrid(hp = 110, mpg = c(30, 35)))
 hypotheses(pre, hypothesis = "b1 = b2")

@@ -29,6 +29,32 @@ sanitize_unconditional_vcov_request <- function(vcov, mfx) {
     calling_function <- tryCatch(mfx@calling_function, error = function(e) NULL)
     validate_unconditional_model_support(mfx@model, kind = calling_function)
 
+    # The survey design already identifies the clusters, and its own variance
+    # estimator is used; see get_unconditional_vcov_survey().
+    if (inherits(mfx@model, "svyglm") && !is.null(vcov$cluster)) {
+        msg <- paste0(
+            "`cluster` cannot be supplied to `vcovUnconditional()` for `svyglm` models. ",
+            "The standard errors already account for the clusters, strata, and other ",
+            "features of the survey design used to fit the model."
+        )
+        stop_sprintf(msg)
+    }
+
+    # The design-based variance targets averages over the population, so the
+    # user must say which averaging weights to use. Any explicit `wts` is
+    # accepted, but svytotal() applies the calibration adjustment to the whole
+    # linearization, which is only valid for averages weighted by the survey
+    # weights.
+    if (inherits(mfx@model, "svyglm") && (is.null(mfx@wts) || isFALSE(mfx@wts))) {
+        msg <- paste0(
+            "`vcov = \"unconditional\"` with `svyglm` models requires the `wts` argument. ",
+            "Use `wts = TRUE` or `wts = \"(weights)\"` to average with the survey weights. ",
+            "Other weights are accepted, but on calibrated, post-stratified, or raked ",
+            "designs the standard errors are only valid when `wts` are the survey weights."
+        )
+        stop_sprintf(msg)
+    }
+
     modeldata <- data.table::as.data.table(mfx@modeldata)
     auxdata <- if (inherits(vcov$cluster, "formula")) {
         get_unconditional_auxdata(mfx, nrow(modeldata))
@@ -65,7 +91,17 @@ validate_unconditional_model_support <- function(model, kind) {
         stop_sprintf(msg, primary_class)
     }
 
-    if (isTRUE(primary_class %in% c("lm", "glm", "svyglm"))) {
+    # `glm_weightit` (and its `lm_weightit` alias, which shares the class) is
+    # included because `WeightIt` supplies `estfun()` and `bread()` methods
+    # that already fold the weight-estimation correction into the
+    # outcome-coefficient scores, so `scores %*% bread` is a complete influence
+    # function in the convention used by `get_unconditional_beta_dot()`. The
+    # multi-equation siblings `multinom_weightit` and `ordinal_weightit` are
+    # deliberately excluded: their grouped estimate tables index past the
+    # length of the row IDs, which silently drops the empirical-distribution
+    # term for every group after the first. `coxph_weightit` is rejected by the
+    # survival guard above.
+    if (isTRUE(primary_class %in% c("lm", "glm", "svyglm", "glm_weightit"))) {
         return(invisible(TRUE))
     }
 
@@ -95,8 +131,8 @@ validate_unconditional_model_support <- function(model, kind) {
 
     reason <- paste0(
         "only explicitly validated model classes are supported. ",
-        "Currently supported classes include `lm`, `glm`, `svyglm`, and selected ",
-        "`fixest` models"
+        "Currently supported classes include `lm`, `glm`, `svyglm`, ",
+        "`glm_weightit`, and selected `fixest` models"
     )
     msg <- paste0(
         "`vcov = \"unconditional\"` is not currently supported for models ",
@@ -246,9 +282,13 @@ sanitize_unconditional_plan <- function(
     }
 
     msg <- paste0(
-        "`vcov = \"unconditional\"` requires effects evaluated over ",
-        "original model-data rows, a subset of original rows with valid ",
-        "row IDs, or a full counterfactual grid that preserves `rowidcf`."
+        "`vcov = \"unconditional\"` requires each row of `newdata` to identify a ",
+        "unique row of the original model data: use original model-data rows, ",
+        "a subset of them, or a counterfactual grid built from them by ",
+        "`datagrid(model = model, ...)` or by a `datagrid()` call in the ",
+        "`newdata` argument (these carry their row IDs). Otherwise, rows are ",
+        "matched by value: supply full rows (including the response) when units ",
+        "share predictor values."
     )
     rowid <- resolve_unconditional_rowid(
         source,
@@ -281,95 +321,23 @@ get_unconditional_allow_mismatch <- function(mfx, variables = NULL) {
 }
 
 
+# Map evaluation rows to model-data rows; see modeldata_row_index(). Focal
+# and grid variables may hold counterfactual values, so they are not used to
+# match rows by value.
 resolve_unconditional_rowid <- function(
     x,
     n,
     modeldata = NULL,
     allow_mismatch = character(),
     message = NULL) {
-
     if (is.null(message)) {
         message <- "`vcov = \"unconditional\"` currently requires evaluation rows to map to the original model data."
     }
-    out <- NULL
-
-    common <- character()
-    if (!is.null(modeldata)) {
-        ignored <- c(
-            "rowid",
-            "rowidcf",
-            "marginaleffects_wts_internal",
-            "rowid_dedup"
-        )
-        common <- intersect(colnames(x), colnames(modeldata))
-        common <- setdiff(common, c(ignored, allow_mismatch))
-    }
-
-    rowid_cols <- intersect(c("rowidcf", "rowid"), colnames(x))
-    for (rowid_col in rowid_cols) {
-        candidate <- as.integer(x[[rowid_col]])
-        if (anyNA(candidate) || !all(candidate %in% seq_len(n))) {
-            next
-        }
-        if (identical(rowid_col, "rowidcf") &&
-            length(allow_mismatch) == 0L &&
-            !setequal(unique(candidate), seq_len(n))) {
-            next
-        }
-        if (is.null(modeldata)) {
-            out <- candidate
-        } else {
-            matches <- vapply(common, function(column) {
-                isTRUE(all.equal(
-                    x[[column]],
-                    modeldata[[column]][candidate],
-                    check.attributes = FALSE
-                ))
-            }, logical(1))
-            if (all(matches)) {
-                out <- candidate
-            }
-        }
-        if (!is.null(out)) {
-            break
-        }
-    }
-
-    if (is.null(out) && !is.null(modeldata)) {
-        matched <- match_unconditional_source_modeldata(
-            x,
-            modeldata,
-            common = common)
-        if (!is.null(matched)) {
-            out <- matched
-        }
-    }
-
-    if (is.null(out) || anyNA(out) || any(out < 1L) || any(out > n)) {
+    out <- modeldata_row_index(x, modeldata, overwritten = allow_mismatch)
+    if (is.null(out) || any(out < 1L | out > n)) {
         stop_sprintf(message)
     }
-    as.integer(out)
-}
-
-
-match_unconditional_source_modeldata <- function(source, modeldata, common) {
-    source <- data.table::as.data.table(source)
-    modeldata <- data.table::as.data.table(modeldata)
-    if (length(common) == 0) {
-        return(NULL)
-    }
-
-    model_keys <- data.table::copy(modeldata[, common, with = FALSE])
-    if (any(duplicated(model_keys, by = common))) {
-        return(NULL)
-    }
-    model_keys[, ".marginaleffects_unconditional_rowid" := seq_len(.N)]
-    source_keys <- source[, common, with = FALSE]
-    out <- model_keys[source_keys, on = common][[".marginaleffects_unconditional_rowid"]]
-    if (length(out) != nrow(source) || anyNA(out)) {
-        return(NULL)
-    }
-    as.integer(out)
+    out
 }
 
 
@@ -453,6 +421,22 @@ get_unconditional_auxdata <- function(mfx, n) {
     }
     if (nrow(auxdata) != n) {
         auxdata <- data.table::as.data.table(mfx@modeldata)
+    } else {
+        # Issue #1803: `newdata` rows can come in any order, but auxiliary
+        # columns (e.g., cluster labels) must follow the model-data rows.
+        ids <- modeldata_row_index(
+            auxdata,
+            mfx@modeldata,
+            overwritten = mfx@variable_names_datagrid)
+        if (is.null(ids) || !setequal(ids, seq_len(n))) {
+            stop_sprintf(paste0(
+                "`vcovUnconditional(cluster = ~...)` could not align the rows of `newdata` ",
+                "with the rows of the model data. Supply full rows of the model data."))
+        }
+        # a bare symbol in `i` is evaluated in the calling scope, so a user
+        # column named `ids` cannot shadow it
+        model_order <- order(ids)
+        auxdata <- auxdata[model_order]
     }
     additional_data <- tryCatch(
         data.table::as.data.table(get_modeldata(mfx@model, additional_variables = TRUE)),

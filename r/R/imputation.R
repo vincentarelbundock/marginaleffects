@@ -6,6 +6,19 @@ process_imputation <- function(mfx) {
 
     micedata <- tryCatch(get_modeldata_mids(model), error = function(e) NULL)
 
+    # Issue #1803: mice::pool() matches estimates by position. Tag rows with
+    # their index in the completed data so that, when `newdata` selects rows
+    # using imputed values, we can verify that row k is the same observation in
+    # every imputation. sanitize_newdata() keeps an existing `rowid` column.
+    if (!is.null(micedata)) {
+        micedata <- lapply(micedata, function(d) {
+            if (is.data.frame(d) && !"rowid" %in% colnames(d)) {
+                d[["rowid"]] <- seq_len(nrow(d))
+            }
+            d
+        })
+    }
+
     # issue #1269: transforms must be applied after pooling
     if ("transform" %in% names(mfxcall)) {
         tr <- eval.parent(mfxcall[["transform"]])
@@ -32,6 +45,7 @@ process_imputation <- function(mfx) {
     }
 
     mfxlist <- vector("list", length(modellist))
+    keylist <- vector("list", length(modellist))
     for (i in seq_along(modellist)) {
         calltmp <- mfxcall
         calltmp[["model"]] <- modellist[[i]]
@@ -67,6 +81,11 @@ process_imputation <- function(mfx) {
                 if (!".data" %in% rlang::call_args_names(newdata_call)) {
                     newdata_call <- rlang::call_modify(newdata_call, .data = micedata[[i]])
                 }
+            } else if (grepl("^datagrid", rlang::call_name(newdata_call))) {
+                # datagrid() needs the individual model to recover its data
+                if (!any(c("model", "newdata") %in% rlang::call_args_names(newdata_call))) {
+                    newdata_call <- rlang::call_modify(newdata_call, model = modellist[[i]])
+                }
             }
             # Evaluate the newdata call with the individual model's data
             calltmp[["newdata"]] <- eval(newdata_call)
@@ -79,12 +98,25 @@ process_imputation <- function(mfx) {
             out <- mfxlist[[i]]
         }
 
+        # before `term` is overwritten below
+        keylist[[i]] <- estimate_row_keys(mfxlist[[i]])
+
         # needed for mice::pool(); after saving `out`
         mfxlist[[i]]$term <- seq_len(nrow(mfxlist[[i]]))
 
         # Needed for mice::pool() to get dfcom, even when lean = TRUE
         attr(mfxlist[[i]], "marginaleffects")@model <- modellist[[i]]
         class(mfxlist[[i]]) <- c("marginaleffects_mids", class(mfxlist[[i]]))
+    }
+
+    aligned <- vapply(keylist, same_row_keys, logical(1), b = keylist[[1]])
+    if (!all(aligned)) {
+        stop_sprintf(paste(
+            "The rows of the estimates differ across imputations, because",
+            "`newdata` or `by` depends on imputed values, so they cannot be",
+            "pooled row by row. Aggregate with `avg_*()` or `by`, or select rows",
+            "using variables that are not imputed."
+        ))
     }
 
     mipool <- mice::pool(mfxlist)
@@ -104,6 +136,19 @@ process_imputation <- function(mfx) {
     out <- get_ci(out, attr(mfxlist[[1]], "marginaleffects"))
 
     out <- backtransform(out, sanitize_transform(tr))
+
+    # `out` holds the first imputation's jacobian and vcov, which ignore the
+    # between-imputation variance. Covariance-based post-processing would be
+    # overconfident, so we disable it instead of returning wrong answers.
+    mfx <- attr(out, "marginaleffects")
+    mfx@inference_unavailable <- paste(
+        "Covariance-based inference is not available for results pooled across",
+        "multiple imputations: the stored jacobian and covariance matrix come",
+        "from a single imputation and ignore between-imputation variance. Pass",
+        "the `hypothesis` argument in the original call instead, so that it is",
+        "applied within each imputation and pooled using Rubin's rules."
+    )
+    attr(out, "marginaleffects") <- mfx
 
     return(out)
 }

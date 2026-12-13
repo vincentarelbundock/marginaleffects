@@ -18,7 +18,7 @@ unique_s <- function(x) sort(unique(x))
 #' @param response Logical should the response variable be included in the grid, even if it is not specified explicitly.
 #' @param FUN a function to be applied to all variables in the grid. This is useful when you want to apply the same function to all variables, such as `mean` or `median`. If you specify `FUN`, it will override the `grid_type` defaults, but not other `FUN_*` arguments below.
 #' @param FUN_character the function to be applied to character variables.
-#' @param FUN_factor the function to be applied to factor variables. This only applies if the variable in the original data is a factor. For variables converted to factor in a model-fitting formula, for example, `FUN_character` is used.
+#' @param FUN_factor the function to be applied to factor variables, including variables converted to factor in the model-fitting formula (e.g., `factor(cyl)`).
 #' @param FUN_logical the function to be applied to logical variables.
 #' @param FUN_integer the function to be applied to integer-ish variables (including columns without decimal places).
 #' @param FUN_binary the function to be applied to binary variables.
@@ -134,6 +134,36 @@ datagrid <- function(
             call = call("predictions"))
     }
 
+    # Issue #1803: a nested counterfactual grid keeps the variables that the
+    # earlier grid overwrote, so that their assigned values are never taken
+    # for observations.
+    previous_datagrid <- if (identical(grid_type, "counterfactual")) {
+        attr(newdata, "variable_names_datagrid")
+    }
+
+    # name of the hidden model-data id column whose values a counterfactual
+    # grid stores in `rowidcf`, or finds in `previous_rows` (see below)
+    previous_ids <- attr(newdata, "marginaleffects_rowidcf_modeldata")
+    previous_rows <- attr(newdata, "marginaleffects_rowidcf_rows")
+
+    # Issue #1803: a counterfactual grid overwrites observed values, after
+    # which its rows cannot be matched to the model data by value. Identify
+    # the rows of a user-supplied `newdata` now, while every value is observed.
+    if (
+        identical(grid_type, "counterfactual") &&
+            inherits(newdata, "data.frame") &&
+            !"rowidcf" %in% colnames(newdata) &&
+            !"marginaleffects_internal" %in% ...names()
+    ) {
+        id_col <- modeldata_rowid_col(mfx@modeldata)
+        if (length(id_col) == 1 && !id_col %in% colnames(newdata)) {
+            ids <- modeldata_row_index(newdata, mfx@modeldata)
+            if (!is.null(ids)) {
+                newdata[[id_col]] <- ids
+            }
+        }
+    }
+
     # priority: newdata. fallback: modeldata
     if (is.null(newdata)) {
         newdata <- mfx@modeldata
@@ -141,7 +171,7 @@ datagrid <- function(
 
     # sanity checks
     if (!is.null(by)) {
-        checkmate::assert_true(all(by %in% colnames(newdata)))
+        checkmate::assert_subset(by, colnames(newdata), .var.name = "by")
     }
 
     # prune data, otherwise it can be very expensive to summarize all columns
@@ -151,6 +181,8 @@ datagrid <- function(
             hush(insight::find_variables(mfx@model, flatten = TRUE)),
             hush(insight::find_weights(mfx@model, flatten = TRUE)),
             "marginaleffects_wts_internal",
+            # counterfactual rows are copies of the original rows
+            if (grid_type == "counterfactual") modeldata_rowid_col(newdata),
             by)
         variable_names <- intersect(sort(unique(variable_names)), colnames(newdata))
         if (length(variable_names) > 0) {
@@ -159,22 +191,50 @@ datagrid <- function(
     } else {
         variable_names <- colnames(newdata)
     }
+    # summary grids (means, modes, ...) are not rows of the model data
+    if (grid_type != "counterfactual") {
+        newdata <- drop_modeldata_rowid(newdata)
+    }
 
     variable_class <- mfx@variable_class
-    missing <- setdiff(colnames(newdata), names(variable_class))
+    missing <- setdiff(colnames(newdata), c(names(variable_class), modeldata_rowid_col(newdata)))
     if (length(missing) > 0) {
         variable_class[missing] <- detect_variable_class(subset(newdata, select = missing))
+    }
+
+    # Counterfactual grids must identify the original row across `by` groups:
+    # assign `rowidcf` before splitting, otherwise it restarts in each group.
+    if (grid_type == "counterfactual" && !"rowidcf" %in% colnames(newdata)) {
+        previous_ids <- NULL
+        previous_rows <- NULL
+        newdata <- as.data.frame(newdata)
+        newdata <- cbind(data.frame(rowidcf = seq_len(nrow(newdata))), newdata)
     }
 
     if (is.null(by)) {
         idx <- data.frame()
     } else {
-        idx <- newdata[, by, drop = FALSE]
+        # `as.data.frame()`: a data.table would interpret `by` as a column symbol
+        idx <- as.data.frame(newdata)[, by, drop = FALSE]
+        if (anyNA(idx)) {
+            warn_sprintf(
+                "Rows with missing values in the `by` variable(s) are dropped from the grid."
+            )
+        }
     }
     if (ncol(idx) == 0) {
         newdata_split <- list(newdata)
     } else {
-        newdata_split <- split(newdata, idx, drop = TRUE)
+        # Issue #1803: split on integer codes. split() joins the labels with
+        # ".", so ("x.y", "z") and ("x", "y.z") merged into one stratum. The
+        # codes follow the factor levels, so the group order is unchanged.
+        # match() on the sorted unique values, not factor(): converting to
+        # character merged numeric values that differ beyond 15 digits.
+        codes <- lapply(idx, function(x) {
+            if (is.factor(x)) as.integer(droplevels(x)) else match(x, sort(unique(x)))
+        })
+        newdata_split <- split(newdata, codes, drop = TRUE)
+        names(newdata_split) <- NULL
     }
 
     modeldata_for_levels <- if (NROW(mfx@modeldata) > 0) mfx@modeldata else NULL
@@ -187,6 +247,7 @@ datagrid <- function(
             modeldata = modeldata_for_levels,
             variable_class = variable_class,
             grid_type = grid_type,
+            response = response,
             FUN = FUN,
             FUN_character = FUN_character,
             FUN_factor = FUN_factor,
@@ -216,10 +277,6 @@ datagrid <- function(
             explicit <- do.call(data.table::CJ, values_split[[i]]$explicit)
             implicit_cols <- setdiff(names(newdata_split[[i]]), names(explicit))
             implicit <- as_data_table_select(newdata_split[[i]], implicit_cols)
-            implicit <- cbind(
-                data.table::data.table(rowidcf = seq_len(nrow(implicit))),
-                implicit
-            )
             cjdt(list(implicit, explicit))
         })
     } else {
@@ -234,12 +291,33 @@ datagrid <- function(
         out <- cbind(data.frame(rowid = seq_len(nrow(out))), out)
     }
 
-    attr(out, "variable_names_datagrid") <- setdiff(
+    attr(out, "variable_names_datagrid") <- unique(c(previous_datagrid, setdiff(
         names(list(...)),
         "marginaleffects_internal"
-    )
+    )))
     attr(out, "marginaleffects_variable_class") <- variable_class
 
+    # Grids returned to the user do not show the hidden model-data id column
+    # (see add_modeldata_rowid()). Its values are in `rowidcf` when the grid
+    # holds the model data, and otherwise in an attribute with the model-data
+    # row of each `rowidcf`. Its name, which identifies the model data, is kept
+    # in another attribute. add_newdata() restores the column. Row subsets keep
+    # the attributes; selecting columns drops them, and the rows are then not
+    # identified.
+    if (grid_type == "counterfactual" && !"marginaleffects_internal" %in% ...names()) {
+        id_col <- modeldata_rowid_col(out)
+        if (length(id_col) == 1 && nrow(out) > 0 && !anyNA(out[[id_col]])) {
+            previous_ids <- id_col
+            previous_rows <- NULL
+            if (!identical(out[[id_col]], out[["rowidcf"]])) {
+                idx <- match(seq_len(max(out[["rowidcf"]])), out[["rowidcf"]])
+                previous_rows <- out[[id_col]][idx]
+            }
+        }
+        out <- drop_modeldata_rowid(out)
+        attr(out, "marginaleffects_rowidcf_modeldata") <- previous_ids
+        attr(out, "marginaleffects_rowidcf_rows") <- previous_rows
+    }
 
     return(out)
 }
@@ -252,6 +330,7 @@ datagrid_newdata_to_list <- function(
     modeldata = NULL,
     variable_class,
     grid_type,
+    response = FALSE,
     FUN = NULL,
     FUN_character = NULL,
     FUN_factor = NULL,
@@ -321,7 +400,13 @@ datagrid_newdata_to_list <- function(
             }
             explicit_values[[e]] <- explicit[[e]](newdata[[e]])
         } else if (isTRUE(checkmate::check_atomic_vector(explicit[[e]]))) {
-            explicit_values[[e]] <- unique(explicit[[e]])
+            # Issue #1803: dataframe grids bind the vectors element-wise, so
+            # de-duplicating each one separately paired the wrong values.
+            explicit_values[[e]] <- if (grid_type == "dataframe") {
+                explicit[[e]]
+            } else {
+                unique(explicit[[e]])
+            }
         } else {
             stop_sprintf("The value for '%s' must be a vector or a function.", e)
         }
@@ -330,14 +415,30 @@ datagrid_newdata_to_list <- function(
     implicit_values <- list()
     implicit <- setdiff(colnames(newdata), names(explicit))
 
-    # balanced grid should not balance on response otherwise we multiple the rows
-    if (grid_type == "balanced") {
-        implicit <- setdiff(implicit, hush(insight::find_response(model, flatten = TRUE)))
+    # `response = FALSE` drops the response unless the user named it explicitly.
+    # A balanced grid must never balance on the response, which would
+    # multiply the rows; with `response = TRUE` it is held at its mean or mode.
+    response_names <- hush(insight::find_response(model, flatten = TRUE))
+    # For brms, `find_response()` also returns auxiliary variables from the
+    # left-hand side, such as the denominator in `y | trials(n)`. Those are
+    # required in `newdata`; only the modeled outcome itself should be dropped.
+    # brms strips `.` and `_` from response names (`vote_1992` -> `vote1992`),
+    # so we compare on names sanitized the same way. Issue #1768.
+    if (inherits(model, "brmsfit")) {
+        brms_response_names <- c(model$formula$resp, model$formula$responses)
+        if (length(brms_response_names) > 0) {
+            sanitized <- gsub("\\.|_", "", make.names(response_names))
+            response_names <- response_names[sanitized %in% brms_response_names]
+        }
     }
-
-    # some packages require the response variable to be included in the grid for predict()
-    # implicit <- setdiff(implicit, hush(insight::find_response(model, flatten = TRUE)))
+    if (!isTRUE(response)) {
+        implicit <- setdiff(implicit, response_names)
+    }
     for (i in implicit) {
+        if (grid_type == "balanced" && i %in% response_names) {
+            implicit_values[[i]] <- get_mean_or_mode(newdata[[i]])
+            next
+        }
         if (check_variable_class(variable_class, i, "binary")) {
             implicit_values[[i]] <- .FUN_binary(newdata[[i]])
         } else if (check_variable_class(variable_class, i, "character")) {

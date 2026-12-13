@@ -43,6 +43,9 @@ coxph,survival
 coxph,expected
 coxph,lp
 coxph,risk
+coxph.penal,lp
+coxph.penal,risk
+coxph.penal,expected
 coxph_weightit,survival
 coxph_weightit,expected
 coxph_weightit,lp
@@ -51,6 +54,8 @@ crch,response
 crch,location
 crch,scale
 crch,density
+crch,probability
+crch,quantile
 DirichletRegModel,response
 hetprob,pr
 hetprob,xb
@@ -104,6 +109,9 @@ glmmTMB,conditional
 glmmTMB,zprob
 glmmTMB,zlink
 glmmTMB,disp
+glmmTMB_ordinal,probs
+glmmTMB_ordinal,response
+glmmTMB_ordinal,link
 glmmPQL,response
 glmmPQL,link
 glmx,response

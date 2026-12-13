@@ -171,6 +171,25 @@ p <- predictions(fit_multinom, newdata = datagrid(x = unique), type = "latent")
 expect_inherits(p, "predictions")
 
 
+# Issue #1803: binary latent predictions and slopes collapsed to zero
+mod <- nnet::multinom(factor(am) ~ wt, data = mtcars, trace = FALSE)
+nd <- mtcars[1:3, ]
+eta <- unname(qlogis(predict(mod, nd, type = "probs")) / 2)
+p <- predictions(mod, newdata = nd, type = "latent")
+expect_equal(as.character(p$group), rep(c("0", "1"), each = 3))
+expect_equivalent(p$estimate[p$group == "0"], -eta, tolerance = 1e-6)
+expect_equivalent(p$estimate[p$group == "1"], eta, tolerance = 1e-6)
+expect_equivalent(
+    p$estimate[p$group == "0"] + p$estimate[p$group == "1"],
+    rep(0, 3),
+    tolerance = 1e-8
+)
+s <- avg_slopes(mod, type = "latent")
+b <- unname(coef(mod)["wt"])
+expect_equivalent(s$estimate[s$group == "0"], -b / 2, tolerance = 1e-4)
+expect_equivalent(s$estimate[s$group == "1"], b / 2, tolerance = 1e-4)
+
+
 # Issue #482: sum of predicted probabilities
 mod <- nnet::multinom(factor(cyl) ~ mpg + am, data = mtcars, trace = FALSE)
 by <- data.frame(
@@ -226,3 +245,22 @@ mod <- nnet::multinom(
 h <- hypotheses(mod, hypothesis = "Chinstrap_body_mass_g = Gentoo_body_mass_g")
 expect_equal(nrow(h), 1)
 expect_inherits(h, "hypotheses")
+
+
+# set_coef.multinom() maps coefficients onto `wts` by position, not by value:
+# a coefficient of exactly zero used to be written into a structural zero.
+tmp <- mtcars
+tmp$cyl <- as.factor(tmp$cyl)
+void <- capture.output(
+    mod_zero <- nnet::multinom(cyl ~ hp + am + mpg, data = tmp, quiet = true)
+)
+b <- get_coef(mod_zero)
+b[2] <- 0
+mod_zero <- set_coef(mod_zero, b)
+expect_equivalent(get_coef(mod_zero), b)
+expect_equivalent(get_coef(set_coef(mod_zero, b)), b)
+
+# and two coefficients which happen to tie must both land
+b[3] <- b[2] <- 0.5
+mod_tie <- set_coef(mod_zero, b)
+expect_equivalent(get_coef(mod_tie), b)

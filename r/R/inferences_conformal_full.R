@@ -19,7 +19,8 @@ conformity_test_full <- function(trial_y,
                                  data_train,
                                  response_name,
                                  conf_level,
-                                 mfx) {
+                                 mfx,
+                                 k) {
     # Augment training data with test point and trial outcome
     x_test[[response_name]] <- trial_y
 
@@ -66,16 +67,22 @@ conformity_test_full <- function(trial_y,
 
     # Compute absolute residuals for all n+1 points
     residuals <- abs(augmented_data[[response_name]] - pred_aug$estimate)
+    if (length(residuals) != n + 1 || !all(is.finite(residuals))) {
+        return(NA_real_)
+    }
 
     # Get residual for new point (last observation)
     resid_new <- residuals[n + 1]
 
-    # Compute quantile of training residuals (excluding new point)
-    quantile_val <- stats::quantile(residuals[-length(residuals)], probs = conf_level)
+    # Issue #1803: the trial value is in the set when its residual is at most
+    # the k-th smallest training residual from the augmented fit, with
+    # k = ceiling((n + 1) * conf_level) (finite-sample rank, ties kept). An
+    # interpolated sample quantile under-covered.
+    threshold <- sort(residuals[seq_len(n)], partial = k)[k]
 
     # Return difference for root finding
     # When this crosses zero, we've found the boundary
-    return(resid_new - unname(quantile_val))
+    return(resid_new - threshold)
 }
 
 
@@ -110,6 +117,17 @@ conformal_full <- function(x,
         stop_sprintf(msg)
     }
 
+    # Issue #1803: trial outcomes are written into the raw response column,
+    # so a transformed response (e.g., `log(y) ~ x`) would mix scales.
+    lhs <- tryCatch(stats::formula(model)[[2L]], error = function(e) NULL)
+    if (!is.null(lhs) && !is.symbol(lhs)) {
+        stop_sprintf(paste(
+            "Full conformal inference requires an untransformed response.",
+            "Transform the response in the data before fitting the model, or",
+            "use `conformal_split` or `conformal_cv+`."
+        ))
+    }
+
     # Check response is numeric
     if (!is.numeric(data_train[[response_name]])) {
         stop_sprintf("Full conformal inference requires a numeric response variable.")
@@ -117,6 +135,16 @@ conformal_full <- function(x,
 
     # Get initial predictions and training residuals (for bounds estimation)
     pred_test <- predictions(model, newdata = data_test, vcov = FALSE)
+
+    # Issue #1803: with too few training rows for the requested rank, only an
+    # infinite interval has the requested coverage.
+    k <- conformal_rank(nrow(data_train), conf_level, "training set")
+    if (is.infinite(k)) {
+        pred_test$pred.low <- -Inf
+        pred_test$pred.high <- Inf
+        return(pred_test)
+    }
+
     pred_train <- predictions(model, newdata = data_train, vcov = FALSE)
     train_residuals <- data_train[[response_name]] - pred_train$estimate
     trial_half_width <- var_multiplier * max(abs(train_residuals))
@@ -148,7 +176,8 @@ conformal_full <- function(x,
                 data_train = data_train,
                 response_name = response_name,
                 conf_level = conf_level,
-                mfx = mfx
+                mfx = mfx,
+                k = k
             ),
             error = function(e) {
                 insight::format_warning(sprintf(
@@ -170,7 +199,8 @@ conformal_full <- function(x,
                 data_train = data_train,
                 response_name = response_name,
                 conf_level = conf_level,
-                mfx = mfx
+                mfx = mfx,
+                k = k
             ),
             error = function(e) {
                 insight::format_warning(sprintf(

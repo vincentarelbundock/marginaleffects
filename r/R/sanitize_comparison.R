@@ -45,9 +45,9 @@ comparison_function_dict <- list(
     "liftavg" = function(hi, lo) (mean(hi - lo)) / mean(lo),
     "liftavgwts" = function(hi, lo, w) (wmean(hi - lo, w)) / wmean(lo, w),
 
-    "expdydx" = function(hi, lo, eps) ((exp(hi) - exp(lo)) / exp(eps)) / eps,
-    "expdydxavg" = function(hi, lo, eps) mean(((exp(hi) - exp(lo)) / exp(eps)) / eps),
-    "expdydxavgwts" = function(hi, lo, eps, w) wmean(((exp(hi) - exp(lo)) / exp(eps)) / eps, w)
+    "expdydx" = function(hi, lo, eps) (exp(hi) - exp(lo)) / eps,
+    "expdydxavg" = function(hi, lo, eps) mean((exp(hi) - exp(lo)) / eps),
+    "expdydxavgwts" = function(hi, lo, eps, w) wmean((exp(hi) - exp(lo)) / eps, w)
 )
 
 # Exact derivatives of the built-in comparison functions.
@@ -82,7 +82,7 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
     if (grepl("wts$", fun_key)) {
       w <- args[["w"]]
       if (
-        !is.numeric(w) || length(w) != n || any(!is.finite(w)) || sum(w) == 0
+        !is.numeric(w) || length(w) != n || !all(is.finite(w)) || sum(w) == 0
       ) {
         return(NULL)
       }
@@ -103,7 +103,7 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
     eps <- args[["eps"]]
     if (
       !is.numeric(eps) || !length(eps) %in% c(1L, n) ||
-        any(!is.finite(eps)) || any(eps == 0)
+        !all(is.finite(eps)) || any(eps == 0)
     ) {
       return(NULL)
     }
@@ -160,13 +160,13 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
       list(hi = a * x / eps, lo = -a * x / eps)
     },
     expdydx = list(
-      hi = exp(hi) / (exp(eps) * eps),
-      lo = -exp(lo) / (exp(eps) * eps)
+      hi = exp(hi) / eps,
+      lo = -exp(lo) / eps
     ),
     expdydxavg = ,
     expdydxavgwts = list(
-      hi = a * exp(hi) / (exp(eps) * eps),
-      lo = -a * exp(lo) / (exp(eps) * eps)
+      hi = a * exp(hi) / eps,
+      lo = -a * exp(lo) / eps
     ),
     NULL
   )
@@ -174,7 +174,7 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
 
 
 # Comparison keys the derivative table above is not expected to handle: `eyex`
-# and `eydx` and their averaged variants divide by the observed outcome `y`,
+# and `eydx` and their averaged variants divide by the predicted outcome `y`,
 # which marks their groups `uses_y` and disqualifies the analytic path
 # upstream, so no closed form is recorded for them by design. Kept as data so
 # the registry test can assert the exclusion rather than hardcode it twice.
@@ -218,9 +218,9 @@ comparison_label_dict <- list(
     # All three must carry the label: get_comparisons_data_numeric() keys the
     # eps-step derivative contrast off it, and without an entry the averaged
     # variants silently fell back to the default "+1" unit contrast.
-    "expdydx" = "exp(dY/dX)",
-    "expdydxavg" = "exp(dY/dX)",
-    "expdydxavgwts" = "exp(dY/dX)"
+    "expdydx" = "d exp(Y)/dX",
+    "expdydxavg" = "d exp(Y)/dX",
+    "expdydxavgwts" = "d exp(Y)/dX"
 )
 
 sanity_comparison <- function(comparison) {

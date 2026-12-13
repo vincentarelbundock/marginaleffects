@@ -405,7 +405,7 @@ cmp1 <- comparisons(
     brms_lognormal_hurdle,
     variables = list(lifeExp = eps),
     newdata = datagrid(lifeExp = seq(30, 80, 10)),
-    comparison = function(hi, lo) (exp(hi) - exp(lo)) / exp(eps),
+    comparison = function(hi, lo) (exp(hi) - exp(lo)) / eps,
     dpar = "mu"
 )
 cmp2 <- comparisons(
@@ -426,9 +426,7 @@ cmp <- comparisons(
 
 expect_equivalent(
     cmp$estimate,
-    c(-0.0464610297239711, -0.0338017059188856, -0.0245881481374242),
-    # seed difference?
-    # c(-0.0483582312992919, -0.035158983842012, -0.0255763979591749),
+    c(-0.0483635288975386, -0.0351858121499413, -0.0255949697065385),
     tolerance = .01
 )
 
@@ -672,6 +670,9 @@ expect_error(
 
 
 # Issue #500
+grid <- datagrid(model = brms_issue500, z = 0:1)
+expect_true("n" %in% colnames(grid))
+expect_false("y" %in% colnames(grid))
 p <- plot_predictions(brms_issue500, condition = "z")
 expect_inherits(p, "gg")
 
@@ -829,6 +830,11 @@ expect_equivalent(
 cmp <- avg_comparisons(brms_factor, variables = list("cyl_fac" = "pairwise"))
 expect_error(hypotheses(cmp), pattern = "posterior.*get_draws")
 
+# Issue #1803: hypotheses() on a raw Bayesian model silently used frequentist
+# equivalence tests and returned no uncertainty
+expect_error(hypotheses(brms_factor, equivalence = c(-0.1, 0.1)), pattern = "Bayesian model objects")
+expect_error(hypotheses(brms_factor, joint = TRUE), pattern = "Bayesian model objects")
+
 
 # Issue #1392: type="link" doesn't work
 p <- predictions(brms_categorical_2_num, type = "link")
@@ -855,3 +861,6 @@ void <- capture.output({
 })
 p <- plot_predictions(brms_binomial_trials, condition = "dose", points = 1)
 expect_snapshot_plot(p, "pkg-brms_issue1615")
+
+# Issue #1803: the observed responses of a `y | trials(n)` model are still shown
+expect_true(any(vapply(p$layers, function(l) inherits(l$geom, "GeomPoint"), logical(1))))

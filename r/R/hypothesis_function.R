@@ -1,9 +1,7 @@
 hypothesis_function <- function(x, newdata, hypothesis, by) {
-    draws <- attr(x, "posterior_draws")
-    if (!is.null(draws)) {
-        msg <- "The `hypothesis` argument does not support function for models with draws. You can use `get_draws()` to extract draws and manipulate them directly instead."
-        stop_sprintf(msg)
-    }
+    # Posterior draws never reach this point: the plan rejects function
+    # hypotheses for models with draws (see `plan_draws_check_hypothesis()`).
+    draws <- NULL
 
     if ("rowid" %in% colnames(x) && "rowid" %in% colnames(newdata)) {
         x <- merge(
@@ -34,6 +32,11 @@ hypothesis_function <- function(x, newdata, hypothesis, by) {
 
     # sanity
     msg <- "The `hypothesis` argument function must return a data frame with `term` (or `hypothesis`) and `estimate` columns."
+    if (length(out) == 0 || (inherits(out, "data.frame") && nrow(out) == 0)) {
+        stop_sprintf(
+            "The `hypothesis` function returned an empty result. When `hypotheses()` is called on a model (rather than on a `marginaleffects` object), the `x` argument is the model itself, so `x$estimate` is `NULL`; use `coef(x)` instead."
+        )
+    }
     if (inherits(out, "data.frame")) {
         if (
             !all(c("term", "estimate") %in% colnames(out)) &&

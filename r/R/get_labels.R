@@ -49,7 +49,9 @@ get_labels <- function(
                     ),
                     by = hypothesis_by
                 ]
-                uniq <- !any(uniq$V1)
+                # Issue #1803: the column is named, not V1 (which is NULL, so
+                # duplicates were never detected).
+                uniq <- !any(uniq$marginaleffects_uniq_labels)
             } else if (anyDuplicated(labels) > 0) {
                 uniq <- FALSE
             }
