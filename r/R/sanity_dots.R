@@ -36,6 +36,9 @@ sanity_dots <- function(model, calling_function = NULL, ...) {
     valid[["brmsfit_multiple"]] <- valid[["brmsfit"]]
 
     # misc
+    valid[["lm"]] <- valid[["glm"]] <- "rankdeficient" # stats::predict.lm
+    valid[["lda"]] <- c("prior", "dimen", "method") # MASS
+    valid[["MCMCglmm"]] <- "ndraws"
     valid[["selection"]] <- c("part") # sampleSelection
     valid[["glmmTMB"]] <- c("re.form", "allow.new.levels", "zitype") # glmmTMB
     valid[["bam"]] <- c("exclude", "discrete", "n.threads") # mgcv

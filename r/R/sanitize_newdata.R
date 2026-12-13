@@ -132,6 +132,7 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     }
 
     # Add rowid column for tracking
+    check_rowid_positive(newdata)
     if (!"rowid" %in% colnames(newdata)) {
         newdata$rowid <- seq_len(nrow(newdata))
     } else {
@@ -239,6 +240,24 @@ add_newdata <- function(
     # Step 1: Handle quoted calls to datagrid, subset, etc.
     newdata <- sanitize_newdata_call(scall, newdata, mfx = mfx, by = by)
 
+    # Issue #1803: a `rowid` column in a user-built data frame identifies
+    # model-data rows; the ones in `datagrid()` outputs and in marginaleffects
+    # results number their own rows.
+    if (inherits(newdata, "data.frame") && "rowid" %in% colnames(newdata) &&
+        is.null(attr(newdata, "variable_names_datagrid")) &&
+        is.null(attr(newdata, "marginaleffects_variable_class")) &&
+        !inherits(newdata, c("predictions", "comparisons", "slopes", "hypotheses"))) {
+        mfx@id_provenance <- union(mfx@id_provenance, "rowid")
+    }
+    grid_hash <- attr(newdata, "marginaleffects_rowidcf_modeldata")
+    if (inherits(newdata, "data.frame") && "rowidcf" %in% colnames(newdata) &&
+        is.character(grid_hash) && identical(grid_hash, rlang::hash(mfx@modeldata))) {
+        mfx@id_provenance <- union(mfx@id_provenance, "rowidcf")
+    }
+    if (inherits(newdata, "data.frame") && isTRUE(attr(newdata, "marginaleffects_rowidcf_unknown"))) {
+        mfx@id_provenance <- union(mfx@id_provenance, "rowidcf_unknown")
+    }
+
     # Step 2: Streamlined newdata processing (combines sanitize_newdata + build_newdata)
     newdata <- sanitize_newdata(
         mfx = mfx,
@@ -300,4 +319,35 @@ add_newdata <- function(
 
     # Return the updated mfx object
     return(mfx)
+}
+
+
+# Issue #1803: non-positive row ids mark the padding rows that pad() prepends
+# (ids -1, -2, ...), which are dropped from the output. User-supplied ids of
+# zero or below were silently discarded. Data that already went through pad()
+# (e.g., the stored `newdata` re-evaluated by `inferences()`) keeps that exact
+# shape and is accepted.
+check_rowid_positive <- function(newdata) {
+    if (!"rowid" %in% colnames(newdata)) {
+        return(invisible(NULL))
+    }
+    # padding rows are recognized by sign, so ids must be numeric
+    if (!is.numeric(newdata[["rowid"]])) {
+        stop_sprintf(
+            "The `rowid` column of `newdata` must be numeric: it is reserved for row identifiers. Please rename this column."
+        )
+    }
+    rid <- newdata[["rowid"]]
+    nonpos <- which(!is.na(rid) & rid <= 0)
+    if (length(nonpos) == 0) {
+        return(invisible(NULL))
+    }
+    k <- length(nonpos)
+    padded <- identical(nonpos, seq_len(k)) && all(rid[nonpos] == -seq_len(k))
+    if (!padded) {
+        stop_sprintf(
+            "The `rowid` column of `newdata` must contain positive numbers: zero and negative values are reserved for internal use. Please rename this column or renumber it."
+        )
+    }
+    invisible(NULL)
 }

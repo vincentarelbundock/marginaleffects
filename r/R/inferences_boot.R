@@ -2,17 +2,19 @@ inferences_boot <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", 
     insight::check_if_installed("boot")
 
     out <- x
+    expected <- estimate_row_keys(x)
 
     if (!is.null(estimator)) {
         bootfun <- function(data, indices) {
             d <- data[indices, , drop = FALSE]
-            boot_mfx <- estimator(d)
+            boot_mfx <- check_bootstrap_rows(estimator(d), expected)
             return(boot_mfx$estimate)
         }
     } else {
         bootfun <- function(data, indices) {
             d <- data[indices, , drop = FALSE]
-            boot_mfx <- refit(x, data = d, vcov = FALSE)
+            boot_mfx <- refit_resample(x, d)
+            boot_mfx <- check_bootstrap_rows(boot_mfx, expected)
             return(boot_mfx$estimate)
         }
     }
@@ -55,4 +57,31 @@ inferences_boot <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", 
     attr(out, "marginaleffects") <- mfx
 
     return(out)
+}
+
+
+# Issue #1803: a resample (or zero bootstrap weights) can omit every row of a
+# factor level. The refitted model then cannot predict the original grid, and
+# the generic prediction error blamed a modified data frame. Explain the
+# actual cause.
+explain_dropped_level <- function(expr) {
+    tryCatch(
+        expr,
+        error = function(e) {
+            msg <- conditionMessage(e)
+            pattern <- "new level|has new levels|not in the model|contrasts can be applied only to factors with 2 or more levels"
+            if (grepl(pattern, msg)) {
+                stop_sprintf(
+                    "A bootstrap replicate omitted every observation of a factor level, so the refitted model cannot make predictions for that level. This happens with rare levels or small samples. Try a different seed, combine rare levels, or use a stratified resampling scheme (e.g., `strata` with `method = \"rsample\"`). Original error: %s",
+                    msg
+                )
+            }
+            stop(e)
+        }
+    )
+}
+
+
+refit_resample <- function(x, d) {
+    explain_dropped_level(refit(x, data = d, vcov = FALSE))
 }

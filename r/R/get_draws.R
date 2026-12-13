@@ -13,6 +13,8 @@
 get_draws <- function(x, shape = "long") {
     checkmate::assert_choice(shape, choices = c("long", "DxP", "PxD", "rvar"))
 
+    check_inference_available(x)
+
     # tidy.comparisons() sometimes already saves draws in a nice long format
     mfx <- attr(x, "marginaleffects")
     draws <- mfx@draws

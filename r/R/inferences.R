@@ -28,7 +28,7 @@
 #' @param conformal_score String. Warning: The `type` argument in `predictions()` must generate predictions which are on the same scale as the outcome variable. Typically, this means that `type` must be "response" or "probs".
 #'   + "residual_abs" or "residual_sq" for regression tasks (numeric outcome)
 #'   + "softmax" for classification tasks (when `predictions()` returns a `group` columns, such as multinomial or ordinal logit models.
-#' @param estimator Function that accepts a data frame, fits a model, applies a `marginaleffects` function, and returns the object. Only supported with `method = "rsample"` or `method = "boot"`. When `method = "rsample"`, the output must include a "term" column. This is not always the case for `predictions()`, in which case users may have to create the column manually.
+#' @param estimator Function that accepts a data frame, fits a model, applies a `marginaleffects` function, and returns the object. Only supported with `method = "rsample"` or `method = "boot"`. When `method = "rsample"`, the output must include a "term" column. This is not always the case for `predictions()`, in which case users may have to create the column manually. Every resample must return the same estimands in the same order as the original data (e.g., every `by` group must be present in every resample); otherwise `inferences()` stops with an error.
 #' @param ...
 #' + If `method = "boot"`, additional arguments are passed to `boot::boot()`.
 #' + If `method = "fwb"`, additional arguments are passed to `fwb::fwb()`.
@@ -197,6 +197,14 @@ inferences <- function(
     if (is.null(data_test)) {
         checkmate::assert_data_frame(mfx@newdata)
         data_test <- mfx@newdata
+        # Issue #1803: the stored `newdata` includes the factor-padding rows
+        # (non-positive `rowid`), which are not test observations.
+        if ("rowid" %in% colnames(data_test) && is.numeric(data_test[["rowid"]])) {
+            keep <- data_test[["rowid"]] > 0
+            if (!all(keep)) {
+                data_test <- data_test[keep, , drop = FALSE]
+            }
+        }
     }
 
     if (coxph_has_sparse_frailty(mfx@model)) {

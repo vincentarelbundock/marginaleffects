@@ -206,14 +206,37 @@ def _rowsum(values, group, n):
     return out
 
 
-def _known_scalar_phi(group, hi, lo, rowid, n):
+# Slope averages are (weighted) means of unit-level slopes; their influence is
+# exact. Issue #1803: the delete-one fallback renormalized by the remaining
+# weight, which is wrong with unequal weights.
+MEAN_SLOPE_KEYS = ("dydxavg", "eyexavg", "eydxavg", "dyexavg", "expdydxavg")
+
+
+def _unit_slopes(base, h, lw, eps, x, y):
+    delta = h - lw
+    if base == "expdydxavg":
+        return (np.exp(h) - np.exp(lw)) / eps
+    if base == "dydxavg":
+        return delta / eps
+    if x is None and base in ("eyexavg", "dyexavg"):
+        return None
+    if y is None and base in ("eyexavg", "eydxavg"):
+        return None
+    if base == "eyexavg":
+        return delta / eps * (x / y)
+    if base == "eydxavg":
+        return (delta / eps) / y
+    return delta / eps * x  # dyexavg
+
+
+def _known_scalar_phi(group, hi, lo, rowid, n, y=None, eps=None):
     """Exact empirical influence for a built-in scalar average, else None."""
     key = group.fun_key
     if key is None:
         return None
     weighted = key.endswith("wts")
     base = key.removesuffix("wts") if weighted else key
-    if base not in KNOWN_SCALAR_KEYS:
+    if base not in KNOWN_SCALAR_KEYS and base not in MEAN_SLOPE_KEYS:
         return None
 
     idx = np.asarray(group.idx, dtype=int)
@@ -222,6 +245,20 @@ def _known_scalar_phi(group, hi, lo, rowid, n):
     w = np.ones(idx.size) if not weighted else np.asarray(group.w, dtype=float)
     if w.size != idx.size or not np.isfinite(w).all() or w.sum() == 0:
         return None
+
+    if base in MEAN_SLOPE_KEYS:
+        if eps is None:
+            return None
+        x = None if group.x is None else np.asarray(group.x, dtype=float)
+        yi = None if y is None else np.asarray(y, dtype=float)[idx]
+        u = _unit_slopes(base, h, lw, np.asarray(eps, dtype=float), x, yi)
+        if u is None:
+            return None
+        u = np.asarray(u, dtype=float).reshape(-1)
+        if u.size != idx.size or not np.isfinite(u).all():
+            return None
+        unit = u - (w * u).sum() / w.sum()
+        return _rowsum(n * w / w.sum() * unit, rid, n)
 
     mean_hi = float((w * h).sum() / w.sum())
     mean_lo = float((w * lw).sum() / w.sum())
@@ -251,6 +288,72 @@ def _known_scalar_phi(group, hi, lo, rowid, n):
     # For equal weights this multiplier is n/ng, matching 1/P(V = v) in the
     # subgroup influence function; with sampling weights it is n*w_i/sum(w).
     return _rowsum(n * w / w.sum() * unit, rid, n)
+
+
+def _check_row_local(group, value, h, lw, y, eps):
+    """Reject custom vector comparisons whose rows depend on other rows.
+
+    Issue #1803: unit-level influence assumes each output depends only on its
+    own row. A function such as ``hi - lo - mean(hi - lo)`` uses the whole
+    sample, and the standard errors were wrong. As in R, the check evaluates
+    the function on single rows (all of them in groups of up to 200 rows),
+    on interleaved subsets, and on the reversed rows. It is a heuristic.
+    """
+    ng = h.size
+    if ng < 2:
+        return
+    x = None if group.x is None else np.asarray(group.x)
+    w = None if group.w is None else np.asarray(group.w, dtype=float)
+    eps_arr = np.asarray(eps) if eps is not None else None
+
+    def reeval(hh, ll, keep):
+        e = eps
+        if eps_arr is not None and eps_arr.ndim > 0 and eps_arr.size == ng:
+            e = eps_arr[keep]
+        try:
+            out = group.fun(
+                hi=pl.Series("predicted_hi", hh[keep]),
+                lo=pl.Series("predicted_lo", ll[keep]),
+                eps=e,
+                x=None if x is None else pl.Series("x", x[keep]),
+                y=None if y is None else pl.Series("predicted", y[keep]),
+                w=None if w is None else pl.Series("w", w[keep]),
+            )
+            return np.asarray(out, dtype=float).reshape(-1)
+        except (ValueError, TypeError, IndexError, ArithmeticError):
+            return None
+
+    def close(a, b):
+        return (
+            a is not None
+            and a.size == b.size
+            and np.allclose(a, b, rtol=1e-8, atol=1e-12)
+        )
+
+    value = np.asarray(value, dtype=float).reshape(-1)
+    order = np.arange(ng)
+    h = np.asarray(h, dtype=float)
+    lw = np.asarray(lw, dtype=float)
+    # a row-local function gives the same value when evaluated on one row
+    ok = close(reeval(h, lw, order[::-1]), value[::-1])
+    if ng <= 200:
+        probes = [np.array([j]) for j in range(ng)]
+    else:
+        single = np.unique(np.round(np.linspace(0, ng - 1, 20)).astype(int))
+        probes = [np.array([j]) for j in single]
+        probes += [order[order % k == r] for k in (2, 3, 5, 7) for r in range(k)]
+    for keep in probes:
+        if not ok:
+            break
+        ok = close(reeval(h, lw, keep), value[keep])
+    if not ok:
+        raise ValueError(
+            "`vcov=vcovUnconditional()` requires a custom `comparison` function "
+            "to return either a single value, or one value per row computed "
+            "from that row only. This function's output for one row depends on "
+            "other rows (e.g., through `mean()`). Return a single summary value "
+            "instead, or use a bootstrap method."
+        )
 
 
 def _jackknife_scalar_phi(group, hi, lo, y, eps, rowid, n):
@@ -438,8 +541,12 @@ def _columns_agree(source, modeldata, common, candidate) -> bool:
     for column in common:
         left = source[column].to_numpy()
         right = modeldata[column].to_numpy()[candidate]
-        if left.dtype.kind == "f" or right.dtype.kind == "f":
-            if not np.allclose(left.astype(float), right.astype(float), equal_nan=True):
+        # Exact equality: a relative tolerance treats distinct large values
+        # (e.g., Unix timestamps seconds apart) as equal (issue #1803).
+        if left.dtype.kind in "fiub" and right.dtype.kind in "fiub":
+            left = left.astype(float)
+            right = right.astype(float)
+            if not np.array_equal(left, right, equal_nan=True):
                 return False
         elif not np.array_equal(left, right):
             return False
@@ -468,10 +575,10 @@ def _match_source(source, modeldata, common):
     common = kept
     if not common:
         return None
+    # Issue #1803: duplicates elsewhere in the model data do not matter; only
+    # a requested row that matches several model rows is ambiguous (the join
+    # then returns more rows than the source, which is rejected below).
     keys = modeldata.select(common)
-    if keys.is_duplicated().any():
-        # Ambiguous keys cannot identify a sampling unit.
-        return None
     keys = keys.with_columns(
         pl.Series("_unconditional_rowid", range(keys.height), dtype=pl.Int64)
     )
@@ -655,6 +762,8 @@ def _comparison_empirical(plan, model, rowid, n):
         est[group.out_idx] = value
 
         if value.size == idx.size:
+            if group.fun_key is None:
+                _check_row_local(group, value, hi[idx], lo[idx], yi, eps)
             est_rowid[group.out_idx] = np.asarray(rowid, dtype=int)[idx]
         elif value.size == 1 and idx.size > 1:
             if not np.isfinite(value[0]):
@@ -662,7 +771,7 @@ def _comparison_empirical(plan, model, rowid, n):
                     "`vcov=vcovUnconditional()` requires scalar comparison "
                     "functions to return a finite value."
                 )
-            column = _known_scalar_phi(group, hi, lo, rowid, n)
+            column = _known_scalar_phi(group, hi, lo, rowid, n, y=y, eps=eps)
             if column is None:
                 column = _jackknife_scalar_phi(group, hi, lo, y, eps, rowid, n)
             phi[:, group.out_idx[0]] = column

@@ -199,31 +199,48 @@ contrast_categories_processing <- function(
     }
 
     levs_idx$isNULL <- levs_idx$hi == levs_idx$lo
-    levs_idx$label <- suppressWarnings(tryCatch(
-        sprintf(variable$label, levs_idx$hi, levs_idx$lo),
-        error = function(e) variable$label
-    ))
+    levs_idx$label <- contrast_labels_unique(variable$label, levs_idx$hi, levs_idx$lo, levs)
     levs_idx <- stats::setNames(
         levs_idx,
         paste0("marginaleffects_contrast_", colnames(levs_idx))
     )
-    if (
-        !"marginaleffects_contrast_label" %in% colnames(levs_idx) ||
-            all(levs_idx$marginaleffects_contrast_label == "custom")
-    ) {
-        levs_idx[
-            ,
-            "marginaleffects_contrast_label" := paste0(
-                marginaleffects_contrast_hi,
-                ", ",
-                marginaleffects_contrast_lo
-            )
-        ]
-    }
 
     lo <- hi <- cjdt(list(newdata, levs_idx))
     original <- data.table::rbindlist(rep(list(newdata), nrow(levs_idx)))
     return(list(lo, hi, original))
+}
+
+
+# Issue #1803: contrast labels are used as grouping keys downstream. When
+# levels contain the separator (e.g., "a - b" vs. "c" and "a" vs. "b - c"),
+# distinct contrasts shared a label and were averaged together. Ordinary labels
+# are unchanged; colliding labels wrap the levels in parentheses and, if they
+# still collide, are made unique.
+contrast_labels_unique <- function(fmt, hi, lo, levs) {
+    custom <- identical(fmt, "custom")
+    make <- function(h, l) {
+        if (custom) {
+            return(paste0(h, ", ", l))
+        }
+        suppressWarnings(tryCatch(sprintf(fmt, h, l), error = function(e) fmt))
+    }
+    label <- make(hi, lo)
+    # fixed labels without placeholders are left alone
+    if (!custom && !grepl("%s", fmt, fixed = TRUE)) {
+        return(label)
+    }
+    pair <- paste(match(hi, levs), match(lo, levs))
+    collides <- function(x) {
+        any(tapply(pair, x, function(p) length(unique(p))) > 1)
+    }
+    if (collides(label)) {
+        label <- make(paste0("(", hi, ")"), paste0("(", lo, ")"))
+    }
+    if (collides(label)) {
+        first <- !duplicated(pair)
+        label <- make.unique(label[first])[match(pair, pair[first])]
+    }
+    label
 }
 
 

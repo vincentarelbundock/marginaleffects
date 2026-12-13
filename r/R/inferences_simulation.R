@@ -75,7 +75,21 @@ inferences_simulation <- function(x, R = 1000, conf_level = 0.95, conf_type = "p
     # respect robust vcov from the first call
     V <- mfx@vcov_model
     if (!isTRUE(checkmate::check_matrix(V))) {
-        V <- get_vcov(model)
+        # Issue #1803: some methods (e.g., glmmTMB) require the argument.
+        V <- get_vcov(model, vcov = TRUE)
+    }
+
+    # Issue #1803: rmvnorm() pairs B and V by position; align V by name.
+    bnames <- names(B)
+    vnames <- colnames(V)
+    if (
+        !is.null(bnames) && !is.null(vnames) && !identical(bnames, vnames) &&
+            anyDuplicated(bnames) == 0L && anyDuplicated(vnames) == 0L &&
+            setequal(bnames, vnames)
+    ) {
+        V <- V[bnames, bnames, drop = FALSE]
+    } else if (isTRUE(length(B) == ncol(V))) {
+        check_names_aligned(bnames, vnames)
     }
 
     # Draw R sets of coefficients from multivariate normal
@@ -201,7 +215,7 @@ inferences_simulation <- function(x, R = 1000, conf_level = 0.95, conf_type = "p
         out$p.value <- 2 * stats::pnorm(-abs(out$statistic))
         idx <- direction == "<="
         if (any(idx)) {
-            out$p.value[idx] <- 1 - stats::pnorm(out$statistic[idx])
+            out$p.value[idx] <- stats::pnorm(-out$statistic[idx])
         }
         idx <- direction == ">="
         if (any(idx)) {

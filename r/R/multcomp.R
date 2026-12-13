@@ -61,10 +61,21 @@ multcomp_test <- function(
     # Bonferroni-adjusted level so they agree with the Bonferroni p values;
     # the max-t family uses its own critical value; step-wise p value
     # adjustments (holm, hochberg, ...) have no matching interval and keep the
-    # single-step intervals, which are conservative for them.
+    # single-step intervals.
     if (identical(multcomp, "bonferroni")) {
+        # Issue #1803: confint.glht() builds [est + calpha * se, Inf) for
+        # "greater" and (-Inf, est + calpha * se] for "less", so one-sided
+        # tests need a one-sided quantile, negative for "greater".
         n_tests <- nrow(linfct)
-        calpha <- stats::qt(1 - (1 - conf_level) / (2 * n_tests), df = if (is.finite(df)) df else Inf)
+        tails <- if (identical(alternative, "two.sided")) 2 else 1
+        calpha <- stats::qt(
+            (1 - conf_level) / (tails * n_tests),
+            df = k$df,
+            lower.tail = identical(alternative, "greater")
+        )
+        if (identical(alternative, "two.sided")) {
+            calpha <- abs(calpha)
+        }
         k <- stats::confint(k, level = conf_level, calpha = calpha)
     } else {
         k <- stats::confint(k, level = conf_level)

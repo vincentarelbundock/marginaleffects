@@ -4,7 +4,10 @@
 get_coef.svyolr <- function(model, ...) {
     out <- insight::get_parameters(model)
     out <- stats::setNames(out$Estimate, out$Parameter)
-
+    # Issue #1803: insight prefixes thresholds with "Intercept: " but vcov()
+    # does not, so the covariance matrix could not be aligned by name and was
+    # matched by position (thresholds first vs. slopes first). As for polr.
+    names(out) <- sub("^Intercept: ", "", names(out))
     return(out)
 }
 
@@ -58,8 +61,13 @@ get_predict.svyolr <- function(
 
     out <- get_predict.default(model, newdata = newdata, type = type, ...)
 
+    # Issue #1803: the output is long (one row per group and newdata row), so
+    # keep the first of each duplicated pair, not only the first row, and
+    # restore the 1-row newdata before adding row IDs.
     if (hack) {
-        out <- out[1, , drop = FALSE]
+        out <- out[seq(1, nrow(out), by = 2), , drop = FALSE]
+        row.names(out) <- NULL
+        newdata <- newdata[1, , drop = FALSE]
     }
 
     out <- add_rowid(out, newdata)

@@ -56,6 +56,30 @@ align_vcov_to_coef <- function(V, model, ...) {
 }
 
 
+# Issue #1803: when both name vectors are complete, unique, and of equal
+# length but name different parameters, positional multiplication pairs the
+# wrong coefficients (e.g., thresholds labelled "Intercept: 1|2" in one place
+# and "1|2" in the other). Fail loudly instead. Unnamed, partially named,
+# duplicated, or unequal-length cases keep their existing handling.
+check_names_aligned <- function(a, b) {
+    complete <- function(x) {
+        !is.null(x) && length(x) > 0 && !anyNA(x) && all(nzchar(x)) &&
+            anyDuplicated(x) == 0L
+    }
+    if (
+        complete(a) && complete(b) && length(a) == length(b) &&
+            !setequal(a, b)
+    ) {
+        stop_sprintf(
+            "The coefficient names do not match the names of the variance-covariance matrix, so they cannot be aligned safely (e.g., `%s` vs. `%s`). Please report this on the `marginaleffects` issue tracker: https://github.com/vincentarelbundock/marginaleffects/issues",
+            setdiff(a, b)[1],
+            setdiff(b, a)[1]
+        )
+    }
+    invisible(TRUE)
+}
+
+
 align_jacobian_vcov <- function(J, V, object, ...) {
     # Equal dimensions with matching name sets still need reordering: without
     # it the multiplication downstream is positional and silently wrong for a
@@ -92,6 +116,8 @@ align_jacobian_vcov <- function(J, V, object, ...) {
             V <- V[cols, cols, drop = FALSE]
             J <- J[, cols, drop = FALSE]
         }
+    } else {
+        check_names_aligned(jnames, vnames)
     }
     return(list(J = J, V = V))
 }
@@ -116,6 +142,8 @@ std_error_from_jacobian <- function(J, V, object, ...) {
         aligned <- align_jacobian_vcov(J, V, object, ...)
         J <- aligned$J
         V <- aligned$V
+    } else {
+        check_names_aligned(jnames, vnames)
     }
 
     # Avoid constructing the full J V J' matrix when only its diagonal is used.

@@ -134,8 +134,20 @@ datagrid <- function(
             call = call("predictions"))
     }
 
+    # Issue #1803: a nested counterfactual grid keeps the variables that the
+    # earlier grid overwrote, so that their assigned values are never taken
+    # for observations.
+    previous_datagrid <- if (identical(grid_type, "counterfactual")) {
+        attr(newdata, "variable_names_datagrid")
+    }
+    # an earlier counterfactual expansion whose overwritten columns are unknown
+    previous_unknown <- identical(grid_type, "counterfactual") &&
+        inherits(newdata, "data.frame") && "rowidcf" %in% colnames(newdata) &&
+        (is.null(previous_datagrid) || isTRUE(attr(newdata, "marginaleffects_rowidcf_unknown")))
+
     # priority: newdata. fallback: modeldata
-    if (is.null(newdata)) {
+    from_modeldata <- is.null(newdata)
+    if (from_modeldata) {
         newdata <- mfx@modeldata
     }
 
@@ -187,7 +199,16 @@ datagrid <- function(
     if (ncol(idx) == 0) {
         newdata_split <- list(newdata)
     } else {
-        newdata_split <- split(newdata, idx, drop = TRUE)
+        # Issue #1803: split on integer codes. split() joins the labels with
+        # ".", so ("x.y", "z") and ("x", "y.z") merged into one stratum. The
+        # codes follow the factor levels, so the group order is unchanged.
+        # match() on the sorted unique values, not factor(): converting to
+        # character merged numeric values that differ beyond 15 digits.
+        codes <- lapply(idx, function(x) {
+            if (is.factor(x)) as.integer(droplevels(x)) else match(x, sort(unique(x)))
+        })
+        newdata_split <- split(newdata, codes, drop = TRUE)
+        names(newdata_split) <- NULL
     }
 
     modeldata_for_levels <- if (NROW(mfx@modeldata) > 0) mfx@modeldata else NULL
@@ -244,12 +265,21 @@ datagrid <- function(
         out <- cbind(data.frame(rowid = seq_len(nrow(out))), out)
     }
 
-    attr(out, "variable_names_datagrid") <- setdiff(
+    attr(out, "variable_names_datagrid") <- unique(c(previous_datagrid, setdiff(
         names(list(...)),
         "marginaleffects_internal"
-    )
+    )))
     attr(out, "marginaleffects_variable_class") <- variable_class
-
+    # Issue #1803: `rowidcf` numbers the model-data rows only when the grid
+    # was built from the model data, so we record which model data (a hash).
+    # The ids travel with their rows, so they stay valid when the grid is
+    # subset or reordered.
+    if (grid_type == "counterfactual" && from_modeldata) {
+        attr(out, "marginaleffects_rowidcf_modeldata") <- rlang::hash(mfx@modeldata)
+    }
+    if (previous_unknown) {
+        attr(out, "marginaleffects_rowidcf_unknown") <- TRUE
+    }
 
     return(out)
 }
@@ -332,7 +362,13 @@ datagrid_newdata_to_list <- function(
             }
             explicit_values[[e]] <- explicit[[e]](newdata[[e]])
         } else if (isTRUE(checkmate::check_atomic_vector(explicit[[e]]))) {
-            explicit_values[[e]] <- unique(explicit[[e]])
+            # Issue #1803: dataframe grids bind the vectors element-wise, so
+            # de-duplicating each one separately paired the wrong values.
+            explicit_values[[e]] <- if (grid_type == "dataframe") {
+                explicit[[e]]
+            } else {
+                unique(explicit[[e]])
+            }
         } else {
             stop_sprintf("The value for '%s' must be a vector or a function.", e)
         }

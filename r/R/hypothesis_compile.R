@@ -509,7 +509,16 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
     if (!isTRUE(checkmate::check_character(bycols)) && !is.null(mfx) && length(mfx@variable_names_datagrid) > 0) {
         bycols <- intersect(mfx@variable_names_datagrid, colnames(x))
     }
-    labels <- get_labels(x, by = bycols, hypothesis_by = group)
+    # Issue #1803: group variables from newdata are not columns of the
+    # estimates; supply them for the label uniqueness check.
+    x_lab <- x
+    if (length(group) > 0) {
+        gv <- hypothesis_formula_groups(x, newdata, group)
+        for (g in setdiff(colnames(gv), colnames(x))) {
+            x_lab[[g]] <- gv[[g]]
+        }
+    }
+    labels <- get_labels(x_lab, by = bycols, hypothesis_by = group)
     if (is.null(labels)) {
         labels <- paste("Row", seq_len(nrow(x)))
     }
@@ -560,6 +569,11 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
         stop(msg, call. = FALSE)
     }
     lens <- lengths(values)
+    if (sum(lens) == 0) {
+        stop_sprintf(
+            "The `hypothesis` formula produced no estimates: every group contains a single estimate, so there is nothing to compare."
+        )
+    }
 
     template <- data.table::data.table(estimate = rep(NA_real_, sum(lens)))
     gk <- expand_keys(lens)

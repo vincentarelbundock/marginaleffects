@@ -270,7 +270,8 @@ sanitize_unconditional_plan <- function(
     modeldata,
     n,
     n_estimates,
-    allow_mismatch = character()) {
+    allow_mismatch = character(),
+    trusted = character()) {
 
     source <- if (identical(plan$kind, "predictions")) {
         plan$predict_args$newdata
@@ -291,7 +292,8 @@ sanitize_unconditional_plan <- function(
         n,
         modeldata = modeldata,
         allow_mismatch = allow_mismatch,
-        message = msg
+        message = msg,
+        trusted = trusted
     )
 
     validate_unconditional_plan_target(plan)
@@ -312,8 +314,13 @@ get_unconditional_allow_mismatch <- function(mfx, variables = NULL) {
         }
     }
 
-    out <- c(out, tryCatch(mfx@variable_names_datagrid, error = function(e) character()))
-    unique(stats::na.omit(out))
+    datagrid_vars <- tryCatch(mfx@variable_names_datagrid, error = function(e) character())
+    out <- unique(stats::na.omit(c(out, datagrid_vars)))
+    # Issue #1803: focal variables only differ from the model data on
+    # counterfactual grids (matched by `rowidcf`). Rows matched by `rowid`, or
+    # by their values, must agree on them too.
+    attr(out, "rowid_allow") <- unique(stats::na.omit(datagrid_vars))
+    out
 }
 
 
@@ -322,62 +329,150 @@ resolve_unconditional_rowid <- function(
     n,
     modeldata = NULL,
     allow_mismatch = character(),
-    message = NULL) {
+    message = NULL,
+    trusted = character()) {
 
     if (is.null(message)) {
         message <- "`vcov = \"unconditional\"` currently requires evaluation rows to map to the original model data."
     }
     out <- NULL
 
-    common <- character()
+    ignored_cols <- c(
+        "rowid",
+        "rowidcf",
+        "marginaleffects_wts_internal",
+        "rowid_dedup"
+    )
+    rowid_allow <- attr(allow_mismatch, "rowid_allow")
+    if (is.null(rowid_allow)) {
+        rowid_allow <- allow_mismatch
+    }
+    # An untrusted counterfactual grid that lost the metadata naming its
+    # overwritten columns (e.g., after selecting columns) cannot tell assigned
+    # values from observed ones, so its rows cannot be matched reliably.
+    if ("rowidcf" %in% colnames(x) && !"rowidcf" %in% trusted &&
+        (length(rowid_allow) == 0 || "rowidcf_unknown" %in% trusted) &&
+        !is.null(modeldata)) {
+        stop_sprintf(message)
+    }
+    common <- common_rowid <- character()
     if (!is.null(modeldata)) {
-        ignored <- c(
-            "rowid",
-            "rowidcf",
-            "marginaleffects_wts_internal",
-            "rowid_dedup"
-        )
-        common <- intersect(colnames(x), colnames(modeldata))
-        common <- setdiff(common, c(ignored, allow_mismatch))
+        shared <- setdiff(intersect(colnames(x), colnames(modeldata)), ignored_cols)
+        common <- setdiff(shared, allow_mismatch)
+        common_rowid <- setdiff(shared, rowid_allow)
     }
 
-    rowid_cols <- intersect(c("rowidcf", "rowid"), colnames(x))
-    for (rowid_col in rowid_cols) {
-        candidate <- as.integer(x[[rowid_col]])
-        if (anyNA(candidate) || !all(candidate %in% seq_len(n))) {
-            next
-        }
-        if (identical(rowid_col, "rowidcf") &&
-            length(allow_mismatch) == 0L &&
-            !setequal(unique(candidate), seq_len(n))) {
-            next
-        }
-        if (is.null(modeldata)) {
-            out <- candidate
-        } else {
-            matches <- vapply(common, function(column) {
-                isTRUE(all.equal(
-                    x[[column]],
-                    modeldata[[column]][candidate],
-                    check.attributes = FALSE
-                ))
-            }, logical(1))
-            if (all(matches)) {
-                out <- candidate
+    # in a counterfactual grid, `rowid` numbers the expanded rows, not the
+    # original ones
+    rowid_cols <- if ("rowidcf" %in% colnames(x)) "rowidcf" else intersect("rowid", colnames(x))
+    # Exact equality: a relative tolerance treats distinct large values
+    # (e.g., Unix timestamps seconds apart) as equal (issue #1803).
+    matches_on <- function(candidate, keys) {
+        all(vapply(keys, function(column) {
+            same_unconditional_values(x[[column]], modeldata[[column]][candidate])
+        }, logical(1)))
+    }
+    # Issue #1803: try the strongest evidence first. An empty key set matched
+    # any ids vacuously, and a key set without the focal variables can match
+    # generated ids 1:k by chance, so generated ids were accepted for rows
+    # 23:32. Row ids must therefore agree on the focal variables too. When the
+    # focal variables were overwritten (e.g., a counterfactual grid), rows are
+    # matched by value on the other shared columns, and only if that match is
+    # unique.
+    # Row ids are trusted when they agree on every shared column except
+    # datagrid variables (focal columns included). Counterfactual ids
+    # (`rowidcf`) may instead disagree on focal columns, provided they agree
+    # on the other columns and the focal values have counterfactual shape.
+    # An empty key set validates nothing.
+    try_rowid <- function() {
+        for (rowid_col in rowid_cols) {
+            candidate <- as.integer(x[[rowid_col]])
+            if (anyNA(candidate) || !all(candidate %in% seq_len(n))) {
+                next
+            }
+            if (identical(rowid_col, "rowidcf") &&
+                length(allow_mismatch) == 0L &&
+                !setequal(unique(candidate), seq_len(n))) {
+                next
+            }
+            if (is.null(modeldata)) {
+                return(candidate)
+            }
+            full <- setequal(unique(candidate), seq_len(n))
+            # Generated ids (1:k) can agree with every shared column by
+            # coincidence when units share predictor values, even with full
+            # coverage of a reordered sample. They are used only when their
+            # provenance is known, or when the shared columns cover every
+            # model-data column (then any rows that tie are interchangeable);
+            # otherwise rows are matched by value, uniquely, below.
+            known <- rowid_col %in% trusted || if (identical(rowid_col, "rowid")) {
+                complete(common_rowid, rowid_allow)
+            } else {
+                complete(common, allow_mismatch)
+            }
+            ok <- if (identical(rowid_col, "rowid")) {
+                known && (length(common_rowid) == 0 || matches_on(candidate, common_rowid))
+            } else {
+                known && (
+                    (length(common_rowid) > 0 && matches_on(candidate, common_rowid)) ||
+                        (matches_on(candidate, common) &&
+                            (length(common) > 0 || full) &&
+                            focal_overwritten(candidate)))
+            }
+            if (ok) {
+                return(candidate)
             }
         }
-        if (!is.null(out)) {
-            break
+        NULL
+    }
+    # Focal columns may only differ from the matched model rows when the
+    # source assigned counterfactual values, which gives every matched row
+    # the same set of focal values (e.g., every level, or one reference
+    # level). Synthetic or merely duplicated values (e.g., `x = 7:9`, or a
+    # grid that repeats each original value) fail this check.
+    focal <- setdiff(common_rowid, common)
+    model_cols <- if (is.null(modeldata)) character() else setdiff(colnames(modeldata), ignored_cols)
+    # Rows that agree on every model-data column are interchangeable. Rows
+    # that agree on all but an overwritten column (e.g., a counterfactual
+    # treatment) are not.
+    complete <- function(keys, allowed = NULL) {
+        length(keys) > 0 && all(model_cols %in% keys)
+    }
+    cf_shaped <- function(candidate, column) {
+        sets <- lapply(split(x[[column]], candidate), function(v) sort(unique(as.character(v))))
+        all(vapply(sets, identical, logical(1), sets[[1]]))
+    }
+    focal_overwritten <- function(candidate) {
+        all(vapply(focal, function(column) {
+            matches_on(candidate, column) || cf_shaped(candidate, column)
+        }, logical(1)))
+    }
+    # In a counterfactual grid the focal values were assigned, not observed,
+    # so they cannot be used to find the original rows.
+    focal_assigned <- "rowidcf" %in% colnames(x) && length(focal) > 0 &&
+        !anyNA(x[["rowidcf"]]) &&
+        any(vapply(focal, function(column) {
+            cf_shaped(x[["rowidcf"]], column)
+        }, logical(1)))
+    match_values <- function(keys, allowed) {
+        if (is.null(modeldata)) {
+            return(NULL)
         }
+        match_unconditional_source_modeldata(
+            x, modeldata, common = keys, complete = complete(keys),
+            overwritten = as.character(allowed))
     }
 
-    if (is.null(out) && !is.null(modeldata)) {
-        matched <- match_unconditional_source_modeldata(
-            x,
-            modeldata,
-            common = common)
-        if (!is.null(matched)) {
-            out <- matched
+    out <- try_rowid()
+    if (is.null(out) && !focal_assigned) {
+        out <- match_values(common_rowid, rowid_allow)
+    }
+    if (is.null(out)) {
+        # last resort: a unique match on the non-focal columns, provided the
+        # focal columns look counterfactual rather than synthetic
+        out <- match_values(common, allow_mismatch)
+        if (!is.null(out) && !focal_overwritten(out)) {
+            out <- NULL
         }
     }
 
@@ -388,20 +483,91 @@ resolve_unconditional_rowid <- function(
 }
 
 
-match_unconditional_source_modeldata <- function(source, modeldata, common) {
+# Normalize a column for exact row matching: dates, date-times and durations
+# by their underlying values in common units (their text form can hide
+# differences, e.g., the hour repeated by daylight saving), other numbers as
+# numbers, and everything else as text.
+unconditional_key_values <- function(v) {
+    if (inherits(v, "POSIXlt")) {
+        v <- as.POSIXct(v)
+    }
+    if (inherits(v, "difftime")) {
+        return(as.numeric(v, units = "secs"))
+    }
+    known <- is.null(oldClass(v)) || inherits(v, c("Date", "POSIXct", "factor"))
+    if (known && !is.factor(v) && is.atomic(v) && typeof(v) %in% c("double", "integer", "logical")) {
+        return(as.numeric(unclass(v)))
+    }
+    if (known) {
+        return(as.character(v))
+    }
+    # Other classes (e.g., measurement units, 64-bit integers) compare as
+    # text through their own methods, together with their attributes, so
+    # that values in different units never match.
+    attrs <- attributes(v)
+    attrs <- attrs[setdiff(names(attrs), c("names", "dim", "dimnames"))]
+    paste0(as.character(v), "\r", paste(deparse(attrs), collapse = ""))
+}
+
+
+same_unconditional_values <- function(a, b) {
+    if (length(a) != length(b)) {
+        return(FALSE)
+    }
+    a <- unconditional_key_values(a)
+    b <- unconditional_key_values(b)
+    if (!identical(typeof(a), typeof(b))) {
+        a <- as.character(a)
+        b <- as.character(b)
+    }
+    na <- is.na(a)
+    identical(na, is.na(b)) && all(a[!na] == b[!na])
+}
+
+
+match_unconditional_source_modeldata <- function(source, modeldata, common, complete = FALSE, overwritten = character()) {
     source <- data.table::as.data.table(source)
     modeldata <- data.table::as.data.table(modeldata)
     if (length(common) == 0) {
         return(NULL)
     }
 
-    model_keys <- data.table::copy(modeldata[, common, with = FALSE])
-    if (anyDuplicated(model_keys, by = common) > 0) {
-        return(NULL)
+    normalize <- function(dt) {
+        dt <- data.table::as.data.table(lapply(dt, unconditional_key_values))
+        dt
     }
+    model_keys <- normalize(modeldata[, common, with = FALSE])
     model_keys[, ".marginaleffects_unconditional_rowid" := seq_len(.N)]
-    source_keys <- source[, common, with = FALSE]
-    out <- model_keys[source_keys, on = common][[".marginaleffects_unconditional_rowid"]]
+    source_keys <- normalize(source[, common, with = FALSE])
+    # a column stored as text on one side and as numbers on the other
+    for (column in common) {
+        if (!identical(typeof(model_keys[[column]]), typeof(source_keys[[column]]))) {
+            data.table::set(model_keys, j = column, value = as.character(model_keys[[column]]))
+            data.table::set(source_keys, j = column, value = as.character(source_keys[[column]]))
+        }
+    }
+    if (isTRUE(complete)) {
+        # Issue #1803: when the keys cover every model-data column, rows that
+        # tie are exact duplicates, so any one-to-one assignment gives the
+        # same influence. Assign the k-th copy to the k-th copy. Occurrences
+        # are counted within rows that also agree on overwritten columns, so
+        # that the stacked copies of a counterfactual grid map to the same
+        # model row; other columns (e.g., weights) must not split duplicates.
+        content <- unique(c(common, intersect(overwritten, colnames(source))))
+        model_keys[, ".marginaleffects_occurrence" := data.table::rowidv(model_keys, cols = common)]
+        source_content <- normalize(source[, content, with = FALSE])
+        source_keys[, ".marginaleffects_occurrence" := data.table::rowidv(source_content, cols = content)]
+        out <- model_keys[
+            source_keys,
+            on = c(common, ".marginaleffects_occurrence")][[".marginaleffects_unconditional_rowid"]]
+        if (length(out) != nrow(source) || anyNA(out)) {
+            return(NULL)
+        }
+        return(as.integer(out))
+    }
+    # Issue #1803: duplicates elsewhere in the model data do not matter; only
+    # a requested row that matches several model rows is ambiguous.
+    out <- model_keys[source_keys, on = common, allow.cartesian = TRUE][[".marginaleffects_unconditional_rowid"]]
     if (length(out) != nrow(source) || anyNA(out)) {
         return(NULL)
     }
@@ -489,6 +655,30 @@ get_unconditional_auxdata <- function(mfx, n) {
     }
     if (nrow(auxdata) != n) {
         auxdata <- data.table::as.data.table(mfx@modeldata)
+    } else {
+        # Issue #1803: `newdata` rows can come in any order, but auxiliary
+        # columns (e.g., cluster labels) must follow the model-data rows.
+        datagrid_vars <- unique(stats::na.omit(mfx@variable_names_datagrid %||% character()))
+        allow <- datagrid_vars
+        attr(allow, "rowid_allow") <- datagrid_vars
+        ids <- tryCatch(
+            resolve_unconditional_rowid(
+                auxdata,
+                n = n,
+                modeldata = data.table::as.data.table(mfx@modeldata),
+                allow_mismatch = allow,
+                trusted = tryCatch(mfx@id_provenance, error = function(e) character())),
+            error = function(e) NULL)
+        if (is.null(ids) || anyDuplicated(ids) || !setequal(ids, seq_len(n))) {
+            stop_sprintf(paste0(
+                "`vcovUnconditional(cluster = ~...)` could not align the rows of `newdata` ",
+                "with the rows of the model data. Supply full rows of the model data, ",
+                "or a valid `rowid` column."))
+        }
+        # a bare symbol in `i` is evaluated in the calling scope, so a user
+        # column named `ids` cannot shadow the resolved ids
+        model_order <- order(ids)
+        auxdata <- auxdata[model_order]
     }
     additional_data <- tryCatch(
         data.table::as.data.table(get_modeldata(mfx@model, additional_variables = TRUE)),

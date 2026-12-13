@@ -107,7 +107,7 @@ get_ci_internal <- function(
             if (hypothesis_direction == "=") {
                 x[["p.value"]] <- 2 * cdf(-abs(x$statistic))
             } else if (hypothesis_direction == "<=") {
-                x[["p.value"]] <- 1 - cdf(x$statistic)
+                x[["p.value"]] <- cdf(-x$statistic)
             } else if (hypothesis_direction == ">=") {
                 x[["p.value"]] <- cdf(x$statistic)
             }
@@ -124,7 +124,7 @@ get_ci_internal <- function(
             }
             idx <- hypothesis_direction == "<="
             if (any(idx)) {
-                x[["p.value"]][idx] <- 1 - cdf(x$statistic[idx], df = x[["df"]][idx])
+                x[["p.value"]][idx] <- cdf(-x$statistic[idx], df = x[["df"]][idx])
             }
             idx <- hypothesis_direction == ">="
             if (any(idx)) {
@@ -302,6 +302,12 @@ get_hdi <- function(object, credMass = 0.95, ...) {
         x <- sort.int(object, method = "quick") # removes NA/NaN, but not Inf
         n <- length(x)
         if (n > 0) {
+            # Issue #1803: candidate windows span floor(n * credMass) + 1 sorted
+            # draws, counting both endpoints. This is HDInterval's convention;
+            # coda::HPDinterval() (used by emmeans, which the tests match)
+            # agrees when n * credMass is an integer. The shortest window with
+            # at least credMass of the draws would use ceiling(n * credMass)
+            # draws, which differs by one draw when n * credMass is an integer.
             # exclude <- ceiling(n * (1 - credMass)) # Not always the same as...
             exclude <- n - floor(n * credMass) # Number of values to exclude
             low.poss <- x[1:exclude] # Possible lower limits...

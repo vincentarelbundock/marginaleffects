@@ -102,22 +102,31 @@ revpairwise_difference_label = _pairwise_label("-", reverse=True)
 # (r/R/hypothesis_formula.R); keep the two in sync.
 
 
+# Issue #1803: a group with a single estimate has nothing to contrast. These
+# shortcuts return no rows for it, like reference and sequential, instead of
+# NaN, Inf, or an error (as in R).
+
+
 def trt_vs_ctrl_ratio_comparison(x):
     x = np.asarray(x, dtype=float)
+    if len(x) < 2:
+        return np.array([], dtype=float)
     return np.atleast_1d(np.mean(x[1:] / x[0]))
 
 
 def trt_vs_ctrl_ratio_label(x):
-    return ["Mean(Trt) / Ctrl"]
+    return ["Mean(Trt) / Ctrl"] if len(x) >= 2 else []
 
 
 def trt_vs_ctrl_difference_comparison(x):
     x = np.asarray(x, dtype=float)
+    if len(x) < 2:
+        return np.array([], dtype=float)
     return np.atleast_1d(np.mean(x[1:] - x[0]))
 
 
 def trt_vs_ctrl_difference_label(x):
-    return ["Mean(Trt) - Ctrl"]
+    return ["Mean(Trt) - Ctrl"] if len(x) >= 2 else []
 
 
 def meandev_ratio_comparison(x):
@@ -145,20 +154,24 @@ def _mean_other(x):
 
 def meanotherdev_ratio_comparison(x):
     x = np.asarray(x, dtype=float)
+    if len(x) < 2:
+        return np.array([], dtype=float)
     return x / _mean_other(x)
 
 
 def meanotherdev_ratio_label(x):
-    return [f"({xi}) / Mean (other)" for xi in x]
+    return [f"({xi}) / Mean (other)" for xi in x] if len(x) >= 2 else []
 
 
 def meanotherdev_difference_comparison(x):
     x = np.asarray(x, dtype=float)
+    if len(x) < 2:
+        return np.array([], dtype=float)
     return x - _mean_other(x)
 
 
 def meanotherdev_difference_label(x):
-    return [f"({xi}) - Mean (other)" for xi in x]
+    return [f"({xi}) - Mean (other)" for xi in x] if len(x) >= 2 else []
 
 
 def contr_poly(n):
@@ -197,16 +210,20 @@ _POLY_LABELS = ["Linear", "Quadratic", "Cubic", "Quartic", "Quintic"]
 
 def poly_dotproduct_comparison(x):
     x = np.asarray(x, dtype=float)
+    if len(x) < 2:
+        return np.array([], dtype=float)
     w = contr_poly(len(x))[:, : len(_POLY_LABELS)]
     return w.T @ x
 
 
 def poly_dotproduct_label(x):
-    return _POLY_LABELS[: min(len(_POLY_LABELS), len(x) - 1)]
+    return _POLY_LABELS[: max(0, min(len(_POLY_LABELS), len(x) - 1))]
 
 
 def helmert_dotproduct_comparison(x):
     x = np.asarray(x, dtype=float)
+    if len(x) < 2:
+        return np.array([], dtype=float)
     return x @ contr_helmert(len(x))
 
 
@@ -292,6 +309,13 @@ def eval_hypothesis_formula(x, hypothesis, lab):
             pl.col("estimate").map_batches(hyp_fun),
             pl.col("hypothesis").map_batches(lambda x: pl.Series(lab_fun(x))),
         )
-        out = out.explode(["estimate", "hypothesis"], empty_as_null=True)
+        # groups with a single estimate contribute no rows
+        out = out.explode(["estimate", "hypothesis"], empty_as_null=False)
 
+    if out.height == 0:
+        raise ValueError(
+            "The `hypothesis` formula produced no estimates: every group has "
+            "a single estimate, so there is nothing to compare. Check the "
+            "`by` argument and the `|` grouping variables."
+        )
     return out

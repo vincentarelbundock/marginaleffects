@@ -2,6 +2,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     insight::check_if_installed("fwb", minimum_version = "0.5.0")
 
     out <- x
+    expected <- estimate_row_keys(x)
     call_mfx <- mfx@call
     call_mfx[["vcov"]] <- FALSE
 
@@ -36,6 +37,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     }
 
     bootfun <- function(data, w, ...) {
+        caller <- parent.frame()
         # The averaging is reweighted by the random weights only: the model
         # weights enter the averaging through `wts`, as in the point estimate.
         w_fwb <- w
@@ -56,7 +58,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
         if (is.null(env)) {
             env <- parent.frame()
         }
-        boot_mod <- eval(call_mod, envir = env)
+        boot_mod <- explain_dropped_level(eval(call_mod, envir = env))
 
         # Update marginaleffects call
         call_mfx[["model"]] <- boot_mod
@@ -65,7 +67,10 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
             w_avg <- w_fwb[idx]
             call_mfx[["wts"]] <- if (is.null(wts_user)) w_avg else w_avg * wts_user
         }
-        boot_mfx <- eval.parent(call_mfx)
+        boot_mfx <- check_bootstrap_rows(
+            explain_dropped_level(eval(call_mfx, envir = caller)),
+            expected
+        )
         return(boot_mfx$estimate)
     }
 
@@ -86,29 +91,62 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
 
     B <- do.call(fwb::fwb, args)
 
+    # Issue #1803: test against the user's null (e.g., `hypothesis = 20` or a
+    # ratio null of 1), not fwb's default of 0.
+    hypothesis_null <- mfx@hypothesis_null
+    if (!isTRUE(checkmate::check_number(hypothesis_null, finite = TRUE))) {
+        hypothesis_null <- 0
+    }
+    hypothesis_direction <- mfx@hypothesis_direction
+    if (!isTRUE(checkmate::check_character(hypothesis_direction, min.len = 1))) {
+        hypothesis_direction <- "="
+    }
+
     # Extract SEs and CIs
-    fwb_summary <- tidy(summary(B, conf = conf_level, ci.type = conf_type, p.value = TRUE))
+    fwb_summary <- tidy(summary(
+        B,
+        conf = conf_level,
+        ci.type = conf_type,
+        p.value = TRUE,
+        null = hypothesis_null
+    ))
 
     out$std.error <- fwb_summary$std.error
     out$conf.low <- fwb_summary$conf.low
     out$conf.high <- fwb_summary$conf.high
 
-    cols <- setdiff(names(out), "df")
+    drop <- "df"
 
     if ("p.value" %in% names(fwb_summary)) {
-        out$p.value <- fwb_summary$p.value
-        out$s.value <- -log2(out$p.value)
+        p <- fwb_summary$p.value
+        # fwb p-values invert two-sided intervals. A one-sided p-value is only
+        # available from the Wald statistic; otherwise report NA for those rows.
+        direction <- rep_len(hypothesis_direction, length(p))
+        lower <- direction == "<="
+        upper <- direction == ">="
+        if (any(lower | upper)) {
+            if ("statistic" %in% names(fwb_summary)) {
+                z <- fwb_summary$statistic
+                p[lower] <- stats::pnorm(-z[lower])
+                p[upper] <- stats::pnorm(z[upper])
+            } else {
+                p[lower | upper] <- NA_real_
+            }
+        }
+        out$p.value <- p
+        out$s.value <- -log2(p)
     } else {
-        cols <- setdiff(cols, c("s.value", "p.value"))
+        drop <- c(drop, "s.value", "p.value")
     }
 
     if ("statistic" %in% names(fwb_summary)) {
         out$statistic <- fwb_summary$statistic
     } else {
-        cols <- setdiff(cols, "statistic")
+        drop <- c(drop, "statistic")
     }
 
-    out <- out[, cols, drop = FALSE]
+    # after adding the test columns, so they are kept when `x` had none
+    out <- out[, setdiff(names(out), drop), drop = FALSE]
 
     mfx@draws <- t(B$t)
     mfx@inferences <- B

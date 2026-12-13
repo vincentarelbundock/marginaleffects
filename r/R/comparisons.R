@@ -375,6 +375,10 @@ comparisons <- function(
 
     # Common path for both the analytic and fallback paths
 
+    # Issue #1803: a `df` column of `newdata` must not become the degrees of
+    # freedom used for inference.
+    # Only the unconditional variance path sets a `df` column for inference.
+    has_inferential_df <- isTRUE(unconditional) && unconditional_df_has_finite(mfx@df)
     cmp <- merge_original_data(
         cmp,
         contrast_data$original,
@@ -382,6 +386,9 @@ comparisons <- function(
         keys = c("rowid", "rowidcf", "term", "contrast", "by"),
         deduplicate = TRUE
     )
+    if (!has_inferential_df && "df" %in% colnames(cmp)) {
+        cmp[["df"]] <- NULL
+    }
 
     capture_replay <- identical(inferences_method, "simulation") ||
         settings_equal("marginaleffects_capture_simulation_replay", TRUE)

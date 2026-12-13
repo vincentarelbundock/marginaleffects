@@ -935,3 +935,897 @@ if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") 
 
     options(old)
 }
+
+
+# Issue #1803: refit() attached rows excluded from estimation (subset, NA)
+m <- lm(mpg ~ wt, mtcars, subset = cyl == 4)
+x <- avg_predictions(m)
+expect_equivalent(refit(x, data = mtcars)$estimate, x$estimate)
+expect_equal(nrow(refit(predictions(m), data = mtcars)), 11L)
+# explicit newdata is preserved
+expect_equal(nrow(refit(predictions(m), data = mtcars, newdata = mtcars)), 32L)
+# missing response under na.exclude
+d <- mtcars
+d$mpg[1] <- NA
+m <- lm(mpg ~ wt, d, na.action = na.exclude)
+x <- avg_predictions(m)
+expect_equivalent(refit(x, data = d)$estimate, x$estimate)
+# duplicated (bootstrap-style) rows are kept when all are used in fitting
+d <- mtcars[c(1, 1, 2:32), ]
+x <- avg_predictions(lm(mpg ~ wt, mtcars))
+r <- refit(x, data = d)
+expect_equal(nrow(components(r, "modeldata")), 33L)
+expect_equivalent(r$estimate, mean(fitted(lm(mpg ~ wt, d))))
+# duplicated rows combined with a subset
+d <- mtcars[c(3, 3, 1:32), ]
+m <- lm(mpg ~ wt, d, subset = cyl == 4)
+x <- avg_predictions(m)
+expect_equivalent(x$estimate, mean(fitted(m)))
+expect_equivalent(refit(x, data = d)$estimate, x$estimate)
+
+
+# Issue #1803: one-sided Bonferroni intervals used a two-sided, wrongly signed
+# critical value and could exclude their own estimate
+requiet("multcomp")
+m <- lm(mpg ~ wt + hp, mtcars)
+for (h in c("b1 <= 35", "b1 >= 35")) {
+    bon <- hypotheses(m, hypothesis = h, multcomp = "bonferroni")
+    hol <- hypotheses(m, hypothesis = h, multcomp = "holm")
+    expect_equivalent(bon$conf.low, hol$conf.low, tolerance = 1e-6)
+    expect_equivalent(bon$conf.high, hol$conf.high, tolerance = 1e-6)
+    expect_true(bon$conf.low <= bon$estimate && bon$estimate <= bon$conf.high)
+}
+bon <- hypotheses(m, hypothesis = "b1 <= 35", multcomp = "bonferroni")
+expect_equivalent(bon$conf.low, bon$estimate - qnorm(0.95) * bon$std.error, tolerance = 1e-6)
+expect_equivalent(bon$conf.high, Inf)
+# two-sided interval unchanged
+bon <- hypotheses(m, hypothesis = "b1 = 35", multcomp = "bonferroni")
+expect_equivalent(bon$conf.low, bon$estimate - qnorm(0.975) * bon$std.error, tolerance = 1e-6)
+expect_equivalent(bon$conf.high, bon$estimate + qnorm(0.975) * bon$std.error, tolerance = 1e-6)
+# Bonferroni divisor with two one-sided hypotheses
+bon <- hypotheses(m, hypothesis = c("b2 >= 0", "b3 >= 0"), multcomp = "bonferroni")
+expect_equivalent(bon$conf.high, bon$estimate + qnorm(1 - 0.05 / 2) * bon$std.error, tolerance = 1e-6)
+expect_equivalent(bon$conf.low, c(-Inf, -Inf))
+
+
+# Issue #1803: split conformal dropped classes tied at the cutoff, and dropped
+# rows whose prediction set was empty
+requiet("nnet")
+d <- data.frame(y = factor(rep(letters[1:4], 20)), x = rep(1:20, each = 4))
+m <- nnet::multinom(y ~ x, d[1:40, ], trace = FALSE)
+x <- predictions(m, newdata = d[77:80, ], vcov = FALSE)
+r <- inferences(x, method = "conformal_split", data_calib = d[41:76, ], conformal_score = "softmax")
+expect_equal(nrow(r), 4L)
+expect_equal(lengths(r$pred.set), rep(4L, 4))
+set.seed(1)
+n <- 600
+yy <- factor(rep(c("a", "b", "c"), each = n / 3))
+dd <- data.frame(y = yy, x = c(-6, 0, 6)[as.integer(yy)] + rnorm(n))
+m <- nnet::multinom(y ~ x, dd[seq(1, n, 2), ], trace = FALSE)
+nd <- data.frame(x = c(-3, -6, 6), y = factor(c("a", "a", "c"), levels = c("a", "b", "c")))
+x <- predictions(m, newdata = nd, vcov = FALSE, conf_level = 0.8)
+r <- inferences(x, method = "conformal_split", data_calib = dd[seq(2, n, 2), ], conformal_score = "softmax")
+expect_equal(r$rowid, 1:3)
+expect_equal(lengths(r$pred.set), c(0L, 1L, 1L))
+
+
+# Issue #1803: conformal methods mixed raw and transformed response scales
+d <- mtcars[, c("mpg", "wt")]
+d2 <- transform(d, mpg = log(mpg))
+x <- predictions(lm(log(mpg) ~ wt, d), newdata = data.frame(wt = 3), vcov = FALSE)
+expect_error(
+    inferences(x, method = "conformal_full", data_train = d),
+    pattern = "untransformed response"
+)
+if (requireNamespace("quantregForest", quietly = TRUE)) {
+    x1 <- predictions(lm(log(mpg) ~ wt, d[1:20, ]), newdata = data.frame(wt = 3), vcov = FALSE)
+    x2 <- predictions(lm(mpg ~ wt, d2[1:20, ]), newdata = data.frame(wt = 3), vcov = FALSE)
+    set.seed(1)
+    a <- inferences(x1, method = "conformal_quantile", data_train = d[1:20, ], data_calib = d[21:32, ])
+    set.seed(1)
+    b <- inferences(x2, method = "conformal_quantile", data_train = d2[1:20, ], data_calib = d2[21:32, ])
+    expect_equivalent(a$pred.low, b$pred.low)
+    expect_equivalent(a$pred.high, b$pred.high)
+}
+
+
+# Issue #1803: full and quantile conformal returned finite intervals when the
+# finite-sample rank was unavailable
+old_safe <- options(marginaleffects_safe = TRUE)
+d <- mtcars[, c("mpg", "wt")]
+a <- d[1:10, ]
+x <- predictions(lm(mpg ~ wt, a), newdata = data.frame(wt = 3), vcov = FALSE)
+expect_warning(r <- inferences(x, method = "conformal_full", data_train = a), pattern = "infinite")
+expect_equivalent(c(r$pred.low, r$pred.high), c(-Inf, Inf))
+x <- predictions(lm(mpg ~ wt, d), newdata = data.frame(wt = c(2.5, 3.5)), vcov = FALSE)
+r <- inferences(x, method = "conformal_full", data_train = d)
+expect_true(all(is.finite(c(r$pred.low, r$pred.high))))
+expect_true(all(r$pred.low < r$estimate & r$estimate < r$pred.high))
+if (requireNamespace("quantregForest", quietly = TRUE)) {
+    b <- d[1:20, ]
+    z <- predictions(lm(mpg ~ wt, b), newdata = d[31:32, ], vcov = FALSE)
+    set.seed(1)
+    expect_warning(
+        r <- inferences(z, method = "conformal_quantile", data_train = b, data_calib = d[21:30, ]),
+        pattern = "infinite"
+    )
+    expect_equivalent(r$pred.low, c(-Inf, -Inf))
+    expect_equivalent(r$pred.high, c(Inf, Inf))
+}
+options(old_safe)
+
+
+# Issue #1803: coefficient and vcov names that cannot be aligned must not be
+# multiplied by position
+J <- matrix(1, 1, 3, dimnames = list(NULL, c("Intercept: 4|6", "Intercept: 6|8", "wt")))
+V <- diag(3)
+dimnames(V) <- list(c("wt", "4|6", "6|8"), c("wt", "4|6", "6|8"))
+expect_error(marginaleffects:::std_error_from_jacobian(J, V, NULL), pattern = "cannot be aligned")
+colnames(J) <- c("6|8", "4|6", "wt")
+expect_equivalent(marginaleffects:::std_error_from_jacobian(J, V, NULL)$std.error, sqrt(3))
+
+
+# Issue #1803: lda ignored the prior, dimen, and method prediction arguments
+m <- MASS::lda(Species ~ Sepal.Length, iris)
+nd <- data.frame(Sepal.Length = 5.5)
+pr <- c(.98, .01, .01)
+p <- predictions(m, newdata = nd, type = "posterior", prior = pr)
+expect_equivalent(p$estimate, as.vector(predict(m, nd, prior = pr)$posterior))
+p <- predictions(m, newdata = nd, type = "class", prior = pr)
+expect_equal(as.character(p$estimate), "setosa")
+m2 <- MASS::lda(Species ~ Sepal.Length + Sepal.Width, iris)
+nd2 <- iris[c(1, 51, 101), c("Sepal.Length", "Sepal.Width")]
+p <- predictions(m2, newdata = nd2, type = "posterior", method = "debiased", dimen = 1)
+ref <- predict(m2, nd2, method = "debiased", dimen = 1)$posterior
+expect_equivalent(p$estimate, as.vector(ref))
+
+
+# Issue #1803: the cached lm model matrix ignored an explicit `rankdeficient`
+if (getRversion() >= "4.3.0") {
+    d <- transform(mtcars, z = 2 * wt)
+    m <- lm(mpg ~ wt + z + hp, d)
+    nd <- d[1:2, ]
+    nd$z[2] <- 0
+    p <- suppressWarnings(predictions(m, newdata = nd, rankdeficient = "NA"))
+    expect_equivalent(p$estimate, unname(predict(m, nd, rankdeficient = "NA")))
+    expect_true(is.na(p$std.error[2]) && !is.na(p$std.error[1]))
+    expect_null(attr(p$estimate, "non-estim"))
+    expect_error(suppressWarnings(predictions(m, newdata = nd, rankdeficient = "bogus")))
+    expect_error(
+        suppressWarnings(comparisons(m, variables = "wt", newdata = nd, rankdeficient = "NA")),
+        pattern = "All the comparisons are missing"
+    )
+    cmp <- suppressWarnings(comparisons(m, variables = "hp", newdata = nd, rankdeficient = "NA"))
+    expect_equal(nrow(cmp), 1L)
+}
+
+
+# Issue #1803: dataframe grids de-duplicated each explicit vector separately
+m <- lm(mpg ~ wt + hp, mtcars)
+nd <- data.frame(wt = c(2, 2, 3), hp = c(100, 150, 100))
+g <- datagrid(model = m, grid_type = "dataframe", wt = nd$wt, hp = nd$hp)
+expect_equivalent(g[, c("wt", "hp")], nd)
+expect_equivalent(predictions(m, newdata = g)$estimate, unname(predict(m, nd)))
+g <- datagrid(model = m, grid_type = "dataframe", wt = c(2, 2, 3), hp = 1:3)
+expect_equal(nrow(g), 3L)
+q <- datagrid(model = m, grid_type = "dataframe", wt = c(3, 3, 2), hp = 100)
+expect_equal(nrow(q), 3L)
+expect_equivalent(avg_predictions(m, newdata = q)$estimate, mean(predict(m, q)))
+expect_error(datagrid(model = m, grid_type = "dataframe", wt = c(2, 2), hp = 1:3), pattern = "length")
+
+
+# Issue #1803: datagrid() merged `by` strata whose labels collide once joined by "."
+d <- data.frame(a = c("x.y", "x"), b = c("z", "y.z"), v = c(1, 9))
+g <- datagrid(newdata = d, by = c("a", "b"))
+expect_equal(nrow(g), 2L)
+expect_equal(sort(g$v), c(1, 9))
+
+
+# Issue #1803: pairwise contrasts whose labels collided were averaged together
+lev <- c("c", "b - c", "a", "a - b")
+df <- data.frame(f = factor(rep(lev, 2), levels = lev), y = rep(c(0, 1, 4, 10), 2))
+m <- lm(y ~ f, df)
+a <- avg_comparisons(m, variables = list(f = "pairwise"), vcov = FALSE)
+expect_equal(nrow(a), 6L)
+expect_equal(sort(a$estimate), c(1, 3, 4, 6, 9, 10), tolerance = 1e-8)
+expect_false(anyDuplicated(a$contrast) > 0)
+
+# Issue #1803: duplicated hypothesis labels within groups were never detected
+d <- data.frame(a = c("x y", "x"), b = c("z", "y z"), v = c(1, 9))
+d <- rbind(transform(d, g = 1), transform(d, g = 2, v = v + 2))
+m <- lm(v ~ a + g, d)
+h <- avg_predictions(m, newdata = d, by = c("a", "b", "g"), hypothesis = ~ pairwise | g, vcov = FALSE)
+expect_false(any(grepl("x y z", h$hypothesis)))
+fit <- function(l) {
+    df <- data.frame(f = factor(rep(l, 2), levels = l), y = rep(seq_along(l)^2, 2), x = rep(0:1, each = length(l)))
+    lm(y ~ f + x, df)
+}
+u <- avg_comparisons(fit(c("c", "b - c", "b) - (c", "a", "a - b", "a) - (b")), variables = list(f = "pairwise"), vcov = FALSE)
+expect_equal(nrow(u), 15L)
+u <- avg_comparisons(fit(c("c", "b, c", "a", "a, b")), variables = list(f = "pairwise"), comparison = function(hi, lo) hi - lo, vcov = FALSE)
+expect_equal(nrow(u), 6L)
+
+
+# Issue #1803: a `by` data frame mapping one key to several labels depended on
+# the row order; partial mappings in comparisons picked estimates by position
+m <- lm(mpg ~ hp + factor(cyl), mtcars)
+b <- data.frame(cyl = c(4, 6, 6, 8), by = c("A", "A", "B", "B"))
+expect_error(avg_predictions(m, by = b, newdata = mtcars), pattern = "at most once")
+expect_error(avg_comparisons(m, variables = "hp", by = b), pattern = "at most once")
+b2 <- data.frame(cyl = c(4, 6, 8), by = c("A", "A", "B"))
+expect_equivalent(
+    avg_predictions(m, by = b2, newdata = mtcars)$estimate,
+    avg_predictions(m, by = b2[3:1, ], newdata = mtcars)$estimate
+)
+expect_equivalent(
+    avg_predictions(m, by = rbind(b2, b2), newdata = mtcars)$estimate,
+    avg_predictions(m, by = b2, newdata = mtcars)$estimate
+)
+fit <- function(l) {
+    df <- data.frame(f = factor(rep(l, 2), levels = l), y = rep(seq_along(l)^2, 2), x = rep(0:1, each = length(l)))
+    lm(y ~ f + x, df)
+}
+m <- fit(c("c", "b", "a"))
+a <- suppressWarnings(avg_comparisons(m, variables = list(f = "pairwise"), by = data.frame(contrast = "a - c", by = "wanted"), vcov = FALSE))
+expect_equivalent(a$estimate, 8, tolerance = 1e-8)
+a <- suppressWarnings(avg_comparisons(m, variables = list(f = "pairwise"), by = data.frame(contrast = c("a - c", "b - c"), by = c("w", "v")), vcov = FALSE))
+expect_equivalent(a$estimate[match(c("v", "w"), a$by)], c(3, 8), tolerance = 1e-8)
+mt <- lm(mpg ~ hp * factor(cyl), mtcars)
+a <- suppressWarnings(avg_comparisons(mt, variables = "hp", by = data.frame(cyl = c(4, 6), by = c("A", "B"))))
+r <- avg_comparisons(mt, variables = "hp", by = "cyl")
+expect_equivalent(a$estimate, r$estimate[1:2])
+expect_equivalent(a$std.error, r$std.error[1:2], tolerance = 1e-6)
+m <- lm(mpg ~ wt * cyl, mtcars)
+expect_error(
+    avg_predictions(m, newdata = mtcars, by = data.frame(cyl = c(6, 8), group = "absent", by = c("V", "W"))),
+    pattern = "Unavailable"
+)
+p <- avg_predictions(m, newdata = mtcars[1, , drop = FALSE], by = data.frame(cyl = 6, by = "Z"))
+expect_equal(p$by, "Z")
+p <- suppressWarnings(avg_predictions(m, newdata = mtcars[1, , drop = FALSE], by = data.frame(cyl = 4, by = "Z")))
+expect_equal(nrow(p), 0L)
+
+
+# Issue #1803: tied quartiles shifted plot labels onto the wrong values
+d <- transform(mtcars, x = rep(c(0, 0, 0, 0, 0, 1, 1, 2), 4))
+m <- lm(mpg ~ wt + x, d)
+p <- plot_predictions(m, condition = list(wt = c(2, 3), x = "quartile"), draw = FALSE)
+expect_equal(levels(p$x), c("Q1, Q2", "Q3"))
+ref <- predictions(m, newdata = data.frame(wt = 2, x = 0))$estimate
+expect_equivalent(p$estimate[p$wt == 2 & p$x == "Q1, Q2"], ref)
+dd <- transform(d, z = -x, k = 1)
+mm <- lm(mpg ~ wt + x + z + hp, dd)
+p <- plot_predictions(mm, condition = list(wt = c(2, 3), hp = "minmax", x = "quartile", z = "quartile"), draw = FALSE)
+expect_equal(levels(p$x), c("Q1, Q2", "Q3"))
+expect_equal(levels(p$z), c("Q1", "Q2, Q3"))
+mk <- lm(mpg ~ wt + k, dd)
+p <- suppressWarnings(plot_predictions(mk, condition = list(wt = c(2, 3), k = "quartile"), draw = FALSE))
+expect_equal(levels(p$k), "Q1, Q2, Q3")
+
+
+# Issue #1803: observed points used the raw response with a transformed outcome
+m <- lm(log(mpg) ~ wt, mtcars)
+p <- plot_predictions(m, condition = "wt", points = .5)
+yr <- range(ggplot2::ggplot_build(p)$data[[1]]$y)
+expect_equivalent(yr, range(log(mtcars$mpg)))
+old_safe <- options(marginaleffects_safe = TRUE)
+expect_warning(plot_predictions(m, condition = "wt", points = .5, transform = exp), pattern = "omitted")
+options(old_safe)
+p <- plot_predictions(m, condition = "wt", points = .5, rug = TRUE)
+b <- ggplot2::ggplot_build(p)$data
+expect_equivalent(range(b[[3]]$y), range(log(mtcars$mpg)))
+old_safe <- options(marginaleffects_safe = TRUE)
+expect_warning(plot_predictions(lm(mpg ~ wt, mtcars), condition = "wt", points = .5, transform = log), pattern = "omitted")
+g <- glm(log(mpg) ~ wt, mtcars, family = Gamma())
+expect_warning(plot_predictions(g, condition = "wt", points = .5, type = "link"), pattern = "omitted")
+options(old_safe)
+mb <- glm(cbind(carb, gear) ~ wt, mtcars, family = binomial())
+p <- plot_predictions(mb, condition = "wt", points = .5)
+expect_equivalent(range(ggplot2::ggplot_build(p)$data[[1]]$y), range(mtcars$carb / (mtcars$carb + mtcars$gear)))
+old_safe <- options(marginaleffects_safe = TRUE)
+expect_warning(plot_predictions(lm(cbind(mpg, hp) ~ wt, mtcars), condition = "wt", points = .5), pattern = "omitted")
+options(old_safe)
+
+
+# Issue #1803: glmmTMB simulation inference produced zero uncertainty
+if (requireNamespace("glmmTMB", quietly = TRUE)) {
+    m <- glmmTMB::glmmTMB(mpg ~ wt, data = mtcars)
+    a <- avg_predictions(m, re.form = NA)
+    set.seed(123)
+    z <- inferences(a, method = "simulation", R = 200, conf_type = "wald")
+    expect_true(z$std.error > 0.3 && z$std.error < 0.8)
+    set.seed(123)
+    h <- inferences(hypotheses(m), method = "simulation", R = 200, conf_type = "wald")
+    expect_true(all(h$std.error > 0))
+    b <- get_coef(m)
+    b[1] <- b[1] + 1
+    u <- set_coef(m, b)
+    expect_equivalent(get_coef(u), b)
+    expect_equivalent(avg_predictions(u, re.form = NA, vcov = FALSE)$estimate, a$estimate + 1)
+    set.seed(1)
+    s <- inferences(avg_predictions(m, re.form = NA, vcov = FALSE), method = "simulation", R = 50)
+    expect_true(s$conf.low < s$estimate && s$estimate < s$conf.high)
+}
+
+
+# Issue #1803: subsampled MCMCglmm draws differed between the two sides of a contrast
+if (requireNamespace("MCMCglmm", quietly = TRUE)) {
+    set.seed(1)
+    m <- MCMCglmm::MCMCglmm(mpg ~ wt, random = ~carb, data = mtcars, nitt = 130, burnin = 30, thin = 1, verbose = FALSE)
+    m <- set_modeldata(m, mtcars)
+    a <- slopes(m, newdata = mtcars, variables = "wt", ndraws = 10)
+    r <- range(get_draws(a)$draw)
+    expect_true(r[1] >= min(m$Sol[, "wt"]) - 1e-6 && r[2] <= max(m$Sol[, "wt"]) + 1e-6)
+}
+if (requireNamespace("brms", quietly = TRUE) && file.exists("modelarchive/data/brms_numeric.rds")) {
+    m <- readRDS("modelarchive/data/brms_numeric.rds")
+    nd <- data.frame(hp = c(100, 120))
+    b <- as.matrix(m, variable = c("b_Intercept", "b_hp"))
+    truth <- b[, 2] / (b[, 1] + 100 * b[, 2])
+    z <- suppressWarnings(slopes(m, newdata = nd, variables = "hp", slope = "eydx", type = "link", ndraws = 10))
+    v <- get_draws(z, "PxD")[1, ]
+    expect_true(max(sapply(v, function(x) min(abs(truth - x)))) < 1e-8)
+}
+
+
+# Issue #1803: the Bayesian ROPE accepted reversed or scalar equivalence bounds
+if (requireNamespace("brms", quietly = TRUE) && file.exists("modelarchive/data/brms_numeric.rds")) {
+    m <- readRDS("modelarchive/data/brms_numeric.rds")
+    expect_error(suppressWarnings(avg_predictions(m, equivalence = c(.6, .2))), pattern = "lower <= upper")
+    expect_error(suppressWarnings(avg_predictions(m, equivalence = .4)), pattern = "region of practical equivalence")
+    r <- suppressWarnings(avg_predictions(m, equivalence = c(.2, .6)))
+    expect_true(r$p.rope.unconditional > 0)
+}
+
+
+# Issue #1803: singleton groups created spurious grouped formula contrasts
+m <- lm(mpg ~ wt + hp, mtcars)
+nd <- mtcars[1:3, ]
+ref <- predictions(m, newdata = nd, hypothesis = ~ pairwise | cyl)
+for (h in c("reference", "sequential", "trt_vs_ctrl", "poly", "helmert", "meanotherdev")) {
+    r <- predictions(m, newdata = nd, hypothesis = as.formula(paste("~", h, "| cyl")))
+    expect_false(anyNA(r$estimate), info = h)
+}
+r <- predictions(m, newdata = nd, hypothesis = ~ reference | cyl)
+expect_equal(nrow(r), 1L)
+expect_equivalent(r$estimate, ref$estimate)
+r <- predictions(m, newdata = nd, hypothesis = ~ sequential | cyl)
+expect_equal(nrow(r), 1L)
+expect_error(predictions(m, newdata = mtcars[1, ], hypothesis = ~ reference), pattern = "produced no estimates")
+expect_error(predictions(m, newdata = mtcars[c(1, 3), ], hypothesis = ~ reference | cyl), pattern = "produced no estimates")
+r <- comparisons(m, newdata = nd, hypothesis = ~ reference | term + cyl)
+expect_equal(nrow(r), 2L)
+expect_equal(sort(r$term), c("hp", "wt"))
+r <- comparisons(m, newdata = nd, hypothesis = ~ reference | cyl)
+expect_equal(nrow(r), 4L)
+
+
+# Issue #1803: grouped hypothesis labels identified different estimates as the same test
+m <- lm(cbind(mpg, hp) ~ wt, mtcars)
+r <- predictions(m, newdata = mtcars[1:2, ], hypothesis = ~ pairwise | cyl)
+expect_false(anyDuplicated(r$hypothesis) > 0)
+
+
+# Issue #1803: partial `by` tables reversed the sign of a subgroup effect, and
+# "ratioavg" kept the unmapped rows as an NA group
+d <- expand.grid(x = 1:6, z = c(-1, 1))
+d$y <- d$x * d$z + sin(d$x)
+m <- lm(y ~ x * z, d)
+b <- data.frame(z = 1, by = "positive")
+a <- suppressWarnings(avg_slopes(m, variables = "x", by = b, newdata = d))
+expect_equivalent(a$estimate, unname(coef(m)["x"] + coef(m)["x:z"]))
+expect_equivalent(components(a, "jacobian"), matrix(c(0, 1, 0, 1), 1))
+a <- suppressWarnings(avg_slopes(m, variables = "x", by = b, newdata = d[nrow(d):1, ]))
+expect_equivalent(a$estimate, unname(coef(m)["x"] + coef(m)["x:z"]))
+r <- suppressWarnings(avg_comparisons(m, variables = "x", by = b, newdata = d, comparison = "ratioavg"))
+r2 <- avg_comparisons(m, variables = "x", by = data.frame(z = c(-1, 1), by = c("neg", "pos")), newdata = d, comparison = "ratioavg")
+expect_equal(nrow(r), 1L)
+expect_equivalent(r$estimate, r2$estimate[r2$by == "pos"])
+expect_equivalent(r$std.error, r2$std.error[r2$by == "pos"], tolerance = 1e-6)
+m <- lm(mpg ~ wt * hp, mtcars)
+nd <- mtcars[c(1, 3, 2, 4), ]
+nd$id <- c(4, 1, 3, 2)
+expect_error(predictions(m, newdata = nd, by = "id", hypothesis = ~ reference | cyl), pattern = "cannot be aligned")
+expect_equal(predictions(m, newdata = nd, by = c("id", "cyl"), hypothesis = ~ reference | cyl)$hypothesis, c("(3) - (2)", "(4) - (2)"))
+
+
+# Issue #1803: the hypothesis-stage probe could step onto a ratio's pole
+for (s in c(1, 3.53e-7, 1e-7)) {
+    d <- transform(mtcars, y = mpg * s)
+    m <- lm(y ~ wt, d)
+    a <- avg_predictions(m, by = "am", hypothesis = ratio ~ reference, newdata = d)
+    X <- rowsum(model.matrix(m), d$am) / as.vector(table(d$am))
+    p <- drop(X %*% coef(m))
+    G <- (X[2, ] - X[1, ] * p[2] / p[1]) / p[1]
+    expect_equivalent(a$std.error, sqrt(drop(t(G) %*% vcov(m) %*% G)), tolerance = 1e-4)
+}
+sjd <- marginaleffects:::stage_jacobian_dense
+expect_equivalent(sjd(function(x) x[1] - x[2], c(1, 1e7)), matrix(c(1, -1), 1), tolerance = 1e-4)
+expect_equivalent(sjd(function(x) log(x[1]) - x[2], c(1, 1e5)), matrix(c(1, -1), 1), tolerance = 1e-4)
+for (a in c(1, 1e-10)) {
+    expect_equivalent(sjd(function(x) a * (6e-6)^2 / x, 6e-6) / a, matrix(-1, 1), tolerance = 1e-5)
+}
+expect_equivalent(sjd(function(x) c(1e15 * x, 1e-6 / x), 6e-6)[2, 1], -1e-6 / 6e-6^2, tolerance = 1e-5)
+expect_equivalent(sjd(function(x) x[2] / x[1], c(1e-10, 1e-10)), matrix(c(-1e10, 1e10), 1), tolerance = 1e-5)
+expect_equivalent(sjd(function(x) x[2] / x[1], c(6.05e-6, 8.6e-6)), matrix(c(-8.6e-6 / 6.05e-6^2, 1 / 6.05e-6), 1), tolerance = 1e-5)
+
+
+# Issue #1803 (side findings)
+# crch: `at` was dropped for densities, probabilities, and quantiles
+if (requiet("crch")) {
+    cm <- crch(mpg ~ wt, data = mtcars)
+    nd <- data.frame(wt = c(3, 4))
+    p <- predictions(cm, newdata = nd, type = "density", at = 20)
+    expect_equivalent(p$estimate, predict(cm, nd, type = "density", at = 20))
+    p <- predictions(cm, newdata = nd, type = "quantile", at = 0.9)
+    expect_equivalent(p$estimate, predict(cm, nd, type = "quantile", at = 0.9))
+    p <- predictions(cm, newdata = nd, type = "probability", at = 20)
+    expect_equivalent(p$estimate, predict(cm, nd, type = "probability", at = 20))
+    expect_error(predictions(cm, newdata = nd, type = "density", at = c(10, 20, 30)), pattern = "single value")
+}
+
+# lda refits failed when MASS was not attached
+if (!"package:MASS" %in% search() && requireNamespace("MASS", quietly = TRUE)) {
+    m <- MASS::lda(Species ~ Sepal.Length, data = iris)
+    p <- avg_predictions(m, type = "posterior")
+    r <- refit(p, data = iris[1:120, ])
+    expect_equal(nrow(r), 3L)
+}
+
+# split conformal with a binary multinom model only considered one class
+if (requiet("nnet")) {
+    set.seed(1)
+    d <- data.frame(x = rnorm(300))
+    d$y <- factor(ifelse(d$x + rnorm(300) > 0, "b", "a"))
+    m <- nnet::multinom(y ~ x, d[1:100, ], trace = FALSE)
+    p <- predictions(m, newdata = d[201:300, ], vcov = FALSE, conf_level = .8)
+    r <- inferences(p, method = "conformal_split", data_calib = d[101:200, ], conformal_score = "softmax")
+    sets <- unique(unlist(r$pred.set))
+    expect_true(all(c("a", "b") %in% sets))
+    # a numeric 0/1 response gives the same sets as a factor response
+    sizes <- lapply(list(mtcars, transform(mtcars, am = factor(am))), function(d) {
+        set.seed(3)
+        i <- sample(32)
+        m <- nnet::multinom(am ~ wt, d[i[1:12], ], trace = FALSE)
+        p <- predictions(m, newdata = d[i[25:32], ], vcov = FALSE, conf_level = .8)
+        r <- inferences(p, method = "conformal_split", data_calib = d[i[13:24], ], conformal_score = "softmax")
+        lengths(r$pred.set)
+    })
+    expect_equal(sizes[[1]], sizes[[2]])
+}
+
+# numeric shortcuts on non-numeric condition variables
+d <- transform(mtcars, f = factor(gear), l = am == 1)
+m <- lm(mpg ~ wt + f + l, d)
+expect_error(plot_predictions(m, condition = list("wt", f = "quartile"), draw = FALSE), pattern = "requires a numeric")
+expect_error(plot_predictions(m, condition = list("wt", l = "minmax"), draw = FALSE), pattern = "requires a numeric")
+
+# datagrid by-split merged numeric values that differ beyond 15 digits
+d <- data.frame(a = c(1, 1 + 1e-15), v = c(1, 9))
+expect_equal(nrow(datagrid(newdata = d, by = "a")), 2L)
+
+# resamples that drop a factor level gave a misleading error
+if (requiet("boot")) {
+    d <- transform(mtcars, cyl = factor(cyl))
+    m <- lm(mpg ~ hp + cyl, d)
+    p <- avg_predictions(m)
+    small <- d[d$cyl != "6", ]
+    expect_error(marginaleffects:::refit_resample(p, small), pattern = "omitted every observation")
+}
+
+# Issue #1803: unequal weights distorted unconditional slope SEs. Slope
+# averages now use the exact weighted-mean influence.
+d <- transform(mtcars, w = c(1000, rep(1, 31)))
+m <- lm(mpg ~ wt * hp, d)
+v <- vcovUnconditional("HC0")
+X <- model.matrix(m)
+w <- d$w / sum(d$w)
+D <- (X * resid(m)) %*% solve(crossprod(X))
+s <- coef(m)[2] + coef(m)[4] * d$hp
+U <- drop(D %*% c(0, 1, 0, sum(d$hp * w))) + w * (s - sum(w * s))
+expect_equal(avg_slopes(m, variables = "wt", wts = "w", vcov = v)$std.error, sqrt(sum(U^2)), tolerance = 1e-6)
+s <- (coef(m)[2] + coef(m)[4] * d$hp) * d$wt
+U <- drop(D %*% c(0, sum(w * d$wt), 0, sum(w * d$hp * d$wt))) + w * (s - sum(w * s))
+expect_equal(avg_slopes(m, variables = "wt", wts = "w", vcov = v, slope = "dyex")$std.error, sqrt(sum(U^2)), tolerance = 1e-6)
+set.seed(4)
+d <- transform(mtcars, w = c(50, runif(31)), cl = rep(1:8, 4))
+m <- glm(am ~ wt + hp, binomial, d)
+v <- vcovUnconditional(cluster = ~cl)
+s <- avg_slopes(m, variables = "wt", wts = "w", vcov = v, by = "vs", eps = 1e-4)
+cmp <- avg_comparisons(m, variables = list(wt = 1e-4), wts = "w", vcov = v, by = "vs")
+expect_equal(s$std.error, cmp$std.error / 1e-4, tolerance = 1e-3)
+
+# Issue #1803: equivalent group definitions switched the target of nonlinear
+# comparisons (ratio of means vs. mean of ratios)
+d <- transform(mtcars, grp = ifelse(am == 1, "b", "a"))
+m <- glm(vs ~ wt * hp, d, family = binomial)
+b <- data.frame(am = 0:1, by = c("a", "b"))
+for (cmp in c("ratio", "lnratio", "lnor", "lift")) {
+    x <- avg_comparisons(m, variables = list(wt = c(2, 4)), comparison = cmp, by = "grp", newdata = d)
+    y <- avg_comparisons(m, variables = list(wt = c(2, 4)), comparison = cmp, by = b, newdata = d)
+    expect_equal(x$estimate, y$estimate)
+    expect_equal(x$std.error, y$std.error)
+}
+h <- predict(m, transform(d, wt = 4), type = "response")
+l <- predict(m, transform(d, wt = 2), type = "response")
+y <- avg_comparisons(m, variables = list(wt = c(2, 4)), comparison = "ratio", by = b, newdata = d)
+expect_equivalent(y$estimate, as.numeric(tapply(h, d$grp, mean) / tapply(l, d$grp, mean)))
+# mappings on output labels are unchanged
+u <- comparisons(m, variables = list(wt = c(2, 4)), comparison = "ratio")
+y <- avg_comparisons(m, variables = list(wt = c(2, 4)), comparison = "ratio", by = data.frame(contrast = unique(u$contrast), by = "z"))
+expect_equivalent(y$estimate, mean(u$estimate))
+if (requiet("nnet")) {
+    dd <- transform(mtcars, gear = factor(gear))
+    mm <- nnet::multinom(gear ~ mpg + am, dd, trace = FALSE)
+    x <- avg_comparisons(mm, variables = "mpg", comparison = "ratio", by = "am")
+    y <- avg_comparisons(mm, variables = "mpg", comparison = "ratio", by = data.frame(am = 0:1, by = c("a", "b")))
+    expect_equal(nrow(y), 6L)
+    expect_equal(x$estimate, y$estimate)
+    bm <- data.frame(am = 0:1, by = c("0", "1"))
+    hx <- avg_comparisons(mm, variables = "mpg", comparison = "lift", by = "am", hypothesis = ~ sequential)
+    hy <- avg_comparisons(mm, variables = "mpg", comparison = "lift", by = bm, hypothesis = ~ sequential)
+    expect_equal(hx$estimate, hy$estimate)
+    # explicit linear avg comparisons keep the data frame convention
+    expect_equal(nrow(avg_comparisons(mm, variables = "mpg", comparison = "differenceavg", by = bm)), 2L)
+}
+# a redundant `term` column selects the same rows
+bt <- data.frame(am = 0:1, term = "wt", by = c("a", "b"))
+x <- avg_comparisons(m, variables = list(wt = c(2, 4)), comparison = "ratio", by = "grp", newdata = d)
+z <- avg_comparisons(m, variables = list(wt = c(2, 4)), comparison = "ratio", by = bt, newdata = d)
+expect_equal(x$estimate, z$estimate)
+# predictors whose names look like output columns
+d2 <- transform(mtcars, contrastDose = am)
+m2 <- glm(vs ~ wt + contrastDose, d2, family = binomial)
+x <- avg_comparisons(m2, variables = list(wt = c(2, 4)), comparison = "ratio", by = "contrastDose")
+y <- avg_comparisons(m2, variables = list(wt = c(2, 4)), comparison = "ratio", by = data.frame(contrastDose = 0:1, by = c("0", "1")))
+expect_equal(x$estimate, y$estimate)
+# many-to-one predictor mappings, including predictor names like output columns
+for (nm in c("contrastDose", "type", "cylx")) {
+    d <- mtcars
+    d[[nm]] <- d$cyl
+    m <- glm(as.formula(paste("vs ~ wt +", nm)), d, family = binomial)
+    b <- data.frame(c(4, 6, 8), by = c("a", "a", "b"))
+    names(b)[1] <- nm
+    g <- ifelse(d$cyl == 8, "b", "a")
+    h <- predict(m, transform(d, wt = 4), type = "response")
+    l <- predict(m, transform(d, wt = 2), type = "response")
+    y <- avg_comparisons(m, variables = list(wt = c(2, 4)), comparison = "ratio", by = b, newdata = d)
+    expect_equivalent(y$estimate, as.numeric(tapply(h, g, mean) / tapply(l, g, mean)))
+}
+
+# Issue #1803: grouping columns named `idx` and `w` shadowed the recorded row
+# indices and weights
+d <- transform(mtcars, idx = am + 1, w = am + 1)
+m <- lm(mpg ~ wt * hp, d)
+a <- avg_predictions(m, by = "idx", newdata = d)
+b <- avg_predictions(m, by = "am", newdata = d)
+expect_equal(a$estimate, b$estimate)
+expect_equivalent(components(a, "jacobian"), components(b, "jacobian"))
+a <- avg_predictions(m, by = "w", wts = "hp", newdata = d)
+b <- avg_predictions(m, by = "am", wts = "hp", newdata = d)
+expect_equal(a$estimate, b$estimate)
+expect_equal(a$std.error, b$std.error)
+a <- avg_slopes(m, variables = "wt", by = "w", wts = "hp", newdata = d)
+b <- avg_slopes(m, variables = "wt", by = "am", wts = "hp", newdata = d)
+expect_equal(a$std.error, b$std.error)
+# close analogues: local variables and internal columns shadowed by user columns
+d <- transform(mtcars, needs_source_id = am, rows = am + 1)
+m <- lm(mpg ~ wt * hp, d)
+p <- suppressWarnings(avg_predictions(m, by = data.frame(am = 0, by = "zero"), newdata = d))
+expect_equal(p$estimate, mean(predict(m, newdata = d[d$am == 0, ])))
+a <- avg_comparisons(m, variables = "wt", by = "rows", newdata = d)
+b <- avg_comparisons(m, variables = "wt", by = "am", newdata = d)
+expect_equal(a$estimate, b$estimate)
+d2 <- transform(d, predicted = am)
+expect_error(avg_comparisons(m, variables = "wt", by = "predicted", newdata = d2), pattern = "reserved")
+# names of local variables used inside data.table calls
+d <- transform(mtcars, bycols = am, B = am, V1 = am + 1)
+m <- lm(mpg ~ wt * hp, d)
+ref <- avg_comparisons(m, variables = "wt", by = "am", newdata = d)$estimate
+for (b in c("bycols", "B", "V1")) {
+    expect_equal(avg_comparisons(m, variables = "wt", by = b, newdata = d)$estimate, ref)
+}
+d2 <- transform(d, rowid_dedup = am)
+expect_error(avg_comparisons(m, variables = "wt", by = "rowid_dedup", newdata = d2), pattern = "reserved")
+
+# Issue #1803: a `df` column of `newdata` became inferential degrees of
+# freedom, and grouping by `predicted` collapsed strata
+d <- transform(mtcars, df = am + 1, predicted = am)
+m <- lm(mpg ~ wt * hp, d)
+c1 <- comparisons(m, variables = "wt", newdata = d)
+c2 <- comparisons(m, variables = "wt", newdata = mtcars)
+expect_equal(c1$p.value, c2$p.value)
+s1 <- slopes(m, variables = "wt", newdata = d, df = 10)
+s2 <- slopes(m, variables = "wt", newdata = mtcars, df = 10)
+expect_equal(s1$p.value, s2$p.value)
+expect_error(avg_slopes(m, variables = "wt", by = "df", newdata = d), pattern = "reserved")
+expect_error(avg_predictions(m, by = "predicted", newdata = d), pattern = "reserved")
+
+# Issue #1803: zero-based row IDs silently discarded observations
+d <- transform(mtcars, rowid = 0:31)
+m <- lm(mpg ~ wt * hp, d)
+expect_error(predictions(m), pattern = "positive")
+expect_error(avg_predictions(m, newdata = d), pattern = "positive")
+expect_error(predictions(m, newdata = transform(mtcars, rowid = as.character(1:32))), pattern = "numeric")
+# padded newdata re-evaluated by inferences() still works
+d <- transform(mtcars, cyl = factor(cyl))
+m <- lm(mpg ~ wt + cyl, d[1:20, ])
+p <- predictions(m, newdata = d[c(21, 25), ])
+a <- inferences(p, method = "conformal_full", data_train = d[1:20, ], R = 5)
+b <- inferences(p, method = "conformal_full", data_train = d[1:20, ], data_test = d[c(21, 25), ], R = 5)
+expect_equal(nrow(a), 2L)
+expect_equal(a$pred.low, b$pred.low)
+
+# Issue #1803: reducing newdata to the focal predictor mispaired rows in
+# unconditional covariance
+d <- transform(mtcars, x = wt + seq_along(wt) / 1e5)
+m <- lm(mpg ~ x + I(x^2), d)
+i <- 23:32
+X <- model.matrix(m)
+J <- c(0, 1, 2 * mean(d$x[i]))
+s <- coef(m)[2] + 2 * d$x * coef(m)[3]
+u <- drop((X * resid(m)) %*% solve(crossprod(X)) %*% J)
+u[i] <- u[i] + (s[i] - mean(s[i])) / length(i)
+for (nd in list(d[i, ], d[i, "x", drop = FALSE], data.frame(x = d$x[i], rowid = i))) {
+    a <- avg_slopes(m, newdata = nd, variables = "x", vcov = vcovUnconditional("HC0"))
+    expect_equal(a$std.error, sqrt(sum(u^2)), tolerance = 1e-6)
+}
+expect_error(avg_slopes(m, newdata = data.frame(x = 7:9), variables = "x", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+
+# Issue #1803: vector-valued custom comparisons that depend on other rows
+m <- lm(mpg ~ wt * hp, mtcars)
+v <- vcovUnconditional("HC0")
+a <- avg_comparisons(m, variables = "wt", comparison = function(hi, lo) hi - lo, vcov = v)
+b <- avg_comparisons(m, variables = "wt", comparison = function(hi, lo) mean(hi - lo), vcov = v)
+expect_equal(a$std.error, b$std.error)
+expect_error(avg_comparisons(m, variables = "wt", comparison = function(hi, lo) hi - lo - mean(hi - lo), vcov = v), pattern = "single value")
+expect_error(avg_comparisons(m, variables = "wt", comparison = function(hi, lo) rep(mean(hi - lo), length(hi)), vcov = v), pattern = "single value")
+# a non-unique extra column must not validate generated row ids
+d <- transform(mtcars, x = wt + seq_along(wt) / 1e5)
+m <- lm(mpg ~ x + I(x^2), d)
+i <- 30:32
+ref <- avg_slopes(m, newdata = data.frame(x = d$x[i], rowid = i), variables = "x", vcov = vcovUnconditional("HC0"))$std.error
+a <- avg_slopes(m, newdata = d[i, c("x", "am")], variables = "x", vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, ref)
+# row-dependence is detected even when the first row equals the mean of the others
+d <- mtcars
+d$hp[1] <- mean(d$hp[-1])
+m <- lm(mpg ~ wt * hp, d)
+expect_error(avg_comparisons(m, variables = "wt", comparison = function(hi, lo) hi - lo - mean(hi - lo), vcov = vcovUnconditional("HC0"), newdata = d), pattern = "single value")
+d$w <- c(0, rep(1, 31))
+expect_error(avg_comparisons(m, variables = "wt", comparison = function(hi, lo, w) hi - lo - weighted.mean(hi - lo, w), wts = "w", vcov = vcovUnconditional("HC0"), newdata = d), pattern = "single value")
+# duplicates elsewhere in the model data do not block value matching, but an
+# ambiguous requested row errors
+d <- transform(mtcars, x = wt)
+m <- lm(mpg ~ x + I(x^2), d)
+i <- 30:32
+ref <- avg_slopes(m, newdata = data.frame(x = d$x[i], rowid = i), variables = "x", vcov = vcovUnconditional("HC0"))$std.error
+expect_equal(avg_slopes(m, newdata = d[i, c("x", "am")], variables = "x", vcov = vcovUnconditional("HC0"))$std.error, ref)
+expect_error(avg_slopes(m, newdata = d[i, "x", drop = FALSE], variables = "x", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+# single-row evaluation catches dependence through extra arguments and untested rows
+m <- lm(mpg ~ wt * hp, mtcars)
+d <- mtcars
+d$w <- 1
+d$w[c(1, 16, 32)] <- 0
+expect_error(avg_comparisons(m, variables = "wt", comparison = function(hi, lo, w) hi - lo - weighted.mean(hi - lo, w), wts = "w", vcov = vcovUnconditional("HC0"), newdata = d), pattern = "single value")
+expect_error(avg_comparisons(m, variables = "wt", comparison = function(hi, lo, x) hi - lo + x - mean(x), vcov = vcovUnconditional("HC0")), pattern = "single value")
+a <- avg_comparisons(m, variables = "wt", comparison = function(hi, lo, w) (hi - lo) * w, wts = "w", vcov = vcovUnconditional("HC0"), newdata = d)
+expect_true(is.finite(a$std.error))
+# synthetic focal values are rejected even when another column matches
+d <- transform(mtcars, x = wt)
+m <- lm(mpg ~ x + I(x^2), d)
+expect_error(avg_slopes(m, newdata = data.frame(x = 7:9, qsec = d$qsec[30:32]), variables = "x", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+# rows whose influence cancels are still detected
+d <- transform(mtcars, hp = 100)
+d$hp[c(2, 5)] <- c(50, 150)
+m <- lm(mpg ~ wt * hp, d)
+expect_error(avg_comparisons(m, variables = "wt", comparison = function(hi, lo) hi - lo - mean(hi - lo), vcov = vcovUnconditional("HC0"), newdata = d), pattern = "single value")
+# generated row ids that agree with a non-focal column by coincidence are rejected
+m <- lm(mpg ~ cyl + I(cyl^2), mtcars)
+i <- c(18, 19, 20, 5, 7, 12)
+expect_error(avg_slopes(m, newdata = mtcars[i, c("cyl", "am")], variables = "cyl", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+# generated rowidcf on a counterfactual grid built from a subset
+m <- lm(mpg ~ wt * am + I(wt^2), mtcars)
+nd_full <- datagrid(newdata = mtcars[28:30, ], grid_type = "counterfactual", am = 0:1)
+nd_sub <- datagrid(newdata = mtcars[28:30, c("wt", "am")], grid_type = "counterfactual", am = 0:1)
+a <- avg_slopes(m, variables = "wt", newdata = nd_full, by = "am", vcov = vcovUnconditional("HC0"))
+b <- avg_slopes(m, variables = "wt", newdata = nd_sub, by = "am", vcov = vcovUnconditional("HC0"))
+expect_equal(b$std.error, a$std.error)
+expect_equal(a$std.error, c(2.2144481, 0.7138186), tolerance = 1e-6)
+# rowidcf that agrees on a non-focal column by coincidence yields to a unique value match
+m <- lm(mpg ~ wt * vs + I(wt^2) + am, mtcars)
+nd <- datagrid(newdata = mtcars[28:30, c("wt", "vs", "am")], grid_type = "counterfactual", vs = 0:1)
+a <- avg_slopes(m, variables = "wt", newdata = nd, by = "vs", vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, c(1.611830, 1.037521), tolerance = 1e-6)
+# duplicated focal values on a grid are not evidence of a counterfactual overwrite
+m <- lm(mpg ~ cyl * vs + I(cyl^2) + am, mtcars)
+nd <- datagrid(newdata = mtcars[28:30, c("cyl", "vs", "am")], grid_type = "counterfactual", vs = 0:1)
+expect_error(avg_slopes(m, variables = "cyl", newdata = nd, by = "vs", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+nd <- datagrid(newdata = mtcars[28:30, ], grid_type = "counterfactual", vs = 0:1)
+a <- avg_slopes(m, variables = "cyl", newdata = nd, by = "vs", vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, c(0.5989643, 0.9211444), tolerance = 1e-6)
+# genuine counterfactual ids are not overridden by value matching
+d <- expand.grid(treat = 0:1, age = 20:29)
+set.seed(1)
+d$y <- with(d, age * (1 + treat) + rnorm(nrow(d)))
+m <- lm(y ~ treat * age, d)
+a <- avg_predictions(m, variables = "treat", newdata = d, vcov = vcovUnconditional("HC0"), hypothesis = ~sequential)
+b <- avg_predictions(m, variables = "treat", newdata = d[1:2], vcov = vcovUnconditional("HC0"), hypothesis = ~sequential)
+expect_equal(b$std.error, a$std.error)
+# rows are resolved before the counterfactual expansion overwrites the focal variable
+b <- avg_predictions(m, variables = "treat", newdata = d[20:1, 1:2], vcov = vcovUnconditional("HC0"), hypothesis = ~sequential)
+expect_equal(b$std.error, a$std.error)
+a <- avg_predictions(m, variables = "treat", newdata = d[d$treat == 1, ], vcov = vcovUnconditional("HC0"), hypothesis = ~sequential)
+b <- avg_predictions(m, variables = "treat", newdata = d[d$treat == 1, 1:2], vcov = vcovUnconditional("HC0"), hypothesis = ~sequential)
+expect_equal(a$std.error, 0.856347, tolerance = 1e-6)
+expect_equal(b$std.error, a$std.error)
+a <- avg_predictions(m, variables = list(treat = 0), newdata = d[20:1, 1:2], vcov = vcovUnconditional("HC0"))
+b <- avg_predictions(m, variables = list(treat = 0), newdata = d[1:2], vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, b$std.error)
+expect_equal(a$std.error, 0.7511432, tolerance = 1e-6)
+# generated ids that point at units with the same covariates
+d <- d[order(d$treat), ]
+m <- lm(y ~ treat * age, d)
+i <- which(d$treat == 1 & d$age < 25)
+a <- avg_predictions(m, variables = list(treat = 0), newdata = d[i, ], vcov = vcovUnconditional("HC0"))
+b <- avg_predictions(m, variables = list(treat = 0), newdata = d[i, 1:2], vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, 0.744181, tolerance = 1e-6)
+expect_equal(b$std.error, a$std.error)
+# user-built counterfactual grids over a subset: generated ids are not trusted
+nd <- datagrid(newdata = d[i, 1:2], treat = 0, grid_type = "counterfactual")
+expect_error(avg_predictions(m, newdata = nd, vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+nd <- datagrid(newdata = d[i, ], treat = 0, grid_type = "counterfactual")
+expect_equal(avg_predictions(m, newdata = nd, vcov = vcovUnconditional("HC0"))$std.error, 0.744181, tolerance = 1e-6)
+# repeated observed covariates: unresolvable rows error before expansion
+d <- expand.grid(rep = 1:2, age = 20:29, treat = 0:1)
+set.seed(1)
+d$y <- with(d, age * (1 + treat) + rnorm(nrow(d)))
+m <- lm(y ~ treat * age, d)
+i <- which(d$treat == 1 & d$age < 25)
+expect_equal(avg_predictions(m, variables = list(treat = 0), newdata = d[i, ], vcov = vcovUnconditional("HC0"))$std.error, 0.5269698, tolerance = 1e-6)
+expect_error(avg_predictions(m, variables = list(treat = 0), newdata = d[i, c("age", "treat")], vcov = vcovUnconditional("HC0")), pattern = "unique row")
+# conditional predictions keep their row ids
+p <- predictions(m, variables = list(treat = 0), newdata = d[i, ])
+expect_equal(p$rowidcf, seq_along(i))
+# generated row ids are not trusted when units share predictor values
+d <- expand.grid(treat = 0:1, age = 20:29, site = c("A", "B"))
+set.seed(1)
+d$y <- with(d, age * (1 + treat) + rnorm(nrow(d)))
+m <- lm(y ~ treat * age, d)
+i <- 21:40
+expect_error(avg_predictions(m, newdata = d[i, 1:2], variables = list(treat = 0), vcov = vcovUnconditional("HC0")), pattern = "unique row")
+a <- avg_predictions(m, newdata = d[i, ], variables = list(treat = 0), vcov = vcovUnconditional("HC0"))
+b <- avg_predictions(m, newdata = cbind(d[i, 1:2], rowid = i), variables = list(treat = 0), vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, 0.660238, tolerance = 1e-6)
+expect_equal(b$std.error, a$std.error)
+# full coverage of a reordered sample is not provenance
+ix <- c(21:40, 1:20)
+w <- rep(c(3, 1), each = 20)
+expect_error(avg_predictions(m, newdata = d[ix, 1:2], variables = list(treat = 0), wts = w, vcov = vcovUnconditional("HC0")), pattern = "unique row")
+a <- avg_predictions(m, newdata = d[ix, ], variables = list(treat = 0), wts = w, vcov = vcovUnconditional("HC0"))
+b <- avg_predictions(m, newdata = cbind(d[ix, 1:2], rowid = ix), variables = list(treat = 0), wts = w, vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, 0.536730, tolerance = 1e-6)
+expect_equal(b$std.error, a$std.error)
+# exact duplicate rows in an explicit full newdata are interchangeable
+dd <- rbind(mtcars, mtcars[1:3, ])
+m <- lm(mpg ~ factor(cyl) + am, dd)
+a <- avg_comparisons(m, variables = "am", newdata = dd, vcov = vcovUnconditional("HC0"))
+b <- avg_comparisons(m, variables = "am", vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, b$std.error)
+# duplicate rows with different evaluation weights stay distinct
+d <- expand.grid(treat = 0:1, age = 20:29)
+set.seed(1)
+d$y <- with(d, age * (1 + treat) + rnorm(nrow(d)))
+d <- rbind(d, d)
+m <- lm(y ~ treat * age, d)
+ix <- c(20:1, 40:21)
+w <- rep(c(3, 1), each = 20)
+a <- avg_predictions(m, newdata = d, wts = w, vcov = vcovUnconditional("HC0"))
+b <- avg_predictions(m, newdata = d[ix, ], wts = w, vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, 2.303299, tolerance = 1e-6)
+expect_equal(b$std.error, a$std.error)
+# rows that tie except on an overwritten column are not interchangeable
+d <- expand.grid(age = 20:29, treat = 0:1)
+d$y <- c(0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1)
+m <- lm(y ~ treat * age, d)
+nd <- datagrid(newdata = d[11:20, ], treat = 0, grid_type = "counterfactual")
+expect_error(avg_predictions(m, newdata = nd, vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+# counterfactual grids built from the model data are trusted
+nd <- datagrid(model = m, treat = 0:1, grid_type = "counterfactual")
+a <- avg_predictions(m, newdata = nd, by = "treat", vcov = vcovUnconditional("HC0"))
+b <- avg_predictions(m, variables = list(treat = 0:1), vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, b$std.error)
+# subsets of a model-data grid keep valid ids
+s <- nd[nd$rowidcf > 10, ]
+a <- avg_predictions(m, newdata = s, by = "treat", vcov = vcovUnconditional("HC0"))
+b <- avg_predictions(m, newdata = d[11:20, ], variables = list(treat = 0:1), vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, b$std.error)
+# extra columns, such as named weights, do not split exact duplicates
+d <- expand.grid(treat = 0:1, age = 20:29)
+set.seed(1)
+d$y <- with(d, age * (1 + treat) + rnorm(nrow(d)))
+d <- rbind(d, d)
+m <- lm(y ~ treat * age, d)
+ix <- c(20:1, 40:21)
+z <- cbind(d[ix, ], wt = rep(c(3, 1), each = 20))
+a <- avg_predictions(m, newdata = z, wts = "wt", vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, 2.303299, tolerance = 1e-6)
+# nested counterfactual expansion keeps trusted ids
+d <- expand.grid(age = 20:29, site = 0:1)
+d$treat <- rep(0:1, 10)
+d$y <- c(0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1)
+m <- lm(y ~ age * site + treat, d)
+nd <- datagrid(model = m, site = 0, grid_type = "counterfactual")
+a <- avg_predictions(m, newdata = nd[11:15, ], variables = list(treat = 0:1), by = "treat", vcov = vcovUnconditional("HC0"))
+b <- avg_predictions(m, newdata = d[11:15, ], variables = list(site = 0, treat = 0:1), by = "treat", vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, c(0.1232052, 0.2042907), tolerance = 1e-6)
+expect_equal(b$std.error, a$std.error)
+nd <- datagrid(newdata = d[11:15, ], site = 0, grid_type = "counterfactual")
+expect_error(avg_predictions(m, newdata = nd, variables = list(treat = 0:1), by = "treat", vcov = vcovUnconditional("HC0")), pattern = "unique row")
+# grid provenance: lost metadata and a different model data order
+nd <- datagrid(model = m, site = 0, grid_type = "counterfactual")
+expect_equal(avg_predictions(m, newdata = nd[11:15, ], vcov = vcovUnconditional("HC0"))$std.error, 0.1485237, tolerance = 1e-6)
+expect_error(avg_predictions(m, newdata = nd[11:15, names(nd)], vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+m2 <- lm(y ~ age * site + treat, d[order(-d$site), ])
+expect_error(avg_predictions(m2, newdata = nd[11:15, ], vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+# filtered grids: trusted ids work, stripped metadata errors
+nd <- datagrid(model = m, site = 0:1, grid_type = "counterfactual")
+keep <- nd$rowidcf %in% 11:15 & nd$site == (nd$age >= 23)
+expect_equal(avg_predictions(m, newdata = nd[keep, ], vcov = vcovUnconditional("HC0"))$std.error, 0.1389901, tolerance = 1e-6)
+expect_error(avg_predictions(m, newdata = nd[keep, names(nd)], vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+# nested datagrid() calls keep the variables overwritten by the earlier grid
+a <- datagrid(model = m, site = 0, grid_type = "counterfactual")[11:15, ]
+b <- datagrid(newdata = a, treat = 0:1, grid_type = "counterfactual")
+expect_equal(attr(b, "variable_names_datagrid"), c("site", "treat"))
+expect_error(avg_predictions(m, newdata = b, by = "treat", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+# nested grids built after the earlier metadata was stripped are refused
+b <- datagrid(newdata = a[, setdiff(names(a), "rowid")], treat = 0:1, grid_type = "counterfactual")
+expect_error(avg_predictions(m, newdata = b, by = "treat", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+# exact matching: large values a few units apart are distinct rows
+d <- data.frame(time = 1700000000 + 0:19, y = rep(0:1, each = 10))
+m <- lm(y ~ I(time - 1700000000), d)
+a <- avg_predictions(m, newdata = d[6:10, ], vcov = vcovUnconditional("HC0"))
+b <- avg_predictions(m, newdata = d[10:6, ], vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, 0.06785821, tolerance = 1e-6)
+expect_equal(b$std.error, a$std.error)
+# date-times compare by value across the daylight-saving fallback
+d <- data.frame(
+    time = as.POSIXct(1730610000 + (0:19) * 720, origin = "1970-01-01", tz = "America/New_York"),
+    y = rep(0:1, each = 10))
+m <- lm(y ~ I(as.numeric(time) - 1730610000), d)
+a <- avg_predictions(m, newdata = d[6:10, ], vcov = vcovUnconditional("HC0"))
+b <- avg_predictions(m, newdata = d[10:6, ], vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, 0.06785821, tolerance = 1e-6)
+expect_equal(b$std.error, a$std.error)
+# durations compare in common units
+d <- data.frame(t = as.difftime(c(1:5, 60 * (1:5)), units = "secs"), y = rep(c(0, 0, 0, 1, 1), 2))
+m <- lm(y ~ I(as.numeric(t, units = "secs")), d)
+z <- d[6:10, ]
+a <- avg_predictions(m, newdata = z, vcov = vcovUnconditional("HC0"))
+units(z$t) <- "mins"
+b <- avg_predictions(m, newdata = z, vcov = vcovUnconditional("HC0"))
+expect_equal(a$std.error, 0.2009931, tolerance = 1e-6)
+expect_equal(b$std.error, a$std.error)
+# unfamiliar classes compare with their attributes (e.g., measurement units)
+same <- marginaleffects:::same_unconditional_values
+len <- function(x, unit) structure(x, class = "mylength", unit = unit)
+expect_true(same(len(1:3, "m"), len(1:3, "m")))
+expect_false(same(len(1:3, "m"), len(1:3, "km")))
+expect_false(same(as.difftime(1:3, units = "secs"), as.difftime(1:3, units = "mins")))
+expect_true(same(as.difftime(60, units = "secs"), as.difftime(1, units = "mins")))
+expect_false(same(c(1700000000, 1700000001), c(1700000000, 1700000002)))
+expect_true(same(c(1, NA), c(1, NA)))
+expect_false(same(c(1, NA), c(1, 2)))
+# cluster labels supplied through newdata follow the model-data rows
+d <- mtcars[, c("mpg", "wt", "am")]
+m <- lm(mpg ~ wt * am, d)
+z <- transform(d, cyl = mtcars$cyl)
+v <- vcovUnconditional("HC0", cluster = ~cyl)
+a <- avg_predictions(m, newdata = z, vcov = v)
+b <- avg_predictions(m, newdata = z[order(z$wt), ], vcov = v)
+expect_equal(a$std.error, 3.849331, tolerance = 1e-6)
+expect_equal(b$std.error, a$std.error)
+# a cluster column named like an internal variable does not shadow the row ids
+z <- transform(d, ids = mtcars$cyl)
+a <- avg_predictions(m, newdata = z[order(z$wt), ], vcov = vcovUnconditional("HC0", cluster = ~ids))
+expect_equal(a$std.error, 3.849331, tolerance = 1e-6)

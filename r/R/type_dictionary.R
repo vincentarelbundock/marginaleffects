@@ -53,6 +53,8 @@ crch,response
 crch,location
 crch,scale
 crch,density
+crch,probability
+crch,quantile
 DirichletRegModel,response
 hetprob,pr
 hetprob,xb

@@ -182,6 +182,17 @@ hypotheses <- function(
 
     # Early returns for special cases - removed mice check, moved later
 
+    # Issue #1803: raw Bayesian models returned posterior medians without
+    # uncertainty (or one row per draw), and `equivalence` silently used the
+    # frequentist test. Applying hypotheses to posterior draws of the
+    # coefficients is not supported.
+    # (`bart` models raise their own error later.)
+    if (inherits(model, c("brmsfit", "stanreg"))) {
+        stop_sprintf(
+            "The `hypotheses()` function does not support Bayesian model objects directly. Use the `hypothesis` argument of `predictions()`, `comparisons()`, or `slopes()`, or process posterior draws manually (e.g., with `get_draws()`)."
+        )
+    }
+
     if (!isFALSE(joint)) {
         return(joint_test(
             object = model,
@@ -195,6 +206,7 @@ hypotheses <- function(
 
     # Handle marginaleffects objects vs regular models
     if (inherits(model, internal_classes)) {
+        check_inference_available(model)
         mfx <- components(model, "all")
         if (!is.null(mfx) && !is.null(mfx@draws)) {
             stop_sprintf(

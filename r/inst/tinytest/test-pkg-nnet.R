@@ -171,6 +171,25 @@ p <- predictions(fit_multinom, newdata = datagrid(x = unique), type = "latent")
 expect_inherits(p, "predictions")
 
 
+# Issue #1803: binary latent predictions and slopes collapsed to zero
+mod <- nnet::multinom(factor(am) ~ wt, data = mtcars, trace = FALSE)
+nd <- mtcars[1:3, ]
+eta <- unname(qlogis(predict(mod, nd, type = "probs")) / 2)
+p <- predictions(mod, newdata = nd, type = "latent")
+expect_equal(as.character(p$group), rep(c("0", "1"), each = 3))
+expect_equivalent(p$estimate[p$group == "0"], -eta, tolerance = 1e-6)
+expect_equivalent(p$estimate[p$group == "1"], eta, tolerance = 1e-6)
+expect_equivalent(
+    p$estimate[p$group == "0"] + p$estimate[p$group == "1"],
+    rep(0, 3),
+    tolerance = 1e-8
+)
+s <- avg_slopes(mod, type = "latent")
+b <- unname(coef(mod)["wt"])
+expect_equivalent(s$estimate[s$group == "0"], -b / 2, tolerance = 1e-4)
+expect_equivalent(s$estimate[s$group == "1"], b / 2, tolerance = 1e-4)
+
+
 # Issue #482: sum of predicted probabilities
 mod <- nnet::multinom(factor(cyl) ~ mpg + am, data = mtcars, trace = FALSE)
 by <- data.frame(

@@ -596,6 +596,9 @@ string or list of strings indicating the method to use to for the numeric differ
 </li>
 <li> Extra arguments can be specified by passing a list to the <code>numDeriv</code> argument, with the name of the method first and named arguments following, ex: <code>numderiv=list("fdcenter", eps = 1e-5)</code>. When an unknown argument is used, <code>marginaleffects</code> prints the list of valid arguments for each method.
 
+</li>
+<li> Elasticities and semi-elasticities (<code>slope = "eyex"</code>, <code>"eydx"</code>, <code>"dyex"</code>) are computed with nested finite differences. When predictions are very large relative to their variation (e.g., an outcome with a huge constant offset), the default step can produce inaccurate standard errors; try a larger step such as <code>numderiv = list("fdcenter", eps = 0.1)</code>, or rescale the outcome.
+
 </li></ul>
 </td></tr>
 <tr><td style = "white-space: collapse; font-family: monospace; vertical-align: top"><code id="...">...</code></td>
@@ -1211,7 +1214,7 @@ Some of the most common <code>type</code> values are:
 </tr>
 <tr>
  <td style="text-align: left;">
-   crch </td><td style="text-align: left;"> response, location, scale, density </td>
+   crch </td><td style="text-align: left;"> response, location, scale, density, probability, quantile </td>
 </tr>
 <tr>
  <td style="text-align: left;">

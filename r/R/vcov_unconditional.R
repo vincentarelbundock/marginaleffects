@@ -181,7 +181,8 @@ plan_unconditional_se <- function(
         modeldata = modeldata,
         n = n,
         n_estimates = nrow(estimates),
-        allow_mismatch = allow_mismatch
+        allow_mismatch = allow_mismatch,
+        trusted = tryCatch(mfx@id_provenance, error = function(e) character())
     )
 
     # Derivative of every final estimand with respect to beta. This includes
@@ -398,6 +399,7 @@ get_unconditional_comparison_base <- function(plan, model, rowid, n) {
 
         est[g$out_idx] <- con
         if (length(con) == length(g$idx)) {
+            check_unconditional_row_local(g, con, hi = hi, lo = lo, y = y)
             est_rowid[g$out_idx] <- rowid[g$idx]
         } else if (length(con) == 1L && length(g$idx) > 1L) {
             phi[, g$out_idx] <- get_unconditional_scalar_comparison_phi(
@@ -418,6 +420,61 @@ get_unconditional_comparison_base <- function(plan, model, rowid, n) {
     }
 
     list(estimate = est, rowid = est_rowid, phi = phi)
+}
+
+
+# Issue #1803: unit-level influence assumes each output of a vector-valued
+# comparison depends only on its own row. A custom function such as
+# `function(hi, lo) hi - lo - mean(hi - lo)` uses the whole sample, and the
+# resulting standard errors were wrong. Built-in unit-level comparisons are
+# row-local. A row-local custom function gives the same values when evaluated
+# on any subset of rows, so we check single rows (all of them in groups of up
+# to 200 rows) and interleaved subsets, and that reversing the rows reverses
+# the output. This is a heuristic: it cannot rule out every dependence.
+check_unconditional_row_local <- function(g, con, hi, lo, y) {
+    if (!is.na(g$fun_key %||% NA_character_) || length(g$idx) < 2L) {
+        return(invisible(NULL))
+    }
+    ng <- length(g$idx)
+    h0 <- hi[g$idx]
+    l0 <- lo[g$idx]
+    y0 <- if (isTRUE(g$uses_y)) y[g$idx] else NULL
+    reeval <- function(keep) {
+        args <- lapply(g$args, subset_unconditional_delete_one_arg, keep = keep, n = ng)
+        args$hi <- h0[keep]
+        args$lo <- l0[keep]
+        if (!is.null(y0)) {
+            args$y <- y0[keep]
+        }
+        tryCatch(as.numeric(do_call(g$fun, args)), error = function(e) NULL)
+    }
+    same <- function(a, b) {
+        length(a) == length(b) && isTRUE(all.equal(a, as.numeric(b), tolerance = 1e-8))
+    }
+    ok <- same(reeval(rev(seq_len(ng))), rev(con))
+    # small groups: every row alone; large groups: 20 rows alone, plus
+    # interleaved subsets that separate rows whose influence could cancel
+    probes <- if (ng <= 200L) {
+        as.list(seq_len(ng))
+    } else {
+        single <- as.list(unique(round(seq(1, ng, length.out = 20L))))
+        interleaved <- unlist(lapply(c(2L, 3L, 5L, 7L), function(k) {
+            lapply(seq_len(k) - 1L, function(r) which(seq_len(ng) %% k == r))
+        }), recursive = FALSE)
+        c(single, interleaved)
+    }
+    for (keep in probes) {
+        if (!ok) {
+            break
+        }
+        ok <- same(reeval(keep), con[keep])
+    }
+    if (!ok) {
+        stop_sprintf(
+            "`vcov = \"unconditional\"` requires a custom `comparison` function to return either a single value, or one value per row computed from that row only. This function's output for one row depends on other rows (e.g., through `mean()`). Return a single summary value instead, or use a bootstrap method."
+        )
+    }
+    invisible(NULL)
 }
 
 
@@ -453,6 +510,7 @@ get_unconditional_scalar_comparison_phi <- function(group, hi, lo, y, rowid, n) 
         group = group,
         hi = hi,
         lo = lo,
+        y = y,
         rowid = rowid,
         n = n
     )
@@ -516,29 +574,56 @@ get_unconditional_known_scalar_comparison_phi <- function(
     hi,
     lo,
     rowid,
-    n) {
+    n,
+    y = NULL) {
 
     key <- group$fun_key
+    # Issue #1803: slope averages are (weighted) means of unit-level slopes.
+    # The delete-one fallback renormalized by the remaining weight, which is
+    # wrong with unequal weights.
+    mean_keys <- c("dydxavg", "eyexavg", "eydxavg", "dyexavg", "expdydxavg")
+    mean_keys <- c(mean_keys, paste0(mean_keys, "wts"))
     supported <- c(
         "differenceavg", "differenceavgwts",
         "ratioavg", "ratioavgwts",
         "lnratioavg", "lnratioavgwts",
         "lnoravg", "lnoravgwts",
-        "liftavg", "liftavgwts"
+        "liftavg", "liftavgwts",
+        mean_keys
     )
     if (length(key) != 1L || is.na(key) || !key %in% supported) {
         return(NULL)
     }
 
     idx <- group$idx
-    hi <- hi[idx]
-    lo <- lo[idx]
     rid <- rowid[idx]
     weighted <- endsWith(key, "wts")
     w <- if (weighted) group$args$w else rep(1, length(idx))
     if (length(w) != length(idx) || anyNA(w) || !all(is.finite(w)) || sum(w) == 0) {
         return(NULL)
     }
+
+    if (key %in% mean_keys) {
+        unit_fun <- comparison_function_dict[[sub("avg(wts)?$", "", key)]]
+        args <- group$args
+        args$w <- NULL
+        args$hi <- hi[idx]
+        args$lo <- lo[idx]
+        if (isTRUE(group$uses_y)) {
+            args$y <- y[idx]
+        }
+        args <- args[intersect(names(args), names(formals(unit_fun)))]
+        u <- tryCatch(do_call(unit_fun, args), error = function(e) NULL)
+        if (length(u) != length(idx) || !all(is.finite(u))) {
+            return(NULL)
+        }
+        unit_phi <- u - sum(w * u) / sum(w)
+        contribution <- n * w / sum(w) * unit_phi
+        return(rowsum_unconditional(contribution, rid, n))
+    }
+
+    hi <- hi[idx]
+    lo <- lo[idx]
 
     mean_hi <- sum(w * hi) / sum(w)
     mean_lo <- sum(w * lo) / sum(w)
@@ -967,6 +1052,68 @@ unconditional_df_has_finite <- function(df) {
 
 
 # Apply the multivariate delta method after a user-requested transformation.
+transform_function <- function(transform) {
+    if (is.function(transform)) {
+        return(transform)
+    }
+    if (is.null(transform) || is.null(transform[[1]])) {
+        return(NULL)
+    }
+    transform[[1]]
+}
+
+
+# Issue #1803: backtransform() moves estimates to the transformed scale, so the
+# stored jacobian must follow, or vcov() and hypotheses() pair transformed
+# estimates with an untransformed covariance. With elementwise transforms,
+# which endpoint-transformed confidence intervals already assume, the
+# transform's jacobian is diagonal: scale each row of J by g'(estimate).
+# When the derivative is not finite, block covariance-based inference rather
+# than return wrong or NaN standard errors.
+update_jacobian_transform <- function(mfx, estimate, transform) {
+    transform <- transform_function(transform)
+    J <- mfx@jacobian
+    if (is.null(transform) || is.null(J) || is.null(estimate)) {
+        return(mfx)
+    }
+    # the unconditional path already transformed the covariance matrix
+    vcov_type <- tryCatch(mfx@vcov_type, error = function(e) "")
+    if (isTRUE(grepl("^Unconditional", vcov_type))) {
+        return(mfx)
+    }
+    estimate <- as.numeric(estimate)
+    if (!isTRUE(nrow(J) == length(estimate))) {
+        return(mfx)
+    }
+
+    g <- function(x) {
+        out <- tryCatch(suppressWarnings(as.numeric(transform(x))), error = function(e) NULL)
+        if (length(out) != length(x)) rep(NA_real_, length(x)) else out
+    }
+    h <- .Machine$double.eps^(1 / 3) * pmax(abs(estimate), 1)
+    h <- (estimate + h) - estimate
+    d <- (g(estimate + h) - g(estimate - h)) / (2 * h)
+    # the central step can leave the domain (e.g., log near zero)
+    bad <- !is.finite(d)
+    if (any(bad)) {
+        d[bad] <- ((g(estimate + h) - g(estimate)) / h)[bad]
+    }
+
+    if (all(is.finite(d))) {
+        mfx@jacobian <- J * d
+    } else {
+        mfx@jacobian <- NULL
+        mfx@inference_unavailable <- paste(
+            "Covariance-based inference is unavailable because the `transform`",
+            "function could not be differentiated at every estimate. Specify",
+            "`hypothesis` in the original call, or use `type = \"response\"`",
+            "instead of transforming the estimates."
+        )
+    }
+    mfx
+}
+
+
 # If g maps the estimate vector to a transformed vector and H is its Jacobian,
 # this replaces V with H V H'. The saved unconditional covariance must be
 # transformed here because finalize_estimates() otherwise transforms only the

@@ -35,6 +35,30 @@ get_modeldata <- function(model, ...) {
             ),
             error = function(e) NULL
         )
+        # Issue #1803: insight re-evaluates `subset` with base::subset(), which
+        # fails for index subsets such as `1:10`, and then returns the full
+        # data. Recover the fitted rows when the model stores its frame;
+        # otherwise warn every time, because the default `newdata` would
+        # include observations that were not used in fitting.
+        subset_warning <- grepl(
+            "could not retrieve the subset",
+            gsub("[[:space:]]+", " ", insight_warnings),
+            fixed = TRUE
+        )
+        if (!is.null(modeldata) && any(subset_warning)) {
+            insight_warnings <- insight_warnings[!subset_warning]
+            recovered <- recover_fitted_rows(model, modeldata)
+            if (is.null(recovered)) {
+                warning(paste(
+                    "The subset of observations used to fit this model could not be",
+                    "recovered reliably. Default predictions may include observations",
+                    "not used in fitting. Supply `newdata` or use `set_modeldata()`."
+                ), call. = FALSE)
+            } else {
+                modeldata <- recovered
+            }
+        }
+
         # If insight raised warnings, re-emit once with recommendation
         if (!is.null(modeldata) && length(insight_warnings) > 0) {
             msg <- paste(
@@ -56,6 +80,35 @@ get_modeldata <- function(model, ...) {
     modeldata <- data.table::copy(modeldata)
     data.table::setDF(modeldata)
     return(modeldata)
+}
+
+
+# Match the row names of the model frame stored by lm(), glm() and similar
+# models (no model.frame() call) to the recovered data. Return NULL unless the
+# match is complete, unique, a proper subset, and consistent with the values of
+# shared columns.
+recover_fitted_rows <- function(model, modeldata) {
+    mf <- tryCatch(model[["model"]], error = function(e) NULL)
+    # cheap exit when every row was used (e.g., most bootstrap refits)
+    if (!is.data.frame(mf) || nrow(mf) == 0 || nrow(mf) >= nrow(modeldata)) {
+        return(NULL)
+    }
+    modeldata <- as.data.frame(modeldata)
+    idx <- match(row.names(mf), row.names(modeldata))
+    if (anyNA(idx) || anyDuplicated(idx) > 0 || length(idx) >= nrow(modeldata)) {
+        return(NULL)
+    }
+    out <- modeldata[idx, , drop = FALSE]
+    for (col in intersect(colnames(mf), colnames(out))) {
+        a <- mf[[col]]
+        b <- out[[col]]
+        if (is.atomic(a) && is.null(dim(a)) && is.atomic(b) && is.null(dim(b))) {
+            if (!isTRUE(all.equal(as.vector(a), as.vector(b), check.attributes = FALSE))) {
+                return(NULL)
+            }
+        }
+    }
+    out
 }
 
 

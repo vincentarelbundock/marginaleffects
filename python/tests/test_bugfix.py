@@ -41,3 +41,152 @@ def test_issue_1724():
         f"Fresh-process import of `datagrid` failed.\n"
         f"stdout: {result.stdout}\nstderr: {result.stderr}"
     )
+
+
+def test_issue_1803_singleton_groups_and_contrast_labels():
+    # Issue #1803: groups with a single estimate gave NaN, Inf, or errors;
+    # contrast labels that collided were averaged together
+    import polars as pl
+    import pytest
+    import statsmodels.formula.api as smf
+
+    from marginaleffects import avg_comparisons, avg_predictions
+
+    d = pl.read_csv("tests/data/mtcars.csv").with_columns(
+        pl.col("cyl").cast(pl.Utf8).cast(pl.Enum(["4", "6", "8"]))
+    )
+    m = smf.ols("mpg ~ hp * C(cyl) + am", data=d.to_pandas()).fit()
+    d2 = d.filter(~((pl.col("cyl") == "8") & (pl.col("am") == 1)))
+    for h in [
+        "~ reference | cyl",
+        "~ trt_vs_ctrl | cyl",
+        "~ meanotherdev | cyl",
+        "~ poly | cyl",
+        "~ helmert | cyl",
+    ]:
+        p = avg_predictions(m, by=["cyl", "am"], newdata=d2, hypothesis=h)
+        assert set(p["cyl"].cast(pl.Utf8).to_list()) == {"4", "6"}
+        assert p["estimate"].is_finite().all()
+    # values from R
+    p = avg_predictions(m, by=["cyl", "am"], newdata=d2, hypothesis="~ poly | cyl")
+    assert p["estimate"].to_list() == pytest.approx([2.850417, 2.204525], rel=1e-5)
+    with pytest.raises(ValueError, match="produced no estimates"):
+        avg_predictions(
+            m,
+            by=["cyl", "am"],
+            newdata=d2.filter(pl.col("am") == 0),
+            hypothesis="~ reference | cyl",
+        )
+
+    lev = ["c", "b - c", "a", "a - b"]
+    d = pl.DataFrame({"f": lev * 2, "y": [0.0, 1, 4, 10] * 2}).with_columns(
+        pl.col("f").cast(pl.Enum(lev))
+    )
+    m = smf.ols("y ~ f", data=d.to_pandas()).fit()
+    a = avg_comparisons(m, variables={"f": "pairwise"})
+    assert a.height == 6
+    assert a["contrast"].n_unique() == 6
+    assert sorted(a["estimate"].to_list()) == pytest.approx([1, 3, 4, 6, 9, 10])
+
+
+def test_issue_1803_unconditional_weighted_slopes():
+    # Issue #1803: unequal weights distorted unconditional slope SEs; values
+    # match the direct influence calculation in R
+    import polars as pl
+    import pytest
+    import statsmodels.formula.api as smf
+
+    from marginaleffects import avg_slopes
+    from marginaleffects.inference.unconditional import vcovUnconditional
+
+    d = pl.read_csv("tests/data/mtcars.csv").with_columns(
+        w=pl.Series([1000.0] + [1.0] * 31)
+    )
+    m = smf.ols("mpg ~ wt * hp", data=d.to_pandas()).fit()
+    v = vcovUnconditional()
+    s = avg_slopes(m, variables="wt", wts="w", vcov=v)
+    assert s["std_error"][0] == pytest.approx(0.6010491, rel=1e-6)
+    s = avg_slopes(m, variables="wt", wts="w", vcov=v, slope="dyex")
+    assert s["std_error"][0] == pytest.approx(1.573097, rel=1e-6)
+
+
+def test_issue_1803_unconditional_row_local_custom_comparison():
+    # Issue #1803: vector-valued custom comparisons that depend on other rows
+    # gave wrong unconditional SEs; they now raise an error
+    import polars as pl
+    import pytest
+    import statsmodels.formula.api as smf
+
+    from marginaleffects import avg_comparisons
+    from marginaleffects.inference.unconditional import vcovUnconditional
+
+    d = pl.read_csv("tests/data/mtcars.csv")
+    m = smf.ols("mpg ~ wt * hp", data=d.to_pandas()).fit()
+    v = vcovUnconditional()
+    a = avg_comparisons(m, variables="wt", comparison=lambda hi, lo: hi - lo, vcov=v)
+    assert a["std_error"][0] == pytest.approx(0.501716, rel=1e-5)
+    with pytest.raises(ValueError, match="single value"):
+        avg_comparisons(
+            m,
+            variables="wt",
+            comparison=lambda hi, lo: hi - lo - (hi - lo).mean(),
+            vcov=v,
+        )
+
+
+def test_issue_1803_unconditional_value_matching_and_row_local():
+    # Issue #1803: duplicates elsewhere in the model data no longer block value
+    # matching; dependence through extra arguments is detected
+    import numpy as np
+    import polars as pl
+    import pytest
+    import statsmodels.formula.api as smf
+
+    from marginaleffects import avg_comparisons, avg_slopes
+    from marginaleffects.inference.unconditional import vcovUnconditional
+
+    d = pl.read_csv("tests/data/mtcars.csv").with_columns(x=pl.col("wt"))
+    m = smf.ols("mpg ~ x + I(x**2)", data=d.to_pandas()).fit()
+    i = [29, 30, 31]
+    full = avg_slopes(m, newdata=d[i], variables="x", vcov=vcovUnconditional())
+    sub = avg_slopes(
+        m, newdata=d[i].select("x", "am"), variables="x", vcov=vcovUnconditional()
+    )
+    assert sub["std_error"][0] == pytest.approx(full["std_error"][0])
+
+    m = smf.ols("mpg ~ wt * hp", data=d.to_pandas()).fit()
+    w = np.ones(32)
+    w[[0, 15, 31]] = 0
+    dd = d.with_columns(w=pl.Series(w))
+    with pytest.raises(ValueError, match="single value"):
+        avg_comparisons(
+            m,
+            variables="wt",
+            comparison=lambda hi, lo, x: hi - lo + x - x.mean(),
+            newdata=dd,
+            vcov=vcovUnconditional(),
+        )
+
+
+def test_issue_1803_unconditional_row_local_cancelling_rows():
+    # Issue #1803: rows whose influence cancels are still detected
+    import numpy as np
+    import polars as pl
+    import pytest
+    import statsmodels.formula.api as smf
+
+    from marginaleffects import avg_comparisons
+    from marginaleffects.inference.unconditional import vcovUnconditional
+
+    hp = np.full(32, 100.0)
+    hp[[1, 4]] = [50.0, 150.0]
+    d = pl.read_csv("tests/data/mtcars.csv").with_columns(hp=pl.Series(hp))
+    m = smf.ols("mpg ~ wt * hp", data=d.to_pandas()).fit()
+    with pytest.raises(ValueError, match="single value"):
+        avg_comparisons(
+            m,
+            variables="wt",
+            comparison=lambda hi, lo: hi - lo - (hi - lo).mean(),
+            newdata=d,
+            vcov=vcovUnconditional(),
+        )
