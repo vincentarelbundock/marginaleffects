@@ -107,12 +107,15 @@ expect_equivalent(mm$std.error, em$std.error, tolerance = 0.01)
 
 
 # Issue #933
+# The response differs across species, so the variance of the random intercepts
+# is estimated away from zero. With a simulated response unrelated to the
+# groups, nlme::lme() failed at random: "system is computationally singular".
 dat <- get_dataset("penguins", "palmerpenguins")
 dat <- dat |>
-    transform(prop = rBE(nrow(dat), mu = 0.5, sigma = 0.2)) |>
+    transform(prop = bill_depth_mm / bill_length_mm) |>
     na.omit()
 mod <- gamlss::gamlss(
-    prop ~ sex * body_mass_g + year + re(random = list(~ 1 | species, ~ 1 | island)),
+    prop ~ sex * body_mass_g + factor(year) + re(random = ~ 1 | species),
     family = BE(),
     data = dat,
     trace = FALSE
