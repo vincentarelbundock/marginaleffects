@@ -491,20 +491,29 @@ def _match_columns(source, modeldata):
 def _columns_agree(source, modeldata, common, candidate) -> bool:
     """Do the evaluation rows really hold the model data at `candidate`?"""
     for column in common:
-        left = source[column].to_numpy()
-        right = modeldata[column].to_numpy()[candidate]
-        # Exact equality: a relative tolerance treats distinct large values
-        # (e.g., Unix timestamps seconds apart) as equal (issue #1803).
-        # Integers are compared as integers: beyond 2**53, distinct values
-        # share a double-precision representation.
-        if left.dtype.kind == "f" or right.dtype.kind == "f":
-            left = left.astype(float)
-            right = right.astype(float)
-            if not np.array_equal(left, right, equal_nan=True):
+        left = _missing_as_null(source[column])
+        right = _missing_as_null(modeldata[column].gather(candidate))
+        # Exact equality (issue #1803): a relative tolerance treats distinct
+        # large values (e.g., Unix timestamps seconds apart) as equal, and so
+        # does a detour through doubles for integers beyond 2**53 (NumPy holds
+        # a nullable integer column as doubles). Columns of different types
+        # are equal only if converting one to the other loses nothing.
+        try:
+            if left.dtype != right.dtype:
+                converted = left.cast(right.dtype, strict=True)
+                restored = converted.cast(left.dtype, strict=True)
+                if not restored.eq_missing(left).all():
+                    return False
+                left = converted
+            if not left.eq_missing(right).all():
                 return False
-        elif not np.array_equal(left, right):
+        except pl.exceptions.PolarsError:
             return False
     return True
+
+
+def _missing_as_null(series):
+    return series.fill_nan(None) if series.dtype.is_float() else series
 
 
 def _match_source(source, modeldata, common):
@@ -537,14 +546,20 @@ def _match_source(source, modeldata, common):
         pl.Series("_unconditional_rowid", range(keys.height), dtype=pl.Int64)
     )
     matched = (
-        source.select(common).with_columns(casts).join(keys, on=common, how="left")
+        source.select(common)
+        .with_columns(casts)
+        .join(keys, on=common, how="left", nulls_equal=True)
     )
     if matched.height != source.height:
         return None
     out = matched["_unconditional_rowid"]
     if out.null_count() > 0:
         return None
-    return out.to_numpy().astype(int)
+    out = out.to_numpy().astype(int)
+    # a cast above can lose information (2.5 becomes 2): compare the rows
+    if not _columns_agree(source, modeldata, common, out):
+        return None
+    return out
 
 
 def resolve_rowid(plan, modeldata, n):

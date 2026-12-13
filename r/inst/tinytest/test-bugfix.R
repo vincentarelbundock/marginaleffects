@@ -1987,3 +1987,108 @@ m <- lm(mpg ~ wt + hp, mtcars)
 p <- predictions(m, transform = function(x) x - mean(x))
 expect_error(vcov(p), pattern = "elementwise")
 expect_equal(dim(vcov(predictions(m, transform = exp))), c(32L, 32L))
+
+# Issue #1803, Roborev review of the fixes above
+
+# a `transform` which uses another estimate is detected wherever that estimate is
+m <- lm(mpg ~ wt + hp, mtcars)
+for (n in 2:5) {
+    for (k in seq_len(n)) {
+        p <- predictions(m, newdata = mtcars[seq_len(n), ], transform = function(x) x - x[k])
+        expect_error(vcov(p), pattern = "elementwise")
+    }
+    p <- predictions(m, newdata = mtcars[seq_len(n), ], transform = exp)
+    expect_equal(dim(vcov(p)), c(n, n))
+}
+
+# rows with equal estimates: a permutation is not a relabelling
+p <- avg_predictions(lm(mpg ~ wt + factor(cyl), mtcars), by = "cyl")
+mfx <- attr(p, "marginaleffects")
+p$estimate[2] <- mfx@row_keys$estimate[2] <- p$estimate[1]
+attr(p, "marginaleffects") <- mfx
+expect_equal(dim(vcov(p)), c(3L, 3L))
+expect_error(vcov(p[c(2, 1, 3), ]), pattern = "subset or reordered")
+q <- p
+q$cyl <- c("four", "six", "eight")
+expect_equal(dim(vcov(q)), c(3L, 3L))
+
+# imputations with different levels of a numeric variable are not pooled
+if (requireNamespace("mice", quietly = TRUE)) {
+    set.seed(1)
+    d1 <- data.frame(x = rep(c(1, 2, 3), 20), z = rnorm(60))
+    d1$y <- d1$x + d1$z + rnorm(60)
+    d2 <- d1
+    d2$x[d2$x == 3] <- 4
+    mira <- mice::as.mira(list(lm(y ~ x + z, d1), lm(y ~ x + z, d2)))
+    expect_error(avg_predictions(mira, variables = "x"), pattern = "differ across imputations")
+    mira <- mice::as.mira(list(lm(y ~ x + z, d1), lm(y ~ x + z, d1[60:1, ])))
+    expect_equal(avg_predictions(mira, variables = "x")$x, c(1, 2, 3))
+}
+
+# bootstrap refits never apply a `subset` again to the fitted rows
+m0 <- lm(mpg ~ wt + hp, mtcars[11:32, ])
+m1 <- lm(mpg ~ wt + hp, mtcars, subset = seq_along(wt) > 10)
+for (method in c("boot", "rsample", "fwb")) {
+    if (requireNamespace(method, quietly = TRUE) && (method != "fwb" || packageVersion("fwb") > "0.5.0")) {
+        set.seed(1)
+        a <- inferences(avg_predictions(m1), method = method, R = 20)
+        set.seed(1)
+        b <- inferences(avg_predictions(m0), method = method, R = 20)
+        expect_equal(a$conf.low, b$conf.low)
+        expect_equal(a$conf.high, b$conf.high)
+    }
+}
+# a `subset` on a variable which is not in the model
+if (requireNamespace("boot", quietly = TRUE)) {
+    m0 <- lm(mpg ~ wt + hp, mtcars[mtcars$cyl == 4, ])
+    m1 <- lm(mpg ~ wt + hp, mtcars, subset = cyl == 4)
+    set.seed(1)
+    a <- inferences(avg_predictions(m1), method = "boot", R = 20)
+    set.seed(1)
+    b <- inferences(avg_predictions(m0), method = "boot", R = 20)
+    expect_equal(a$conf.low, b$conf.low)
+    expect_equal(a$conf.high, b$conf.high)
+}
+
+# a contrast stored in a row must not cancel when the estimates take equal steps
+m <- lm(mpg ~ 1, mtcars)
+p <- predictions(m, newdata = mtcars[1:6, ], transform = function(x) {
+    x[5] <- (x[1] - x[2]) - (x[3] - x[4])
+    x
+})
+expect_error(vcov(p), pattern = "elementwise")
+
+# a fixed grid which holds every observed value, one of them rare: resamples
+# without that value estimate the same quantities
+set.seed(1)
+d <- data.frame(x = c(rep(1:2, 20), 3), z = rnorm(41))
+d$y <- d$x + d$z + rnorm(41)
+m <- lm(y ~ x + z, d)
+if (requireNamespace("boot", quietly = TRUE)) {
+    set.seed(1)
+    b <- inferences(avg_predictions(m, variables = list(x = c(1, 2, 3))), method = "boot", R = 20)
+    expect_equal(nrow(b), 3L)
+    expect_false(anyNA(b$conf.low))
+}
+
+# observations with zero weights are fitted rows too
+d <- mtcars
+d$w <- 1
+d$w[15] <- 0
+m0 <- lm(mpg ~ wt + hp, d[11:32, ], weights = w)
+m1 <- lm(mpg ~ wt + hp, d, subset = seq_along(wt) > 10, weights = w)
+if (requireNamespace("boot", quietly = TRUE)) {
+    set.seed(1)
+    a <- inferences(avg_predictions(m1), method = "boot", R = 20)
+    set.seed(1)
+    b <- inferences(avg_predictions(m0), method = "boot", R = 20)
+    expect_equal(a$conf.low, b$conf.low)
+    expect_equal(a$conf.high, b$conf.high)
+}
+
+# a grouping column named like an argument of paste()
+d <- mtcars
+d$sep <- d$cyl
+p <- avg_predictions(lm(mpg ~ wt, d), by = "sep")
+p$sep <- c("a", "b", "c")
+expect_equal(dim(vcov(p)), c(3L, 3L))

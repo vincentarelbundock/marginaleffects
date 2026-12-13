@@ -109,7 +109,7 @@ process_imputation <- function(mfx) {
         class(mfxlist[[i]]) <- c("marginaleffects_mids", class(mfxlist[[i]]))
     }
 
-    aligned <- vapply(keylist, identical, logical(1), y = keylist[[1]])
+    aligned <- vapply(keylist, same_row_keys, logical(1), b = keylist[[1]])
     if (!all(aligned)) {
         stop_sprintf(paste(
             "The rows of the estimates differ across imputations, because",

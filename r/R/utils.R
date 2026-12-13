@@ -308,7 +308,8 @@ do_call <- function(what, args) {
 # Columns that identify what each row estimates. Combining estimates by
 # position (pooling imputations, bootstrap draws) is valid only if these are
 # identical across fits. Numeric grid values are excluded on purpose: means or
-# quantiles legitimately change across resamples.
+# quantiles legitimately change across resamples. A grid which holds every
+# observed value of a variable holds its levels, and these are kept.
 estimate_row_keys <- function(x) {
     mfx <- attr(x, "marginaleffects", exact = TRUE)
     by <- NULL
@@ -320,7 +321,14 @@ estimate_row_keys <- function(x) {
             grid <- c(grid, names(mfx@variables))
         }
         by <- mfx@variable_names_by
-        by <- by[!(by %in% grid & vapply(by, function(v) is.numeric(x[[v]]), logical(1)))]
+        position <- vapply(
+            by,
+            function(v) {
+                v %in% grid && is.numeric(x[[v]]) && !setequal(x[[v]], stats::na.omit(mfx@modeldata[[v]]))
+            },
+            logical(1)
+        )
+        by <- by[!position]
     }
     cols <- c(
         "rowid", "rowidcf", "term", "contrast", "group", "hypothesis",
@@ -333,11 +341,21 @@ estimate_row_keys <- function(x) {
 }
 
 
+# Two fits estimate the same rows when they hold as many rows and agree on the
+# key columns which both hold. A numeric grid variable is a key in one fit
+# only when its values are the observed values in that fit alone (e.g., a
+# fixed grid, and a resample which lacks one of the values).
+same_row_keys <- function(a, b) {
+    cols <- intersect(names(a$keys), names(b$keys))
+    identical(a$nrow, b$nrow) && identical(a$keys[cols], b$keys[cols])
+}
+
+
 # Issue #1803: boot::boot() silently recycles a shorter statistic vector, and
 # other bootstrap paths align draws by position. Stop when a resample returns
 # different estimands (e.g., a `by` group absent from the resample).
 check_bootstrap_rows <- function(result, expected) {
-    if (!identical(estimate_row_keys(result), expected)) {
+    if (!same_row_keys(estimate_row_keys(result), expected)) {
         stop_sprintf(paste(
             "A bootstrap resample returned different estimates or a different",
             "row order from the original data. This can happen when a group is",

@@ -1064,11 +1064,18 @@ update_jacobian_transform <- function(mfx, estimate, transform) {
 
     # A transform which is not elementwise (e.g., centering) has no diagonal
     # jacobian: shifting some estimates must leave the others unchanged.
+    # Splitting the positions on each binary digit, both ways, shifts every
+    # estimate at least once without each of the others. The shifts differ in
+    # size, so that those of a contrast (e.g., `x[1] - x[2]`) do not cancel.
     g0 <- g(estimate)
     n <- length(estimate)
-    for (moved in list(seq_len(n) %% 2 == 0, seq_len(n) <= n / 2)) {
+    shift <- h * (1 + abs(sin(seq_len(n))))
+    splits <- lapply(seq_len(ceiling(log2(max(n, 1)))), function(digit) {
+        bitwAnd(seq_len(n) - 1L, bitwShiftL(1L, digit - 1L)) > 0L
+    })
+    for (moved in c(splits, lapply(splits, `!`))) {
         shifted <- estimate
-        shifted[moved] <- shifted[moved] + h[moved]
+        shifted[moved] <- shifted[moved] + shift[moved]
         if (!identical(g(shifted)[!moved], g0[!moved])) {
             mfx@jacobian <- NULL
             mfx@inference_unavailable <- paste(

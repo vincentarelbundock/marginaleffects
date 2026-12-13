@@ -42,8 +42,11 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
         if (!is.call(call_model)) {
             call_model <- mfx@call_model
         }
+        # Issue #1803: see subset_already_applied()
+        drop_subset <- data_is_modeldata && subset_already_applied(call_model, model, mfx@modeldata)
         if (is.call(call_model)) {
-            for (arg in intersect(c("weights", "offset", "subset"), names(call_model))) {
+            args <- c("weights", "offset", if (!drop_subset) "subset")
+            for (arg in intersect(args, names(call_model))) {
                 vars <- all.vars(call_model[[arg]])
                 missing_vars <- setdiff(vars, colnames(data))
                 if (length(missing_vars) > 0) {
@@ -55,8 +58,6 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
                 }
             }
         }
-        # Issue #1803: see subset_is_positional()
-        drop_subset <- data_is_modeldata && subset_is_positional(call_model, model, mfx@modeldata)
         # Try stats::update first
         model <- tryCatch(
             if (drop_subset) {
@@ -141,18 +142,20 @@ refit.slopes <- refit.marginaleffects
 refit.hypotheses <- refit.marginaleffects
 
 
-# Issue #1803: the stored model data holds the fitted rows only. A `subset`
-# which selects rows by position (e.g., `subset = 11:30`) refers to the
-# original data, so it must not be applied again when the model is refit on
-# resampled or reweighted rows of the model data. A `subset` which refers to
-# variables (e.g., `subset = cyl == 4`) is kept.
-subset_is_positional <- function(call_model, model, modeldata) {
+# Issue #1803: the stored model data holds the fitted rows only, so the `subset`
+# of the model call is already applied to it. Applying it again to resampled
+# or reweighted rows of the model data is wrong when it selects rows by
+# position (`subset = 11:30`) or relative to the sample (`subset = x > mean(x)`),
+# and impossible when it uses a variable which is not in the model.
+subset_already_applied <- function(call_model, model, modeldata) {
     if (!is.call(call_model) || !"subset" %in% names(call_model)) {
         return(FALSE)
     }
-    if (length(all.vars(call_model[["subset"]])) > 0) {
-        return(FALSE)
-    }
     n <- tryCatch(stats::nobs(model), error = function(e) NA_integer_)
+    if (isTRUE(n == nrow(modeldata))) {
+        return(TRUE)
+    }
+    # nobs() leaves out the observations with zero weights
+    n <- tryCatch(nrow(stats::model.frame(model)), error = function(e) NA_integer_)
     isTRUE(n == nrow(modeldata))
 }

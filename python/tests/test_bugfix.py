@@ -199,3 +199,42 @@ def test_issue_1803_exact_match_of_large_integers():
     source = modeldata.reverse()
     assert _columns_agree(source, modeldata, ["id"], np.array([1, 0]))
     assert not _columns_agree(source, modeldata, ["id"], np.array([0, 1]))
+
+
+def test_issue_1803_exact_match_with_nulls_and_mixed_types():
+    from marginaleffects.inference.unconditional import _columns_agree
+
+    # a nullable integer column becomes doubles in NumPy
+    modeldata = pl.DataFrame(
+        {"id": pl.Series([2**53, 2**53 + 1, None], dtype=pl.Int64)}
+    )
+    source = pl.DataFrame({"id": pl.Series([2**53 + 1, 2**53, None], dtype=pl.Int64)})
+    assert _columns_agree(source, modeldata, ["id"], np.array([1, 0, 2]))
+    assert not _columns_agree(source, modeldata, ["id"], np.array([0, 1, 2]))
+
+    # an integer equals a float only when the float is that whole number
+    floats = pl.DataFrame({"id": pl.Series([2.0**53, 3.0, None], dtype=pl.Float64)})
+    ints = pl.DataFrame({"id": pl.Series([2**53 + 1, 3, None], dtype=pl.Int64)})
+    assert not _columns_agree(floats, ints, ["id"], np.array([0, 1, 2]))
+    assert not _columns_agree(ints, floats, ["id"], np.array([0, 1, 2]))
+    assert _columns_agree(floats[1:], ints, ["id"], np.array([1, 2]))
+    assert _columns_agree(ints[1:], floats, ["id"], np.array([1, 2]))
+    halves = pl.DataFrame({"id": [2.5]})
+    assert not _columns_agree(halves, pl.DataFrame({"id": [2]}), ["id"], np.array([0]))
+    assert not _columns_agree(pl.DataFrame({"id": [2]}), halves, ["id"], np.array([0]))
+
+
+def test_issue_1803_fallback_row_matching_is_exact():
+    from marginaleffects.inference.unconditional import _match_source
+
+    # a cast to the type of the model data must lose nothing
+    modeldata = pl.DataFrame({"id": [2, 3, 5], "z": [1.0, 2.0, 3.0]})
+    source = pl.DataFrame({"id": [2.5, 3.0, 5.0], "z": [1.0, 2.0, 3.0]})
+    assert _match_source(source, modeldata, ["id", "z"]) is None
+    source = pl.DataFrame({"id": [5.0, 2.0], "z": [3.0, 1.0]})
+    assert _match_source(source, modeldata, ["id", "z"]).tolist() == [2, 0]
+
+    # a missing value identifies a row too
+    modeldata = pl.DataFrame({"id": pl.Series([1, None, 3], dtype=pl.Int64)})
+    source = pl.DataFrame({"id": pl.Series([3, None, 1], dtype=pl.Int64)})
+    assert _match_source(source, modeldata, ["id"]).tolist() == [2, 1, 0]
