@@ -135,6 +135,7 @@
 #' + "fdcenter": finite difference method with central differences
 #' + "richardson": Richardson extrapolation method
 #' + Extra arguments can be specified by passing a list to the `numDeriv` argument, with the name of the method first and named arguments following, ex: `numderiv=list("fdcenter", eps = 1e-5)`. When an unknown argument is used, `marginaleffects` prints the list of valid arguments for each method.
+#' + Elasticities and semi-elasticities (`slope = "eyex"`, `"eydx"`, `"dyex"`) are computed with nested finite differences. When predictions are very large relative to their variation (e.g., an outcome with a huge constant offset), the default step can produce inaccurate standard errors; try a larger step such as `numderiv = list("fdcenter", eps = 0.1)`, or rescale the outcome.
 #' @param ... Additional arguments are passed to the `predict()` method
 #' supplied by the modeling package.These arguments are particularly useful
 #' for mixed-effects or bayesian models (see the online vignettes on the

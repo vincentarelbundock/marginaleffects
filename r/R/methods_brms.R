@@ -40,35 +40,41 @@ get_predict.brmsfit <- function(
         choices = c("response", "link", "prediction", "average")
     )
 
+    dots <- list(...)
+    # Issue #1803: `ndraws` makes brms sample random draws on every call, so
+    # the separate calls behind one estimate (e.g., the baseline of an
+    # elasticity) used unrelated draws. Resolve it to deterministic, evenly
+    # spaced `draw_ids`, shared by every call.
+    # (stanreg models share this method and do not take `ndraws`.) A request
+    # above the number of draws is left to brms, which rejects it.
+    if (
+        inherits(model, "brmsfit") &&
+            isTRUE(checkmate::check_count(dots[["ndraws"]], positive = TRUE)) &&
+            is.null(dots[["draw_ids"]]) &&
+            type != "average"
+    ) {
+        insight::check_if_installed("brms")
+        total <- brms::ndraws(model)
+        if (dots[["ndraws"]] < total) {
+            dots[["draw_ids"]] <- even_draw_ids(total, dots[["ndraws"]])
+            dots[["ndraws"]] <- NULL
+        } else if (dots[["ndraws"]] == total) {
+            dots[["ndraws"]] <- NULL
+        }
+    }
+
     if (type == "link") {
         insight::check_if_installed("rstantools")
-        draws <- rstantools::posterior_linpred(
-            model,
-            newdata = newdata,
-            ...
-        )
+        draws <- do.call(rstantools::posterior_linpred, c(list(model, newdata = newdata), dots))
     } else if (type == "response") {
         insight::check_if_installed("rstantools")
-        draws <- rstantools::posterior_epred(
-            model,
-            newdata = newdata,
-            ...
-        )
+        draws <- do.call(rstantools::posterior_epred, c(list(model, newdata = newdata), dots))
     } else if (type == "prediction") {
         insight::check_if_installed("rstantools")
-        draws <- rstantools::posterior_predict(
-            model,
-            newdata = newdata,
-            ...
-        )
+        draws <- do.call(rstantools::posterior_predict, c(list(model, newdata = newdata), dots))
     } else if (type == "average") {
         insight::check_if_installed("brms")
-        draws <- brms::pp_average(
-            model,
-            newdata = newdata,
-            summary = FALSE,
-            ...
-        )
+        draws <- do.call(brms::pp_average, c(list(model, newdata = newdata, summary = FALSE), dots))
     }
 
     # resp_subset sometimes causes dimension mismatch
@@ -169,4 +175,11 @@ get_vcov.brmsfit <- function(model, vcov = NULL, ...) {
     }
     sanitize_vcov(model, vcov)
     return(NULL)
+}
+
+
+# At most `n` evenly spaced draw indices out of `total`. Deterministic, so
+# that the calls predicting both sides of a contrast use the same draws.
+even_draw_ids <- function(total, n) {
+    unique(round(seq(1, total, length.out = n)))
 }

@@ -2,11 +2,13 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     insight::check_if_installed("fwb", minimum_version = "0.5.0")
 
     out <- x
+    expected <- estimate_row_keys(x)
     call_mfx <- mfx@call
     call_mfx[["vcov"]] <- FALSE
 
-    # Get modeldata from mfx object
-    modeldata <- mfx@modeldata
+    # Get modeldata from mfx object, without the hidden row id, which would
+    # become a regressor when the model is refit with a `y ~ .` formula
+    modeldata <- drop_modeldata_rowid(mfx@modeldata)
 
     # Ensure parameters are embedded in the call, not just references. The rows
     # `pad()` added for missing factor levels are left out: they are not rows
@@ -29,7 +31,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     if (fwb_is_averaged(mfx)) {
         idx <- fwb_row_index(mfx)
         if (is.null(idx)) {
-            msg <- "`inferences(method = \"fwb\")`: the rows of `newdata` are not rows of the data used to fit the model. The bootstrap weights are used to refit the model, but not to reweight the averaging over `newdata`, which is treated as fixed. To average over a subset of the model data, use `newdata = subset(...)`."
+            msg <- "`inferences(method = \"fwb\")`: the rows of `newdata` are not rows of the data used to fit the model. The bootstrap weights are used to refit the model, but not to reweight the averaging over `newdata`, which is treated as fixed. To average over a subset of the model data, use `newdata = subset(...)`. Build counterfactual grids with `datagrid(model = model, ...)` or with a `datagrid()` call in the `newdata` argument."
             warn_once(msg, "marginaleffects_fwb_newdata_fixed")
         }
     }
@@ -39,6 +41,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     }
 
     bootfun <- function(data, w, ...) {
+        caller <- parent.frame()
         # The averaging is reweighted by the random weights only: the model
         # weights enter the averaging through `wts`, as in the point estimate.
         w_fwb <- w
@@ -51,6 +54,9 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
         # weights correspond to; NA rows already dropped), in the formula
         # environment so function-local data and variables resolve.
         call_mod <- insight::get_call(mfx@model)
+        if (subset_already_applied(call_mod, mfx@model, modeldata)) {
+            call_mod[["subset"]] <- NULL
+        }
         call_mod[["weights"]] <- w
         if ("data" %in% names(call_mod)) {
             call_mod[["data"]] <- data
@@ -68,7 +74,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
             w_avg <- w_fwb[idx]
             call_mfx[["wts"]] <- if (is.null(wts_user)) w_avg else w_avg * wts_user
         }
-        boot_mfx <- eval.parent(call_mfx)
+        boot_mfx <- check_bootstrap_rows(eval(call_mfx, envir = caller), expected)
         return(boot_mfx$estimate)
     }
 
@@ -89,29 +95,56 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
 
     B <- do.call(fwb::fwb, args)
 
+    # Issue #1803: test against the user's null (e.g., `hypothesis = 20` or a
+    # ratio null of 1), not fwb's default of 0.
+    hypothesis_null <- mfx@hypothesis_null
+    if (!isTRUE(checkmate::check_number(hypothesis_null, finite = TRUE))) {
+        hypothesis_null <- 0
+    }
+    hypothesis_direction <- mfx@hypothesis_direction %||% "="
+
     # Extract SEs and CIs
-    fwb_summary <- tidy(summary(B, conf = conf_level, ci.type = conf_type, p.value = TRUE))
+    fwb_summary <- tidy(summary(
+        B,
+        conf = conf_level,
+        ci.type = conf_type,
+        p.value = TRUE,
+        null = hypothesis_null
+    ))
 
     out$std.error <- fwb_summary$std.error
     out$conf.low <- fwb_summary$conf.low
     out$conf.high <- fwb_summary$conf.high
 
-    cols <- setdiff(names(out), "df")
+    drop <- "df"
 
     if ("p.value" %in% names(fwb_summary)) {
-        out$p.value <- fwb_summary$p.value
-        out$s.value <- -log2(out$p.value)
+        p <- fwb_summary$p.value
+        # fwb p-values invert two-sided intervals. A one-sided p-value is only
+        # available from the Wald statistic; otherwise report NA for those rows.
+        direction <- rep_len(hypothesis_direction, length(p))
+        one_sided <- direction != "="
+        if (any(one_sided)) {
+            if ("statistic" %in% names(fwb_summary)) {
+                p[one_sided] <- p_value_direction(fwb_summary$statistic, direction)[one_sided]
+            } else {
+                p[one_sided] <- NA_real_
+            }
+        }
+        out$p.value <- p
+        out$s.value <- -log2(p)
     } else {
-        cols <- setdiff(cols, c("s.value", "p.value"))
+        drop <- c(drop, "s.value", "p.value")
     }
 
     if ("statistic" %in% names(fwb_summary)) {
         out$statistic <- fwb_summary$statistic
     } else {
-        cols <- setdiff(cols, "statistic")
+        drop <- c(drop, "statistic")
     }
 
-    out <- out[, cols, drop = FALSE]
+    # after adding the test columns, so they are kept when `x` had none
+    out <- out[, setdiff(names(out), drop), drop = FALSE]
 
     mfx@draws <- t(B$t)
     mfx@inferences <- B
@@ -134,33 +167,14 @@ fwb_is_averaged <- function(mfx) {
 
 
 # Map each row of `newdata` to its row in the model data, or return NULL when
-# some rows of `newdata` are not rows of the model data. The rows `pad()`
-# added are left out, as in the call `inferences_fwb()` replays. See
-# `match_modelrows()`. Candidates: the map recorded for a `subset()` or
-# `filter()` call, `rowidcf` in a counterfactual grid, and `rowid` when
-# `newdata` is the model data. Identical rows of the model data are paired one
-# to one: each keeps its own bootstrap weight.
+# some rows of `newdata` are not rows of the model data. A counterfactual grid
+# overwrites the grid variables, and `predictions(variables = )` the focal
+# variables, in copies of each row. The rows `pad()` added are left out, as in
+# the call `inferences_fwb()` replays.
 fwb_row_index <- function(mfx) {
-    newdata <- unpad_newdata(mfx@newdata)
-    modeldata <- mfx@modeldata
-    if (!inherits(newdata, "data.frame") || !inherits(modeldata, "data.frame")) {
-        return(NULL)
-    }
-    ignored <- c("rowid", "rowidcf", "rowid_dedup", "marginaleffects_wts_internal")
-    common <- setdiff(intersect(colnames(newdata), colnames(modeldata)), ignored)
-    # A counterfactual grid overwrites these variables in copies of each row,
-    # so the rows it points to differ in them by construction.
-    overwritten <- c(mfx@variable_names_datagrid, names(mfx@variables))
-    is_grid <- "rowidcf" %in% colnames(newdata)
-    unchanged <- if (is_grid) setdiff(common, overwritten) else common
-
-    candidates <- list(
-        list(rows = modelrows_from_map(get_newdata_modelrow(mfx), newdata), cols = unchanged))
-    if (is_grid) {
-        candidates[[length(candidates) + 1]] <- list(rows = newdata[["rowidcf"]], cols = unchanged)
-    }
-    if ("rowid" %in% colnames(newdata)) {
-        candidates[[length(candidates) + 1]] <- list(rows = newdata[["rowid"]], cols = common)
-    }
-    match_modelrows(newdata, modeldata, candidates, cols = common, duplicates = "pair")
+    focal <- if (identical(mfx@calling_function, "predictions")) names(mfx@variables)
+    modeldata_row_index(
+        unpad_newdata(mfx@newdata),
+        mfx@modeldata,
+        overwritten = c(mfx@variable_names_datagrid, focal))
 }

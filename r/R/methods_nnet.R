@@ -129,6 +129,10 @@ get_predict.multinom <- function(
         estimate = c(pred)
     )
     out$group <- group_to_factor(out$group, model)
+    # keep nnet's fitted class order, which drops unused levels
+    if (is_nnet && length(model$lev) > 0 && all(unique(as.character(out$group)) %in% model$lev)) {
+        out$group <- factor(as.character(out$group), levels = model$lev)
+    }
     out <- add_rowid(out, newdata)
 
     return(out)

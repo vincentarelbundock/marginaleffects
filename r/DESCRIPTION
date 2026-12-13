@@ -317,7 +317,6 @@ Collate:
     'methods_tidymodels.R'
     'methods_tobit1.R'
     'modelarchive.R'
-    'modelrows.R'
     'multcomp.R'
     'myTryCatch.R'
     'package.R'

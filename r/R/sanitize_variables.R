@@ -340,8 +340,16 @@ get_comparison_functions <- function(mfx) {
         key_numeric <- key_categorical <- NA_character_
     } else if (is.character(comparison)) {
         # switch to the avg version when there is a `by` function
+        # Issue #1803: a `by` data frame that groups by predictors must give
+        # the same estimand as a character vector: a ratio of means, not a
+        # mean of ratios. Only these nonlinear shortcuts differ; for
+        # differences and slopes, the avg variant equals the mean of unit
+        # values. Data frames that map output labels (`term`, `contrast`,
+        # `group`) are left alone: those labels change under the avg variants.
+        by_df_switch <- by_maps_predictors(by, colnames(mfx@newdata)) &&
+            comparison %in% c("ratio", "lnratio", "lnor", "lift")
         if (
-            (isTRUE(checkmate::check_character(by)) || isTRUE(by)) &&
+            (isTRUE(checkmate::check_character(by)) || isTRUE(by) || by_df_switch) &&
                 !isTRUE(grepl("avg$", comparison))
         ) {
             comparison <- paste0(comparison, "avg")
@@ -412,6 +420,32 @@ add_functions_and_labels <- function(predictors, comparison_config, mfx) {
     predictors
 }
 
+# Issue #1803: x +/- eps / 2 is evaluated at the magnitude of x. When the
+# default step is below the spacing of representable values there (e.g., a
+# timestamp-like predictor with a tiny range), the perturbation is rounded away
+# and slopes collapse to 0. Error instead of returning wrong slopes. Only
+# slopes use the step; contrasts are unaffected.
+check_eps_representable <- function(eps, x, variable, label) {
+    slopes <- c("dY/dX", "eY/eX", "eY/dX", "dY/eX", "d exp(Y)/dX")
+    if (!isTRUE(label %in% c(slopes, sprintf("mean(%s)", slopes))) || !is.numeric(x)) {
+        return(invisible(NULL))
+    }
+    x <- x[is.finite(x)]
+    if (length(x) == 0) {
+        return(invisible(NULL))
+    }
+    a <- max(abs(x))
+    if (a + eps / 2 == a) {
+        stop_sprintf(
+            "The finite-difference step for `%s` (%s) is lost to floating-point rounding at the magnitude of its values (up to %s). Rescale or center this predictor, or supply a larger `eps`.",
+            variable,
+            format(eps, digits = 3),
+            format(a, digits = 3)
+        )
+    }
+    invisible(NULL)
+}
+
 add_epsilon_values <- function(predictors, mfx, eps) {
     modeldata <- mfx@modeldata
 
@@ -426,6 +460,12 @@ add_epsilon_values <- function(predictors, mfx, eps) {
             if (predictors[[v]][["eps"]] == 0) {
                 predictors[[v]][["eps"]] <- 1e-4
             }
+            check_eps_representable(
+                predictors[[v]][["eps"]],
+                c(modeldata[[v]], mfx@newdata[[v]]),
+                v,
+                predictors[[v]][["label"]]
+            )
         } else {
             predictors[[v]]["eps"] <- list(NULL)
         }
@@ -663,4 +703,19 @@ in_formula_wrapped <- function(te, funs) {
         }
     }
     out
+}
+
+
+# TRUE for a `by` data frame whose merging columns are predictors (columns of
+# `newdata`) or `term`, whose labels do not depend on the comparison function.
+# Output labels such as `contrast` and `group` are excluded: contrast labels
+# change under the avg variants, and outcome-level mappings follow the
+# documented aggregation.
+by_maps_predictors <- function(by, newdata_cols = character(0)) {
+    if (!is.data.frame(by)) {
+        return(FALSE)
+    }
+    keys <- setdiff(colnames(by), "by")
+    label <- grepl("^contrast|^group$", keys) & !keys %in% newdata_cols
+    length(keys) > 0 && !any(label) && !all(keys == "term")
 }

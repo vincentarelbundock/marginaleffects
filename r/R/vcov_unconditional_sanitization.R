@@ -351,9 +351,7 @@ sanitize_unconditional_plan <- function(
     modeldata,
     n,
     n_estimates,
-    allow_mismatch = character(),
-    map = NULL) {
-
+    allow_mismatch = character()) {
     if (identical(plan$kind, "predictions")) {
         source <- plan$predict_args$newdata
         n_pred <- plan$n_pred
@@ -363,11 +361,13 @@ sanitize_unconditional_plan <- function(
     }
 
     msg <- paste0(
-        "`vcov = \"unconditional\"` requires effects evaluated over ",
-        "original model-data rows, a subset of original rows with valid ",
-        "row IDs, or a full counterfactual grid that preserves `rowidcf`. ",
-        "To target a subset of the model data, such as the treated units, ",
-        "use `newdata = subset(...)` or `by`."
+        "`vcov = \"unconditional\"` requires each row of `newdata` to identify a ",
+        "unique row of the original model data: use original model-data rows, ",
+        "a subset of them, or a counterfactual grid built from them by ",
+        "`datagrid(model = model, ...)` or by a `datagrid()` call in the ",
+        "`newdata` argument (these carry their row IDs). Otherwise, rows are ",
+        "matched by value: supply full rows (including the response) when units ",
+        "share predictor values."
     )
 
     # `original` is NULL for `cross = TRUE` comparisons.
@@ -415,8 +415,7 @@ sanitize_unconditional_plan <- function(
         n,
         modeldata = modeldata,
         allow_mismatch = allow_mismatch,
-        message = msg,
-        map = map
+        message = msg
     )
     rowid <- rowid[match(source_idx, used)]
 
@@ -443,44 +442,20 @@ get_unconditional_allow_mismatch <- function(mfx, variables = NULL) {
 }
 
 
-# Map the evaluation rows `x` to model-data rows, or stop with `message`. See
-# `match_modelrows()`. Candidates: the map recorded for a `subset()` or
-# `filter()` call (`map`), `rowidcf` in a full counterfactual grid, and
-# `rowid`. Columns in `allow_mismatch` are varied by the estimand and are not
-# compared. Identical rows of the model data are not interchangeable here,
-# since their scores can differ in columns that are not compared, so value
-# matching gives up on them.
+# Map evaluation rows to model-data rows; see modeldata_row_index(). Focal
+# and grid variables may hold counterfactual values, so they are not used to
+# match rows by value.
 resolve_unconditional_rowid <- function(
     x,
     n,
     modeldata = NULL,
     allow_mismatch = character(),
-    message = NULL,
-    map = NULL) {
-
+    message = NULL) {
     if (is.null(message)) {
         message <- "`vcov = \"unconditional\"` currently requires evaluation rows to map to the original model data."
     }
-
-    ignored <- c("rowid", "rowidcf", "marginaleffects_wts_internal", "rowid_dedup")
-    cols <- setdiff(colnames(x), c(ignored, allow_mismatch))
-
-    candidates <- list(list(rows = modelrows_from_map(map, x), cols = cols))
-    if ("rowidcf" %in% colnames(x)) {
-        # Without varied variables, a grid must cover every model-data row.
-        rowidcf <- x[["rowidcf"]]
-        full <- length(allow_mismatch) > 0L ||
-            (is.numeric(rowidcf) && setequal(unique(rowidcf), seq_len(n)))
-        if (full) {
-            candidates[[length(candidates) + 1]] <- list(rows = rowidcf, cols = cols)
-        }
-    }
-    if ("rowid" %in% colnames(x)) {
-        candidates[[length(candidates) + 1]] <- list(rows = x[["rowid"]], cols = cols)
-    }
-
-    out <- match_modelrows(x, modeldata, candidates, cols = cols, duplicates = "unique")
-    if (is.null(out)) {
+    out <- modeldata_row_index(x, modeldata, overwritten = allow_mismatch)
+    if (is.null(out) || any(out < 1L | out > n)) {
         stop_sprintf(message)
     }
     out
@@ -567,6 +542,22 @@ get_unconditional_auxdata <- function(mfx, n) {
     }
     if (nrow(auxdata) != n) {
         auxdata <- data.table::as.data.table(mfx@modeldata)
+    } else {
+        # Issue #1803: `newdata` rows can come in any order, but auxiliary
+        # columns (e.g., cluster labels) must follow the model-data rows.
+        ids <- modeldata_row_index(
+            auxdata,
+            mfx@modeldata,
+            overwritten = mfx@variable_names_datagrid)
+        if (is.null(ids) || !setequal(ids, seq_len(n))) {
+            stop_sprintf(paste0(
+                "`vcovUnconditional(cluster = ~...)` could not align the rows of `newdata` ",
+                "with the rows of the model data. Supply full rows of the model data."))
+        }
+        # a bare symbol in `i` is evaluated in the calling scope, so a user
+        # column named `ids` cannot shadow it
+        model_order <- order(ids)
+        auxdata <- auxdata[model_order]
     }
     additional_data <- tryCatch(
         data.table::as.data.table(get_modeldata(mfx@model, additional_variables = TRUE)),

@@ -217,6 +217,7 @@ first entry in the error message is used by default. See the Type section in the
 \item "fdcenter": finite difference method with central differences
 \item "richardson": Richardson extrapolation method
 \item Extra arguments can be specified by passing a list to the \code{numDeriv} argument, with the name of the method first and named arguments following, ex: \code{numderiv=list("fdcenter", eps = 1e-5)}. When an unknown argument is used, \code{marginaleffects} prints the list of valid arguments for each method.
+\item Elasticities and semi-elasticities (\code{slope = "eyex"}, \code{"eydx"}, \code{"dyex"}) are computed with nested finite differences. When predictions are very large relative to their variation (e.g., an outcome with a huge constant offset), the default step can produce inaccurate standard errors; try a larger step such as \code{numderiv = list("fdcenter", eps = 0.1)}, or rescale the outcome.
 }}
 
 \item{...}{Additional arguments are passed to the \code{predict()} method
@@ -496,7 +497,7 @@ Some of the most common \code{type} values are:\tabular{ll}{
    coxph \tab survival, expected, lp, risk \cr
    coxph.penal \tab lp, risk, expected \cr
    coxph_weightit \tab survival, expected, lp, risk \cr
-   crch \tab response, location, scale, density \cr
+   crch \tab response, location, scale, density, probability, quantile \cr
    fixest \tab invlink(link), response, link \cr
    flexsurvreg \tab survival, response, mean, link, lp, linear, rmst, hazard, cumhaz \cr
    gam \tab response, link \cr

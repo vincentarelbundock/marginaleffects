@@ -1,51 +1,14 @@
-sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL, tag_modelrow = FALSE) {
+sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL) {
     # For mice objects, defer newdata processing to process_imputation()
     if (!is.null(mfx) && inherits(mfx@model, c("mira", "amest"))) {
         # Return the call as-is, will be processed later with actual model data
         return(scall)
     }
 
-    # `subset()` and `filter()` calls are evaluated on the model data, and the
-    # rows of `newdata` always come from that evaluation. With
-    # `tag_modelrow = TRUE`, the call is evaluated a second time on a copy of
-    # the model data which carries its row numbers in a temporary column, to
-    # learn the model-data row of each row of the result, even with duplicated
-    # rows. That copy cannot supply the rows themselves: a predicate over
-    # every column, such as `if_all(everything(), ...)`, also tests the
-    # temporary column and can select other rows. The row numbers are kept
-    # only when both evaluations return the same rows, and are returned in the
-    # "marginaleffects_modelrow" attribute. `data_arg` names the data argument
-    # of the call. `tagged` records whether the column was added: a model-data
-    # column that already has the tag's name is left alone.
-    tag <- "marginaleffects_modelrow_internal"
-    data_arg <- NULL
-    tagged <- FALSE
-    tagged_modeldata <- function() {
-        md <- mfx@modeldata
-        if (!isTRUE(tag_modelrow) || !inherits(md, "data.frame") || tag %in% colnames(md)) {
-            return(md)
-        }
-        tagged <<- TRUE
-        rows <- seq_len(nrow(md))
-        if (data.table::is.data.table(md)) {
-            # A shallow copy: a new list of the same column vectors, so the
-            # user's data.table is not modified by reference and not copied.
-            attrs <- attributes(md)
-            cols <- c(as.list(md), stats::setNames(list(rows), tag))
-            data.table::setDT(cols)
-            keep <- setdiff(names(attrs), c("names", "row.names", "class", ".internal.selfref"))
-            for (a in keep) {
-                attr(cols, a) <- attrs[[a]]
-            }
-            md <- cols
-        } else {
-            md[[tag]] <- rows
-        }
-        md
-    }
-
     if (rlang::quo_is_call(scall)) {
         df <- FALSE
+        # name of the data argument, when the call is evaluated on the model data
+        data_arg <- NULL
         if (grepl("^datagrid", rlang::call_name(scall))) {
             if (!"model" %in% rlang::call_args_names(scall)) {
                 scall <- rlang::call_modify(scall, model = mfx@model)
@@ -56,52 +19,67 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL, 
             argnames <- rlang::call_args_names(scall)
             if (!"x" %in% argnames && length(argnames) == 1) {
                 data_arg <- "x"
-                scall <- rlang::call_modify(scall, x = mfx@modeldata)
             }
         } else if (isTRUE(rlang::call_name(scall) == "filter")) {
             argnames <- rlang::call_args_names(scall)
             if (!".data" %in% argnames && length(argnames) == 1) {
                 data_arg <- ".data"
-                scall <- rlang::call_modify(scall, .data = mfx@modeldata)
             }
         } else if (rlang::call_name(scall) %in% "visualisation_matrix") {
             if (!"x" %in% rlang::call_args_names(scall)) {
                 scall <- rlang::call_modify(scall, x = mfx@modeldata)
             }
         }
-        out <- rlang::eval_tidy(scall)
+        if (is.null(data_arg)) {
+            out <- rlang::eval_tidy(scall)
+        } else {
+            out <- eval_on_modeldata(scall, data_arg, mfx@modeldata)
+        }
         # newdata=data.frame() all columns must be printed as explicit in print.R
         if (isTRUE(df)) {
             attr(out, "implicit") <- unique(c(attr(out, "implicit"), colnames(out)))
-        }
-        if (!is.null(data_arg) && inherits(out, "data.frame")) {
-            md <- tagged_modeldata()
-            # The call already ran once: do not repeat its warnings.
-            traced <- if (tagged) {
-                tryCatch(
-                    suppressWarnings(suppressMessages(rlang::eval_tidy(
-                        rlang::call_modify(scall, !!!stats::setNames(list(md), data_arg))
-                    ))),
-                    error = function(e) NULL
-                )
-            }
-            same_rows <- inherits(traced, "data.frame") &&
-                nrow(traced) == nrow(out) &&
-                identical(setdiff(colnames(traced), tag), colnames(out)) &&
-                tag %in% colnames(traced) &&
-                all(vapply(
-                    colnames(out),
-                    function(v) identical(traced[[v]], out[[v]]),
-                    logical(1)
-                ))
-            if (same_rows) {
-                attr(out, "marginaleffects_modelrow") <- as.integer(traced[[tag]])
-            }
         }
     } else {
         out <- newdata
     }
     return(out)
+}
+
+
+# Evaluate a `subset()` or `filter()` call on the model data. The call must
+# not see the hidden column which numbers the rows (see add_modeldata_rowid()):
+# a predicate over every column, such as `if_all(everything(), ...)`, would
+# test it too and select other rows. The rows come from an evaluation on the
+# data without that column. A second evaluation, with the column, tells which
+# rows of the model data they are; its ids are kept only when both evaluations
+# return the same rows.
+eval_on_modeldata <- function(scall, data_arg, modeldata) {
+    with_data <- function(data) {
+        rlang::call_modify(scall, !!!stats::setNames(list(data), data_arg))
+    }
+    id_col <- modeldata_rowid_col(modeldata)
+    out <- rlang::eval_tidy(with_data(drop_modeldata_rowid(modeldata)))
+    if (length(id_col) != 1 || !inherits(out, "data.frame")) {
+        return(out)
+    }
+    # The call already ran once: do not repeat its warnings.
+    traced <- tryCatch(
+        suppressWarnings(suppressMessages(rlang::eval_tidy(with_data(modeldata)))),
+        error = function(e) NULL
+    )
+    same_rows <- inherits(traced, "data.frame") &&
+        nrow(traced) == nrow(out) &&
+        id_col %in% colnames(traced) &&
+        identical(setdiff(colnames(traced), id_col), colnames(out)) &&
+        all(vapply(
+            colnames(out),
+            function(v) identical(traced[[v]], out[[v]]),
+            logical(1)
+        ))
+    if (same_rows) {
+        out[[id_col]] <- traced[[id_col]]
+    }
+    out
 }
 
 
@@ -197,6 +175,7 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     }
 
     # Add rowid column for tracking
+    check_rowid_positive(newdata)
     if (!"rowid" %in% colnames(newdata)) {
         newdata$rowid <- seq_len(nrow(newdata))
     } else {
@@ -221,7 +200,7 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     }
 
     safe <- isTRUE(getOption("marginaleffects_safe", default = TRUE))
-    nc <- ncol(newdata)
+    nc <- ncol(newdata) - length(modeldata_rowid_col(newdata))
     if (safe && isTRUE(nc > 100)) {
         warn_sprintf("The `newdata` data frame has %s columns. This can slow down computation and increase memory costs. Please supply a data frame with fewer columns to the `newdata` argument, or set `options('marginaleffects_safe'=FALSE)` to silence this warning.", nc)
     }
@@ -302,10 +281,16 @@ add_newdata <- function(
     }
 
     # Step 1: Handle quoted calls to datagrid, subset, etc.
-    newdata <- sanitize_newdata_call(scall, newdata, mfx = mfx, by = by, tag_modelrow = TRUE)
-    modelrow <- attr(newdata, "marginaleffects_modelrow", exact = TRUE)
-    if (!is.null(modelrow)) {
-        attr(newdata, "marginaleffects_modelrow") <- NULL
+    newdata <- sanitize_newdata_call(scall, newdata, mfx = mfx, by = by)
+
+    # Issue #1803: a counterfactual grid built from this model data stores its
+    # model-data row ids in `rowidcf`, or the model-data row of each `rowidcf`
+    # in an attribute (see datagrid())
+    id_col <- attr(newdata, "marginaleffects_rowidcf_modeldata")
+    if (inherits(newdata, "data.frame") && "rowidcf" %in% colnames(newdata) &&
+        length(id_col) == 1 && identical(id_col, modeldata_rowid_col(mfx@modeldata))) {
+        rows <- attr(newdata, "marginaleffects_rowidcf_rows")
+        newdata[[id_col]] <- if (is.null(rows)) newdata[["rowidcf"]] else rows[newdata[["rowidcf"]]]
     }
 
     # Step 2: Streamlined newdata processing (combines sanitize_newdata + build_newdata)
@@ -315,17 +300,6 @@ add_newdata <- function(
         by = by,
         wts = wts
     )
-
-    # Map the rows of `newdata` to model-data rows, keyed by `rowid`. Used by
-    # `vcov = "unconditional"` and `inferences(method = "fwb")`.
-    mfx@newdata_modelrow <- NULL
-    if (!is.null(modelrow) &&
-        length(modelrow) == nrow(newdata) &&
-        !anyNA(modelrow) &&
-        "rowid" %in% colnames(newdata) &&
-        anyDuplicated(newdata[["rowid"]]) == 0L) {
-        mfx@newdata_modelrow <- list(rowid = newdata[["rowid"]], index = modelrow)
-    }
 
     # Step 3: Extract numeric weights from newdata and store in @wts slot
     if ("marginaleffects_wts_internal" %in% colnames(newdata)) {
@@ -380,4 +354,35 @@ add_newdata <- function(
 
     # Return the updated mfx object
     return(mfx)
+}
+
+
+# Issue #1803: non-positive row ids mark the padding rows that pad() prepends
+# (ids -1, -2, ...), which are dropped from the output. User-supplied ids of
+# zero or below were silently discarded. Data that already went through pad()
+# (e.g., the stored `newdata` re-evaluated by `inferences()`) keeps that exact
+# shape and is accepted.
+check_rowid_positive <- function(newdata) {
+    if (!"rowid" %in% colnames(newdata)) {
+        return(invisible(NULL))
+    }
+    # padding rows are recognized by sign, so ids must be numeric
+    if (!is.numeric(newdata[["rowid"]])) {
+        stop_sprintf(
+            "The `rowid` column of `newdata` must be numeric: it is reserved for row identifiers. Please rename this column."
+        )
+    }
+    rid <- newdata[["rowid"]]
+    nonpos <- which(!is.na(rid) & rid <= 0)
+    if (length(nonpos) == 0) {
+        return(invisible(NULL))
+    }
+    k <- length(nonpos)
+    padded <- identical(nonpos, seq_len(k)) && all(rid[nonpos] == -seq_len(k))
+    if (!padded) {
+        stop_sprintf(
+            "The `rowid` column of `newdata` must contain positive numbers: zero and negative values are reserved for internal use. Please rename this column or renumber it."
+        )
+    }
+    invisible(NULL)
 }

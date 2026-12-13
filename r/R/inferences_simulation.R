@@ -75,8 +75,12 @@ inferences_simulation <- function(x, R = 1000, conf_level = 0.95, conf_type = "p
     # respect robust vcov from the first call
     V <- mfx@vcov_model
     if (!isTRUE(checkmate::check_matrix(V))) {
-        V <- get_vcov(model)
+        # Issue #1803: some methods (e.g., glmmTMB) require the argument.
+        V <- get_vcov(model, vcov = TRUE)
     }
+
+    # Issue #1803: rmvnorm() pairs B and V by position; align V by name.
+    V <- align_vcov_by_name(names(B), V)
 
     # Draw R sets of coefficients from multivariate normal
     coefmat <- mvtnorm::rmvnorm(R, B, V)
@@ -197,16 +201,7 @@ inferences_simulation <- function(x, R = 1000, conf_level = 0.95, conf_type = "p
                 nrow(out)
             )
         }
-        direction <- rep_len(hypothesis_direction, nrow(out))
-        out$p.value <- 2 * stats::pnorm(-abs(out$statistic))
-        idx <- direction == "<="
-        if (any(idx)) {
-            out$p.value[idx] <- 1 - stats::pnorm(out$statistic[idx])
-        }
-        idx <- direction == ">="
-        if (any(idx)) {
-            out$p.value[idx] <- stats::pnorm(out$statistic[idx])
-        }
+        out$p.value <- p_value_direction(out$statistic, hypothesis_direction)
         out$s.value <- -log2(out$p.value)
 
         cols <- setdiff(names(out), "df")
