@@ -14,7 +14,7 @@ inferences_rsample <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc
     } else {
         bootfun <- function(split, ...) {
             d <- rsample::analysis(split)
-            boot_mfx <- refit_resample(x, d)
+            boot_mfx <- refit(x, data = d, vcov = FALSE)
             boot_mfx <- check_bootstrap_rows(boot_mfx, expected)
             out <- data.frame(boot_mfx)
             return(out)

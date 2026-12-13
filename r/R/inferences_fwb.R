@@ -58,7 +58,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
         if (is.null(env)) {
             env <- parent.frame()
         }
-        boot_mod <- explain_dropped_level(eval(call_mod, envir = env))
+        boot_mod <- eval(call_mod, envir = env)
 
         # Update marginaleffects call
         call_mfx[["model"]] <- boot_mod
@@ -67,10 +67,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
             w_avg <- w_fwb[idx]
             call_mfx[["wts"]] <- if (is.null(wts_user)) w_avg else w_avg * wts_user
         }
-        boot_mfx <- check_bootstrap_rows(
-            explain_dropped_level(eval(call_mfx, envir = caller)),
-            expected
-        )
+        boot_mfx <- check_bootstrap_rows(eval(call_mfx, envir = caller), expected)
         return(boot_mfx$estimate)
     }
 

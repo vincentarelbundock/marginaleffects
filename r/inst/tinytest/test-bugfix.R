@@ -1389,15 +1389,6 @@ expect_error(plot_predictions(m, condition = list("wt", l = "minmax"), draw = FA
 d <- data.frame(a = c(1, 1 + 1e-15), v = c(1, 9))
 expect_equal(nrow(datagrid(newdata = d, by = "a")), 2L)
 
-# resamples that drop a factor level gave a misleading error
-if (requiet("boot")) {
-    d <- transform(mtcars, cyl = factor(cyl))
-    m <- lm(mpg ~ hp + cyl, d)
-    p <- avg_predictions(m)
-    small <- d[d$cyl != "6", ]
-    expect_error(marginaleffects:::refit_resample(p, small), pattern = "omitted every observation")
-}
-
 # Issue #1803: unequal weights distorted unconditional slope SEs. Slope
 # averages now use the exact weighted-mean influence.
 d <- transform(mtcars, w = c(1000, rep(1, 31)))
