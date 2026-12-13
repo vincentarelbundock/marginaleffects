@@ -90,6 +90,11 @@ Bug fixes:
 * A positional index one past the last estimate (e.g. `b4` with four
   estimates) raised a `NameError`; it now raises the informative
   "cannot be used" error.
+* `fit_linearmodels()`: `comparisons()` and `slopes()` work again with
+  `linearmodels` 7.1, which rejects data where an entity and time period
+  appear twice ("Each combination of an entity and a time period can appear
+  only once"). Predictions are now computed directly from the design matrix
+  and the coefficients.
 
 # 0.6.2
 
