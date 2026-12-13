@@ -2125,3 +2125,34 @@ if (requireNamespace("mice", quietly = TRUE)) {
     mira <- mice::as.mira(list(lm(y ~ x + z, d1), lm(y ~ x + z, d2)))
     expect_error(avg_predictions(mira, variables = "x"), pattern = "differ across imputations")
 }
+
+
+# `newdata = filter(...)` with a predicate over every column, such as
+# `if_all(everything(), ...)`, also tested the hidden column which numbers the
+# rows of the model data, and selected other rows (regression in #1805).
+if (requiet("dplyr")) {
+    set.seed(1)
+    dat_all <- data.frame(y = rnorm(100, 50), x = rnorm(100, 50))
+    mod_all <- lm(y ~ x, data = dat_all)
+    p <- predictions(mod_all, newdata = filter(if_all(everything(), ~ .x > 10)), vcov = FALSE)
+    expect_equal(nrow(p), 100)
+    p <- predictions(mod_all, newdata = filter(if_all(where(is.numeric), ~ .x > 10)), vcov = FALSE)
+    expect_equal(nrow(p), 100)
+    p <- avg_predictions(mod_all, newdata = filter(if_all(everything(), ~ .x > 10)), vcov = "unconditional")
+    ref <- avg_predictions(mod_all, vcov = "unconditional")
+    expect_equivalent(p$estimate, ref$estimate, tolerance = 1e-10)
+    expect_equivalent(p$std.error, ref$std.error, tolerance = 1e-10)
+
+    # other predicates still trace the rows back to the model data, so that
+    # identical rows of the model data are told apart
+    dat_dup <- mtcars[c(1:32, 1:10), c("am", "hp", "wt", "vs")]
+    mod_dup <- suppressWarnings(glm(vs ~ am * hp + wt, data = dat_dup, family = binomial))
+    ref <- avg_comparisons(mod_dup, variables = "hp", by = "am", vcov = "unconditional")
+    ref <- ref[ref$am == 1, ]
+    for (att in list(
+        avg_comparisons(mod_dup, variables = "hp", newdata = filter(am == 1), vcov = "unconditional"),
+        avg_comparisons(mod_dup, variables = "hp", newdata = subset(am == 1), vcov = "unconditional"))) {
+        expect_equivalent(att$estimate, ref$estimate, tolerance = 1e-10)
+        expect_equivalent(att$std.error, ref$std.error, tolerance = 1e-10)
+    }
+}
