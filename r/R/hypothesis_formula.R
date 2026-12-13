@@ -145,13 +145,29 @@ hypothesis_formula_groups <- function(x, newdata, group) {
             msg <- "Some `~ | groupid` variables were not found in `newdata`."
             stop(msg, call. = FALSE)
         }
+        # Issue #1803: group variables can come from both sources (e.g.,
+        # `term` from the estimates and `cyl` from newdata); the newdata ones
+        # were ignored whenever one was found in the estimates.
         col_x <- intersect(group, colnames(x))
-        col_newdata <- intersect(group, colnames(newdata))
+        col_newdata <- setdiff(intersect(group, colnames(newdata)), col_x)
         groupval <- list()
         if (length(col_x) > 0) {
             groupval <- c(groupval, list(x[, ..col_x, drop = FALSE]))
-        } else if (length(col_newdata) > 0) {
-            groupval <- c(groupval, list(newdata[, ..col_newdata, drop = FALSE]))
+        }
+        if (length(col_newdata) > 0) {
+            # align on row identifiers, never by position: aggregated
+            # estimates can have as many rows as newdata by coincidence
+            idx <- NULL
+            if ("rowid" %in% colnames(x) && "rowid" %in% colnames(newdata)) {
+                idx <- match(x[["rowid"]], newdata[["rowid"]])
+            }
+            if (is.null(idx) || anyNA(idx)) {
+                stop_sprintf(
+                    "The `~ | groupid` variables %s cannot be aligned with the estimates. When estimates are aggregated with `by`, include the grouping variables in `by`.",
+                    toString(sprintf("`%s`", col_newdata))
+                )
+            }
+            groupval <- c(groupval, list(newdata[idx, ..col_newdata, drop = FALSE]))
         }
         groupval <- do.call(cbind, Filter(is.data.frame, groupval))
     } else {

@@ -35,7 +35,7 @@ resolve_by_rows <- function(estimates, newdata, by, verbose = TRUE) {
         bycols <- by
     } else if (isTRUE(checkmate::check_data_frame(by))) {
         idx <- setdiff(intersect(colnames(estimates), colnames(by)), "by")
-        by <- harmonize_by_types(estimates, by)
+        by <- check_by_mapping(harmonize_by_types(estimates, by), idx)
         estimates[by, by := by, on = idx]
         bycols <- "by"
     }
@@ -52,4 +52,26 @@ resolve_by_rows <- function(estimates, newdata, by, verbose = TRUE) {
 
     bycols <- intersect(unique(c("term", bycols)), colnames(estimates))
     list(estimates = estimates, bycols = bycols)
+}
+
+
+# Issue #1803: an update join keeps the last matching label, so a key mapped to
+# several labels silently depended on the row order of the `by` data frame.
+# Exact duplicate rows are harmless and dropped; conflicting labels are an error.
+check_by_mapping <- function(by, keys) {
+    unavailable <- setdiff(colnames(by), c(keys, "by"))
+    if (length(keys) == 0 || length(unavailable) > 0) {
+        stop_sprintf(
+            "Every column of the `by` data frame other than `by` must be available in the estimates, to identify the rows to group. Unavailable: %s",
+            if (length(unavailable) > 0) toString(sprintf("`%s`", unavailable)) else "no grouping column was supplied"
+        )
+    }
+    by <- unique(data.table::as.data.table(by)[, c(keys, "by"), with = FALSE])
+    if (anyDuplicated(by, by = keys) > 0) {
+        stop_sprintf(
+            "Each combination of %s must appear at most once in the `by` data frame. The same estimates cannot be assigned to more than one `by` group.",
+            toString(sprintf("`%s`", keys))
+        )
+    }
+    by
 }

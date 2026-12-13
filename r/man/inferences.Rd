@@ -55,7 +55,7 @@ inferences(
 \item "softmax" for classification tasks (when \code{predictions()} returns a \code{group} columns, such as multinomial or ordinal logit models.
 }}
 
-\item{estimator}{Function that accepts a data frame, fits a model, applies a \code{marginaleffects} function, and returns the object. Only supported with \code{method = "rsample"} or \code{method = "boot"}. When \code{method = "rsample"}, the output must include a "term" column. This is not always the case for \code{predictions()}, in which case users may have to create the column manually.}
+\item{estimator}{Function that accepts a data frame, fits a model, applies a \code{marginaleffects} function, and returns the object. Only supported with \code{method = "rsample"} or \code{method = "boot"}. When \code{method = "rsample"}, the output must include a "term" column. This is not always the case for \code{predictions()}, in which case users may have to create the column manually. Every resample must return the same estimands in the same order as the original data (e.g., every \code{by} group must be present in every resample); otherwise \code{inferences()} stops with an error.}
 
 \item{...}{\itemize{
 \item If \code{method = "boot"}, additional arguments are passed to \code{boot::boot()}.

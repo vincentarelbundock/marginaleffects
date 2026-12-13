@@ -5,6 +5,20 @@ prediction_prepare_newdata <- function(mfx, variables = NULL) {
             variables = variables,
             mfx = mfx
         )
+        # Issue #1803: the expansion overwrites the focal variables, after
+        # which rows of a user-built `newdata` can become ambiguous (e.g., a
+        # treated and an untreated unit with the same covariates). Identify
+        # the model-data rows first, while the focal values are observed.
+        col <- modeldata_rowid_col(mfx@modeldata)
+        if (length(col) == 1 && !col %in% colnames(mfx@newdata)) {
+            ids <- modeldata_row_index(
+                mfx@newdata,
+                mfx@modeldata,
+                overwritten = mfx@variable_names_datagrid)
+            if (!is.null(ids)) {
+                mfx@newdata[[col]] <- ids
+            }
+        }
         args <- list(
             model = mfx@model,
             newdata = mfx@newdata,

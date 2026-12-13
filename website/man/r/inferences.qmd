@@ -117,7 +117,7 @@ String. Warning: The <code>type</code> argument in <code>predictions()</code> mu
 </td></tr>
 <tr><td style = "white-space: collapse; font-family: monospace; vertical-align: top"><code id="estimator">estimator</code></td>
 <td>
-Function that accepts a data frame, fits a model, applies a <code>marginaleffects</code> function, and returns the object. Only supported with <code>method = "rsample"</code> or <code>method = "boot"</code>. When <code>method = "rsample"</code>, the output must include a &quot;term&quot; column. This is not always the case for <code>predictions()</code>, in which case users may have to create the column manually.
+Function that accepts a data frame, fits a model, applies a <code>marginaleffects</code> function, and returns the object. Only supported with <code>method = "rsample"</code> or <code>method = "boot"</code>. When <code>method = "rsample"</code>, the output must include a &quot;term&quot; column. This is not always the case for <code>predictions()</code>, in which case users may have to create the column manually. Every resample must return the same estimands in the same order as the original data (e.g., every <code>by</code> group must be present in every resample); otherwise <code>inferences()</code> stops with an error.
 </td></tr>
 <tr><td style = "white-space: collapse; font-family: monospace; vertical-align: top"><code id="...">...</code></td>
 <td>

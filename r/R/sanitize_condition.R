@@ -1,4 +1,13 @@
-condition_shortcuts <- function(x, tr, shortcuts) {
+condition_shortcuts <- function(x, tr, shortcuts, name = NULL) {
+    # Issue #1803: the shortcuts summarize a numeric distribution
+    if (!is.numeric(x)) {
+        stop_sprintf(
+            'The "%s" shortcut requires a numeric variable, but `%s` is of class %s. Supply the values explicitly instead.',
+            tr,
+            name %||% "this variable",
+            toString(class(x))
+        )
+    }
     if (identical(tr, "threenum")) {
         m <- mean(x, na.rm = TRUE)
         s <- stats::sd(x, na.rm = TRUE)
@@ -104,7 +113,8 @@ sanitize_condition <- function(
             at_list[[condition1]] <- condition_shortcuts(
                 dat[[condition1]],
                 condition[[1]],
-                shortcuts
+                shortcuts,
+                name = condition1
             )
         } else {
             at_list[[condition1]] <- condition[[1]]
@@ -131,7 +141,8 @@ sanitize_condition <- function(
             at_list[[condition2]] <- condition_shortcuts(
                 dat[[condition2]],
                 condition[[2]],
-                shortcuts
+                shortcuts,
+                name = condition2
             )
             # user-supplied
         } else {
@@ -152,7 +163,8 @@ sanitize_condition <- function(
                 at_list[[condition3]] <- condition_shortcuts(
                     dat[[condition3]],
                     condition[[3]],
-                    shortcuts
+                    shortcuts,
+                    name = condition3
                 )
             } else {
                 at_list[[condition3]] <- condition[[3]]
@@ -173,7 +185,8 @@ sanitize_condition <- function(
                 at_list[[condition4]] <- condition_shortcuts(
                     dat[[condition4]],
                     condition[[4]],
-                    shortcuts
+                    shortcuts,
+                    name = condition4
                 )
             } else {
                 at_list[[condition4]] <- condition[[4]]
@@ -224,7 +237,10 @@ sanitize_condition <- function(
         "condition1" = condition1,
         "condition2" = condition2,
         "condition3" = condition3,
-        "condition4" = condition4
+        "condition4" = condition4,
+        # Issue #1803: the shortcut values before de-duplication, so plot
+        # labels can follow the original positions when values are tied.
+        "shortcut_values" = at_list[intersect(names(condition), names(at_list))]
     )
     return(out)
 }

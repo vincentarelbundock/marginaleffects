@@ -134,6 +134,36 @@ datagrid <- function(
             call = call("predictions"))
     }
 
+    # Issue #1803: a nested counterfactual grid keeps the variables that the
+    # earlier grid overwrote, so that their assigned values are never taken
+    # for observations.
+    previous_datagrid <- if (identical(grid_type, "counterfactual")) {
+        attr(newdata, "variable_names_datagrid")
+    }
+
+    # name of the hidden model-data id column whose values a counterfactual
+    # grid stores in `rowidcf`, or finds in `previous_rows` (see below)
+    previous_ids <- attr(newdata, "marginaleffects_rowidcf_modeldata")
+    previous_rows <- attr(newdata, "marginaleffects_rowidcf_rows")
+
+    # Issue #1803: a counterfactual grid overwrites observed values, after
+    # which its rows cannot be matched to the model data by value. Identify
+    # the rows of a user-supplied `newdata` now, while every value is observed.
+    if (
+        identical(grid_type, "counterfactual") &&
+            inherits(newdata, "data.frame") &&
+            !"rowidcf" %in% colnames(newdata) &&
+            !"marginaleffects_internal" %in% ...names()
+    ) {
+        id_col <- modeldata_rowid_col(mfx@modeldata)
+        if (length(id_col) == 1 && !id_col %in% colnames(newdata)) {
+            ids <- modeldata_row_index(newdata, mfx@modeldata)
+            if (!is.null(ids)) {
+                newdata[[id_col]] <- ids
+            }
+        }
+    }
+
     # priority: newdata. fallback: modeldata
     if (is.null(newdata)) {
         newdata <- mfx@modeldata
@@ -151,6 +181,8 @@ datagrid <- function(
             hush(insight::find_variables(mfx@model, flatten = TRUE)),
             hush(insight::find_weights(mfx@model, flatten = TRUE)),
             "marginaleffects_wts_internal",
+            # counterfactual rows are copies of the original rows
+            if (grid_type == "counterfactual") modeldata_rowid_col(newdata),
             by)
         variable_names <- intersect(sort(unique(variable_names)), colnames(newdata))
         if (length(variable_names) > 0) {
@@ -159,9 +191,13 @@ datagrid <- function(
     } else {
         variable_names <- colnames(newdata)
     }
+    # summary grids (means, modes, ...) are not rows of the model data
+    if (grid_type != "counterfactual") {
+        newdata <- drop_modeldata_rowid(newdata)
+    }
 
     variable_class <- mfx@variable_class
-    missing <- setdiff(colnames(newdata), names(variable_class))
+    missing <- setdiff(colnames(newdata), c(names(variable_class), modeldata_rowid_col(newdata)))
     if (length(missing) > 0) {
         variable_class[missing] <- detect_variable_class(subset(newdata, select = missing))
     }
@@ -169,6 +205,8 @@ datagrid <- function(
     # Counterfactual grids must identify the original row across `by` groups:
     # assign `rowidcf` before splitting, otherwise it restarts in each group.
     if (grid_type == "counterfactual" && !"rowidcf" %in% colnames(newdata)) {
+        previous_ids <- NULL
+        previous_rows <- NULL
         newdata <- as.data.frame(newdata)
         newdata <- cbind(data.frame(rowidcf = seq_len(nrow(newdata))), newdata)
     }
@@ -187,7 +225,16 @@ datagrid <- function(
     if (ncol(idx) == 0) {
         newdata_split <- list(newdata)
     } else {
-        newdata_split <- split(newdata, idx, drop = TRUE)
+        # Issue #1803: split on integer codes. split() joins the labels with
+        # ".", so ("x.y", "z") and ("x", "y.z") merged into one stratum. The
+        # codes follow the factor levels, so the group order is unchanged.
+        # match() on the sorted unique values, not factor(): converting to
+        # character merged numeric values that differ beyond 15 digits.
+        codes <- lapply(idx, function(x) {
+            if (is.factor(x)) as.integer(droplevels(x)) else match(x, sort(unique(x)))
+        })
+        newdata_split <- split(newdata, codes, drop = TRUE)
+        names(newdata_split) <- NULL
     }
 
     modeldata_for_levels <- if (NROW(mfx@modeldata) > 0) mfx@modeldata else NULL
@@ -244,12 +291,33 @@ datagrid <- function(
         out <- cbind(data.frame(rowid = seq_len(nrow(out))), out)
     }
 
-    attr(out, "variable_names_datagrid") <- setdiff(
+    attr(out, "variable_names_datagrid") <- unique(c(previous_datagrid, setdiff(
         names(list(...)),
         "marginaleffects_internal"
-    )
+    )))
     attr(out, "marginaleffects_variable_class") <- variable_class
 
+    # Grids returned to the user do not show the hidden model-data id column
+    # (see add_modeldata_rowid()). Its values are in `rowidcf` when the grid
+    # holds the model data, and otherwise in an attribute with the model-data
+    # row of each `rowidcf`. Its name, which identifies the model data, is kept
+    # in another attribute. add_newdata() restores the column. Row subsets keep
+    # the attributes; selecting columns drops them, and the rows are then not
+    # identified.
+    if (grid_type == "counterfactual" && !"marginaleffects_internal" %in% ...names()) {
+        id_col <- modeldata_rowid_col(out)
+        if (length(id_col) == 1 && nrow(out) > 0 && !anyNA(out[[id_col]])) {
+            previous_ids <- id_col
+            previous_rows <- NULL
+            if (!identical(out[[id_col]], out[["rowidcf"]])) {
+                idx <- match(seq_len(max(out[["rowidcf"]])), out[["rowidcf"]])
+                previous_rows <- out[[id_col]][idx]
+            }
+        }
+        out <- drop_modeldata_rowid(out)
+        attr(out, "marginaleffects_rowidcf_modeldata") <- previous_ids
+        attr(out, "marginaleffects_rowidcf_rows") <- previous_rows
+    }
 
     return(out)
 }
@@ -332,7 +400,13 @@ datagrid_newdata_to_list <- function(
             }
             explicit_values[[e]] <- explicit[[e]](newdata[[e]])
         } else if (isTRUE(checkmate::check_atomic_vector(explicit[[e]]))) {
-            explicit_values[[e]] <- unique(explicit[[e]])
+            # Issue #1803: dataframe grids bind the vectors element-wise, so
+            # de-duplicating each one separately paired the wrong values.
+            explicit_values[[e]] <- if (grid_type == "dataframe") {
+                explicit[[e]]
+            } else {
+                unique(explicit[[e]])
+            }
         } else {
             stop_sprintf("The value for '%s' must be a vector or a function.", e)
         }

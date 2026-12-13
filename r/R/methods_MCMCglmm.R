@@ -9,9 +9,13 @@ get_predict.MCMCglmm <- function(
     ndraws = 1000,
     se.fit = NULL,
     ...) {
-    ndraws_mod <- nrow(model$VCV)
+    # predict.MCMCglmm() validates `it` against the rows of `Sol`
+    ndraws_mod <- nrow(model$Sol)
     if (ndraws < ndraws_mod) {
-        idx <- sample.int(ndraws_mod, ndraws)
+        # Issue #1803: deterministic, evenly spaced draws. Random indices
+        # differed between the calls that predict the two sides of a contrast,
+        # so slopes and comparisons paired unrelated draws.
+        idx <- even_draw_ids(ndraws_mod, ndraws)
     } else {
         idx <- seq_len(ndraws_mod)
     }

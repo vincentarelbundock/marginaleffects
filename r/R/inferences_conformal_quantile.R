@@ -50,7 +50,9 @@ conformal_quantile <- function(x, data_test, data_train, data_calib, conf_level 
     # Prepare predictor matrix (exclude response)
     # Convert to data.frame to avoid data.table subsetting issues
     x_train <- as.data.frame(data_train)[, predictor_cols, drop = FALSE]
-    y_train <- data_train[[response_name]]
+    # Issue #1803: outcomes on the same scale as the predictions, e.g. for
+    # `log(y) ~ x` (the raw name is still excluded from the predictors).
+    y_train <- get_conformal_response(data_train, model)
 
     # Filter out arguments not relevant to quantregForest::quantregForest
     dots <- list(...)
@@ -76,7 +78,7 @@ conformal_quantile <- function(x, data_test, data_train, data_calib, conf_level 
 
     # Step 3: Compute conformity scores on calibration set
     # E_i = max(q_low(X_i) - Y_i, Y_i - q_high(X_i))
-    y_calib <- data_calib[[response_name]]
+    y_calib <- get_conformal_response(data_calib, model)
     conformity_scores <- pmax(
         q_calib_low - y_calib,
         y_calib - q_calib_high
@@ -86,12 +88,12 @@ conformal_quantile <- function(x, data_test, data_train, data_calib, conf_level 
     # Following Romano et al. (2019) and reference implementations:
     # Quantiles at alpha/2 and 1-alpha/2, conformity quantile at (1-alpha)
     # Reference: conformal_quantile_reference.R line 142
+    # Issue #1803: no clamping; an unavailable rank means infinite bounds.
     m <- length(conformity_scores)
-    k <- ceiling((1 - alpha) * (m + 1))
-    k <- min(max(k, 1), m) # clamp to [1, m]
+    k <- conformal_rank(m, 1 - alpha, "calibration set")
 
     # Get the k-th smallest score
-    Q <- sort(conformity_scores, partial = k)[k]
+    Q <- if (is.infinite(k)) Inf else sort(conformity_scores, partial = k)[k]
 
     # Step 5: Get quantile predictions on test set
     # Use same predictor columns in same order as training

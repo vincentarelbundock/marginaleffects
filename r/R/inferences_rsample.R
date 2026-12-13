@@ -1,18 +1,21 @@
-inferences_rsample <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", estimator = NULL, data_train = NULL, mfx = NULL, ...) {
+inferences_rsample <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", estimator = NULL, data_train = NULL, mfx = NULL, modeldata_rows = FALSE, ...) {
     insight::check_if_installed("rsample")
 
     out <- x
+    expected <- estimate_row_keys(x)
 
+    # validate before data.frame() strips the metadata
     if (!is.null(estimator)) {
         bootfun <- function(split, ...) {
             d <- rsample::analysis(split)
-            result <- estimator(d)
+            result <- check_bootstrap_rows(estimator(d), expected)
             return(result)
         }
     } else {
         bootfun <- function(split, ...) {
             d <- rsample::analysis(split)
-            boot_mfx <- refit(x, data = d, vcov = FALSE)
+            boot_mfx <- refit(x, data = d, vcov = FALSE, marginaleffects_modeldata_rows = modeldata_rows)
+            boot_mfx <- check_bootstrap_rows(boot_mfx, expected)
             out <- data.frame(boot_mfx)
             return(out)
         }
