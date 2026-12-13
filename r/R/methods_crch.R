@@ -24,7 +24,17 @@ set_coef.crch <- function(model, coefs, ...) {
 #' @rdname get_predict
 #' @export
 get_predict.crch <- function(model, newdata = NULL, type = "location", ...) {
-    pred <- stats::predict(model, newdata = newdata, type = type)
+    # Forward the documented prediction arguments of crch and hxlr: `at`
+    # sets where densities, probabilities, and quantiles are evaluated. Other
+    # arguments in ... are internal.
+    dots <- list(...)
+    dots <- dots[intersect(names(dots), valid_predict_dots()[["crch"]])]
+    if (!is.null(dots[["at"]]) && !length(dots[["at"]]) %in% c(1L, NROW(newdata))) {
+        stop_sprintf(
+            "`at` must be a single value or have one value per row of `newdata`. To evaluate several values, call the function once per value."
+        )
+    }
+    pred <- do.call(stats::predict, c(list(model, newdata = newdata, type = type), dots))
     predict_vector_to_dt(pred, model = model, newdata = newdata, type = type)
 }
 

@@ -274,8 +274,15 @@ def parse_hypothesis_formula(hypothesis):
 def eval_hypothesis_formula(x, hypothesis, lab):
     lhs, rhs, by_hypothesis = parse_hypothesis_formula(hypothesis)
     # e.g. "ratio ~ pairwise" -> pairwise_ratio_comparison / pairwise_ratio_label
-    hyp_fun = globals()[f"{rhs}_{lhs}_comparison"]
-    lab_fun = globals()[f"{rhs}_{lhs}_label"]
+    shortcut_fun = globals()[f"{rhs}_{lhs}_comparison"]
+    shortcut_lab = globals()[f"{rhs}_{lhs}_label"]
+
+    # Issue #1803: a group with a single estimate has nothing to compare
+    def hyp_fun(x):
+        return np.array([], dtype=float) if len(x) < 2 else shortcut_fun(x)
+
+    def lab_fun(x):
+        return [] if len(x) < 2 else shortcut_lab(x)
 
     if not by_hypothesis:
         out = pl.DataFrame(
@@ -292,6 +299,13 @@ def eval_hypothesis_formula(x, hypothesis, lab):
             pl.col("estimate").map_batches(hyp_fun),
             pl.col("hypothesis").map_batches(lambda x: pl.Series(lab_fun(x))),
         )
-        out = out.explode(["estimate", "hypothesis"], empty_as_null=True)
+        # groups with a single estimate contribute no rows
+        out = out.explode(["estimate", "hypothesis"], empty_as_null=False)
 
+    if out.height == 0:
+        raise ValueError(
+            "The `hypothesis` formula produced no estimates: every group has "
+            "a single estimate, so there is nothing to compare. Check the "
+            "`by` argument and the `|` grouping variables."
+        )
     return out

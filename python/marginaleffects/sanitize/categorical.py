@@ -34,17 +34,33 @@ def get_categorical_combinations(
             "'revsequential', 'pairwise', 'revpairwise', and 'all'."
         )
 
+    labels = _contrast_labels_unique(lab, pairs, variable)
     return [
         HiLo(
             variable=variable,
             hi=clean([hi]),
             lo=clean([lo]),
-            lab=lab.format(hi=hi, lo=lo),
+            lab=label,
             comparison=comparison,
             pad=uniqs,
         )
-        for hi, lo in pairs
+        for (hi, lo), label in zip(pairs, labels)
     ]
+
+
+def _contrast_labels_unique(lab, pairs, variable):
+    """Issue #1803: labels are grouping keys downstream, so distinct contrasts
+    must not share a label (e.g., levels "a - b" & "c" vs. "a" & "b - c")."""
+    labels = [lab.format(hi=hi, lo=lo) for hi, lo in pairs]
+    if "{hi}" in lab or "{lo}" in lab:
+        dup = sorted({x for x in labels if labels.count(x) > 1})
+        if dup:
+            raise ValueError(
+                f"Distinct contrasts share the same label: {', '.join(dup)}. "
+                f"Please rename the levels of `{variable}` so that they do not "
+                "contain the contrast separator."
+            )
+    return labels
 
 
 def _get_cross_factorial_combinations(

@@ -127,7 +127,10 @@ class ModelLinearmodels(ModelAbstract):
                 formula_engine="linearmodels",
             )
 
-        p = self.model.model.predict(params=params, exog=exog).predictions.values
+        # The models' predict() returns `exog @ params`. It is not called here:
+        # since linearmodels 7.1 it refuses an `exog` in which an entity and
+        # time period appear twice, as they do in counterfactual data.
+        p = np.asarray(exog) @ np.asarray(params).ravel()
 
         return predictions_to_frame(p)
 

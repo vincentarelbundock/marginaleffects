@@ -216,7 +216,9 @@ plot_predictions <- function(
         dv = dv,
         rug = rug,
         gray = gray,
-        mfx = mfx
+        mfx = mfx,
+        transform = transform,
+        type = tryCatch(components(datplot, "type"), error = function(e) NULL)
     )
 
     return(p)

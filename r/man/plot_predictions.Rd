@@ -179,7 +179,7 @@ Some of the most common \code{type} values are:\tabular{ll}{
    coxph \tab survival, expected, lp, risk \cr
    coxph.penal \tab lp, risk, expected \cr
    coxph_weightit \tab survival, expected, lp, risk \cr
-   crch \tab response, location, scale, density \cr
+   crch \tab response, location, scale, density, probability, quantile \cr
    fixest \tab invlink(link), response, link \cr
    flexsurvreg \tab survival, response, mean, link, lp, linear, rmst, hazard, cumhaz \cr
    gam \tab response, link \cr

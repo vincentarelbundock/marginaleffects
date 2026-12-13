@@ -14,8 +14,8 @@ get_draws <- function(x, shape = "long") {
     checkmate::assert_choice(shape, choices = c("long", "DxP", "PxD", "rvar"))
 
     # tidy.comparisons() sometimes already saves draws in a nice long format
+    draws <- components(x, "draws")
     mfx <- attr(x, "marginaleffects")
-    draws <- mfx@draws
 
     if (is.null(draws)) {
         warning(

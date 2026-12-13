@@ -130,7 +130,7 @@ expect_inherits(c2, "comparisons")
 
 
 
-mod <- orm(cyl ~ hp, mtcars)
+mod <- orm(cyl ~ hp, data = mtcars)
 c1 <- comparisons(mod, type = "fitted")
 c2 <- comparisons(mod, type = "lp")
 c3 <- comparisons(mod, type = "mean")

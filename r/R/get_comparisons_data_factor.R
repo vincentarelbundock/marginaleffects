@@ -220,6 +220,23 @@ contrast_categories_processing <- function(
             )
         ]
     }
+    # Issue #1803: labels are grouping keys downstream, so distinct contrasts
+    # must not share a label (e.g., levels "a - b" & "c" vs. "a" & "b - c").
+    if (identical(variable$label, "custom") || grepl("%s", variable$label, fixed = TRUE)) {
+        pair <- paste(
+            match(levs_idx$marginaleffects_contrast_hi, levs),
+            match(levs_idx$marginaleffects_contrast_lo, levs)
+        )
+        n_pairs <- tapply(pair, levs_idx$marginaleffects_contrast_label, function(p) length(unique(p)))
+        if (any(n_pairs > 1)) {
+            msg <- sprintf(
+                "Distinct contrasts share the same label: %s. Please rename the levels of `%s` so that they do not contain the contrast separator.",
+                toString(names(n_pairs)[n_pairs > 1]),
+                variable$name
+            )
+            stop_sprintf(msg)
+        }
+    }
 
     lo <- hi <- cjdt(list(newdata, levs_idx))
     original <- data.table::rbindlist(rep(list(newdata), nrow(levs_idx)))
