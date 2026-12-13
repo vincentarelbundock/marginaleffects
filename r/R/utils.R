@@ -312,7 +312,7 @@ do_call <- function(what, args) {
 # observed value of a variable holds its levels, and these are kept.
 estimate_row_keys <- function(x) {
     mfx <- attr(x, "marginaleffects", exact = TRUE)
-    by <- NULL
+    by <- positions <- NULL
     if (!is.null(mfx)) {
         # a numeric grid variable (e.g., `variables = list(x = "threenum")`)
         # holds positions on the grid, not groups of observations
@@ -328,6 +328,7 @@ estimate_row_keys <- function(x) {
             },
             logical(1)
         )
+        positions <- by[position]
         by <- by[!position]
     }
     cols <- c(
@@ -335,19 +336,28 @@ estimate_row_keys <- function(x) {
         grep("^contrast_", colnames(x), value = TRUE),
         by
     )
-    cols <- intersect(unique(cols), colnames(x))
-    out <- lapply(as.data.frame(x)[cols], as.character)
-    list(nrow = nrow(x), keys = out)
+    values <- function(cols) {
+        lapply(as.data.frame(x)[intersect(unique(cols), colnames(x))], as.character)
+    }
+    # `grid` holds the positions: see same_row_keys()
+    list(nrow = nrow(x), keys = values(cols), grid = values(positions))
 }
 
 
-# Two fits estimate the same rows when they hold as many rows and agree on the
-# key columns which both hold. A numeric grid variable is a key in one fit
-# only when its values are the observed values in that fit alone (e.g., a
-# fixed grid, and a resample which lacks one of the values).
+# Two fits estimate the same rows when they hold as many rows and the same
+# keys. A numeric grid variable can be a key in one fit only (e.g., a fixed
+# grid, and a resample which lacks one of its values): the other fit must then
+# hold the same values.
 same_row_keys <- function(a, b) {
-    cols <- intersect(names(a$keys), names(b$keys))
-    identical(a$nrow, b$nrow) && identical(a$keys[cols], b$keys[cols])
+    keys <- function(x, other) {
+        cols <- setdiff(intersect(names(x$grid), names(other$keys)), names(x$keys))
+        c(x$keys, x$grid[cols])
+    }
+    keys_a <- keys(a, b)
+    keys_b <- keys(b, a)
+    identical(a$nrow, b$nrow) &&
+        setequal(names(keys_a), names(keys_b)) &&
+        identical(keys_a[names(keys_b)], keys_b)
 }
 
 

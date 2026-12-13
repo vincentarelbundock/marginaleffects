@@ -51,8 +51,12 @@ Bug fixes:
   error, because its values may depend on other rows; return a single value
   per group instead. Rows of `newdata` are matched to the model data by exact
   equality, not within a relative tolerance, which treated distinct large
-  values (e.g. timestamps seconds apart) as equal. Duplicated rows elsewhere
-  in the model data no longer prevent a match.
+  values (e.g. timestamps seconds apart) as equal. Values are no longer
+  matched after a conversion which changes them (2.5 no longer matches 2), and
+  a column of `newdata` which cannot be converted to the type it has in the
+  model data now prevents a match instead of being ignored. Duplicated rows
+  elsewhere in the model data no longer prevent a match, and missing values
+  identify rows like other values.
 * Formula hypotheses with a `|` grouping skip groups which hold a single
   estimate, since there is nothing to compare, and raise an error when no
   group holds more than one estimate. Issue #1803.

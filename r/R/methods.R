@@ -125,11 +125,16 @@ check_inference_available <- function(x) {
     has_est <- length(est) == cur$nrow && length(est_ref) == cur$nrow
     same_est <- has_est && identical(est, est_ref)
     reordered <- has_est && !same_est && identical(sort(est, na.last = TRUE), sort(est_ref, na.last = TRUE))
-    # rows with equal estimates which swap places keep the same keys as a set:
-    # this is a reordering, not a relabelling
-    rows <- function(keys, estimate) sort(do.call(paste, c(unname(keys), list(estimate), sep = "\r")))
-    swapped <- relabelled && same_est && identical(rows(cur$keys[cols], est), rows(ref$keys[cols], est_ref))
-    if (cur$nrow != ref$nrow || (relabelled && !same_est) || reordered || swapped) {
+    # a row whose keys are now those of another original row with the same
+    # estimate may be that row, moved or copied: this is not a relabelling
+    rows <- function(keys, estimate) do.call(paste, c(unname(keys), list(estimate), sep = "\r"))
+    moved <- FALSE
+    if (relabelled && same_est) {
+        row_cur <- rows(cur$keys[cols], est)
+        row_ref <- rows(ref$keys[cols], est_ref)
+        moved <- any(row_cur[row_cur != row_ref] %in% row_ref)
+    }
+    if (cur$nrow != ref$nrow || (relabelled && !same_est) || reordered || moved) {
         stop(msg_rows_modified, call. = FALSE)
     }
     invisible(TRUE)

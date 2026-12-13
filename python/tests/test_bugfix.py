@@ -238,3 +238,13 @@ def test_issue_1803_fallback_row_matching_is_exact():
     modeldata = pl.DataFrame({"id": pl.Series([1, None, 3], dtype=pl.Int64)})
     source = pl.DataFrame({"id": pl.Series([3, None, 1], dtype=pl.Int64)})
     assert _match_source(source, modeldata, ["id"]).tolist() == [2, 1, 0]
+
+    # NaN and null are both missing
+    modeldata = pl.DataFrame({"x": pl.Series([1.0, None, 3.0], dtype=pl.Float64)})
+    source = pl.DataFrame({"x": [3.0, float("nan"), 1.0]})
+    assert _match_source(source, modeldata, ["x"]).tolist() == [2, 1, 0]
+
+    # a shared column which cannot be converted is a disagreement
+    modeldata = pl.DataFrame({"id": [1, 2, 3], "z": [1.0, 2.0, 3.0]})
+    source = pl.DataFrame({"id": ["abc", "2", "3"], "z": [1.0, 2.0, 3.0]})
+    assert _match_source(source, modeldata, ["id", "z"]) is None

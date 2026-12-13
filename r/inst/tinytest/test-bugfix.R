@@ -2092,3 +2092,36 @@ d$sep <- d$cyl
 p <- avg_predictions(lm(mpg ~ wt, d), by = "sep")
 p$sep <- c("a", "b", "c")
 expect_equal(dim(vcov(p)), c(3L, 3L))
+
+# Issue #1803, third Roborev pass
+
+# tied estimates: `min()` moves only when one of them goes down
+m <- lm(mpg ~ factor(cyl), mtcars)
+p <- predictions(m, newdata = mtcars[c(3, 5, 7), ], transform = function(x) x - min(x))
+expect_error(vcov(p), pattern = "elementwise")
+p <- predictions(m, newdata = mtcars[c(3, 8, 5), ], transform = function(x) x - max(x))
+expect_error(vcov(p), pattern = "elementwise")
+p <- predictions(m, newdata = mtcars[c(3, 5, 7), ], transform = function(x) log(x))
+expect_equal(dim(vcov(p)), c(3L, 3L))
+
+# a row which takes the keys of another row with the same estimate may be that row
+p <- avg_predictions(lm(mpg ~ wt + factor(cyl), mtcars), by = "cyl")
+mfx <- attr(p, "marginaleffects")
+p$estimate[2] <- mfx@row_keys$estimate[2] <- p$estimate[1]
+attr(p, "marginaleffects") <- mfx
+expect_error(vcov(p[c(1, 1, 3), ]), pattern = "subset or reordered")
+q <- p
+q$cyl <- c("four", "six", "eight")
+expect_equal(dim(vcov(q)), c(3L, 3L))
+
+# imputations where a numeric variable is a set of levels in one and summarized
+# by quantiles in another are not pooled
+if (requireNamespace("mice", quietly = TRUE)) {
+    set.seed(1)
+    d1 <- data.frame(x = rep(1:5, 12), z = rnorm(60))
+    d1$y <- d1$x + d1$z + rnorm(60)
+    d2 <- d1
+    d2$x[1] <- 6
+    mira <- mice::as.mira(list(lm(y ~ x + z, d1), lm(y ~ x + z, d2)))
+    expect_error(avg_predictions(mira, variables = "x"), pattern = "differ across imputations")
+}

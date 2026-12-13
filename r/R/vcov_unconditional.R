@@ -1066,17 +1066,20 @@ update_jacobian_transform <- function(mfx, estimate, transform) {
     # jacobian: shifting some estimates must leave the others unchanged.
     # Splitting the positions on each binary digit, both ways, shifts every
     # estimate at least once without each of the others. The shifts differ in
-    # size, so that those of a contrast (e.g., `x[1] - x[2]`) do not cancel.
+    # size, so that those of a contrast (e.g., `x[1] - x[2]`) do not cancel,
+    # and go both ways: the minimum of tied estimates moves only downward.
     g0 <- g(estimate)
     n <- length(estimate)
     shift <- h * (1 + abs(sin(seq_len(n))))
     splits <- lapply(seq_len(ceiling(log2(max(n, 1)))), function(digit) {
         bitwAnd(seq_len(n) - 1L, bitwShiftL(1L, digit - 1L)) > 0L
     })
-    for (moved in c(splits, lapply(splits, `!`))) {
-        shifted <- estimate
-        shifted[moved] <- shifted[moved] + shift[moved]
-        if (!identical(g(shifted)[!moved], g0[!moved])) {
+    splits <- c(splits, lapply(splits, `!`))
+    for (moved in splits) {
+        up <- down <- estimate
+        up[moved] <- up[moved] + shift[moved]
+        down[moved] <- down[moved] - shift[moved]
+        if (!identical(g(up)[!moved], g0[!moved]) || !identical(g(down)[!moved], g0[!moved])) {
             mfx@jacobian <- NULL
             mfx@inference_unavailable <- paste(
                 "Covariance-based inference is unavailable because the `transform`",

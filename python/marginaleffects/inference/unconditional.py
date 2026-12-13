@@ -516,28 +516,33 @@ def _missing_as_null(series):
     return series.fill_nan(None) if series.dtype.is_float() else series
 
 
+def _missing_as_null_frame(frame):
+    return frame.with_columns(
+        [_missing_as_null(frame[column]) for column in frame.columns]
+    )
+
+
 def _match_source(source, modeldata, common):
     """Recover the row mapping by matching evaluation rows to model-data rows."""
     if not common:
         return None
+    # NaN and null are both missing, as in _columns_agree()
+    source = _missing_as_null_frame(source.select(common))
+    modeldata = _missing_as_null_frame(modeldata.select(common))
     # Counterfactual frames upcast the treatment column, so the join keys can
     # disagree on dtype with the model data they came from. Align them on the
-    # model data's own types and drop any column that will not convert.
-    casts, kept = [], []
+    # model data's own types. Rows with a column that will not convert are not
+    # rows of the model data (issue #1803).
+    casts = []
     for column in common:
         target = modeldata[column].dtype
         if source[column].dtype == target:
-            kept.append(column)
             continue
         try:
             source.select(pl.col(column).cast(target, strict=True))
         except pl.exceptions.PolarsError:
-            continue
+            return None
         casts.append(pl.col(column).cast(target, strict=True))
-        kept.append(column)
-    common = kept
-    if not common:
-        return None
     # Issue #1803: duplicates elsewhere in the model data do not matter; only
     # a requested row that matches several model rows is ambiguous (the join
     # then returns more rows than the source, which is rejected below).
