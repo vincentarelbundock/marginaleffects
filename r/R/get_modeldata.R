@@ -95,7 +95,8 @@ modeldata_rowid_prefix <- "marginaleffects_rowid_"
 
 
 modeldata_rowid_col <- function(x) {
-    grep(paste0("^", modeldata_rowid_prefix), colnames(x), value = TRUE)
+    # prefix and hash: a user column which merely starts alike is not internal
+    grep(paste0("^", modeldata_rowid_prefix, "[0-9a-f]{32}$"), colnames(x), value = TRUE)
 }
 
 
@@ -147,25 +148,42 @@ modeldata_row_index <- function(x, modeldata, overwritten = character()) {
     ignored <- c("rowid", "rowidcf", "rowid_dedup", "marginaleffects_wts_internal")
     common <- setdiff(intersect(colnames(x), colnames(modeldata)), c(ignored, overwritten))
     common <- setdiff(common, modeldata_rowid_col(modeldata))
-    if (length(common) == 0) {
+    # Columns of a class which exact_key() cannot compare (e.g., list columns)
+    # are left out of the match, and checked afterwards: the matched rows must
+    # hold identical values.
+    keys_of <- function(dat, cols) {
+        out <- lapply(stats::setNames(cols, cols), function(v) {
+            tryCatch(exact_key(dat[[v]]), error = function(e) NULL)
+        })
+        Filter(Negate(is.null), out)
+    }
+    key_model <- keys_of(modeldata, common)
+    key_x <- keys_of(x, common)
+    keyed <- intersect(names(key_model), names(key_x))
+    if (length(keyed) == 0) {
         return(NULL)
     }
-    key_table <- function(dat, cols) {
-        out <- lapply(cols, function(v) exact_key(dat[[v]]))
-        data.table::as.data.table(stats::setNames(out, sprintf("k%s", seq_along(cols))))
-    }
+    keys <- sprintf("k%s", seq_along(keyed))
     out <- tryCatch(
         {
-            tab_model <- key_table(modeldata, common)
-            tab_x <- key_table(x, common)
-            keys <- colnames(tab_x)
+            tab_model <- data.table::as.data.table(stats::setNames(key_model[keyed], keys))
+            tab_x <- data.table::as.data.table(stats::setNames(key_x[keyed], keys))
             # Model rows that tie on every column are interchangeable: pair the
-            # k-th copy in `x` with the k-th copy in the model data. Rows that
-            # tie only on the matched columns stay ambiguous.
+            # k-th copy in `x` with the k-th copy in the model data, starting
+            # over when `x` repeats a row more often. Rows that tie only on the
+            # matched columns stay ambiguous, as do ties when some column of
+            # the model data cannot be compared.
             all_cols <- setdiff(colnames(modeldata), c(ignored, modeldata_rowid_col(modeldata)))
-            if (nrow(unique(tab_model)) == nrow(unique(key_table(modeldata, all_cols)))) {
+            key_all <- keys_of(modeldata, all_cols)
+            if (
+                length(key_all) == length(all_cols) &&
+                    nrow(unique(tab_model)) == nrow(unique(data.table::as.data.table(key_all)))
+            ) {
                 tab_model[, "copy" := data.table::rowidv(tab_model, cols = keys)]
-                tab_x[, "copy" := data.table::rowidv(tab_x, cols = keys)]
+                n_model <- tab_model[, list(marginaleffects_n = .N), by = keys]
+                tab_x <- n_model[tab_x, on = keys]
+                copy <- (data.table::rowidv(tab_x, cols = keys) - 1L) %% tab_x[["marginaleffects_n"]] + 1L
+                data.table::set(tab_x, j = "copy", value = copy)
                 keys <- c(keys, "copy")
             }
             tab_model[, "marginaleffects_row" := seq_len(.N)]
@@ -177,16 +195,30 @@ modeldata_row_index <- function(x, modeldata, overwritten = character()) {
     if (is.null(out) || length(out) != nrow(x) || anyNA(out)) {
         return(NULL)
     }
+    for (v in setdiff(common, keyed)) {
+        same <- tryCatch(
+            identical(x[[v]], modeldata[[v]][out], num.eq = FALSE),
+            error = function(e) FALSE
+        )
+        if (!same) {
+            return(NULL)
+        }
+    }
     as.integer(out)
 }
 
 
 # Column values for exact row matching: numbers (including dates, date-times,
-# and durations in seconds) as doubles, and categories as text. Other classes
-# (e.g., measurement units) cannot be compared safely and raise an error.
+# durations in seconds, and labelled numbers) as doubles, and categories as
+# text. Other classes (e.g., measurement units) cannot be compared safely and
+# raise an error.
 exact_key <- function(z) {
     if (!is.atomic(z) || !is.null(dim(z))) {
         stop("unsupported column")
+    }
+    # labelled vectors (haven) compare on their underlying values
+    if (inherits(z, "haven_labelled")) {
+        z <- unclass(z)
     }
     if (inherits(z, "POSIXlt")) {
         z <- as.POSIXct(z)

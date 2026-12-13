@@ -1062,7 +1062,29 @@ update_jacobian_transform <- function(mfx, estimate, transform) {
         d[bad] <- ((g(estimate + h) - g(estimate)) / h)[bad]
     }
 
-    if (all(is.finite(d))) {
+    # A transform which is not elementwise (e.g., centering) has no diagonal
+    # jacobian: shifting some estimates must leave the others unchanged.
+    g0 <- g(estimate)
+    n <- length(estimate)
+    for (moved in list(seq_len(n) %% 2 == 0, seq_len(n) <= n / 2)) {
+        shifted <- estimate
+        shifted[moved] <- shifted[moved] + h[moved]
+        if (!identical(g(shifted)[!moved], g0[!moved])) {
+            mfx@jacobian <- NULL
+            mfx@inference_unavailable <- paste(
+                "Covariance-based inference is unavailable because the `transform`",
+                "function is not elementwise: each transformed estimate must depend",
+                "on its own estimate only. Specify `hypothesis` in the original call",
+                "instead of transforming the estimates."
+            )
+            return(mfx)
+        }
+    }
+
+    # rows without an estimate (e.g., a missing prediction) stay missing
+    missing <- is.na(estimate)
+    if (all(is.finite(d[!missing]))) {
+        d[missing] <- NA_real_
         mfx@jacobian <- J * d
     } else {
         mfx@jacobian <- NULL

@@ -186,11 +186,14 @@ inferences <- function(
         )
     )
 
+    # the bootstrap resamples the fitted rows, unless the user supplies data
+    modeldata_rows <- FALSE
     if (is.null(data_train)) {
         if (!isTRUE(mfx@modeldata_available)) {
             checkmate::assert_data_frame(data_train, null.ok = FALSE)
         } else {
             data_train <- drop_modeldata_rowid(mfx@modeldata)
+            modeldata_rows <- TRUE
         }
     }
 
@@ -253,6 +256,7 @@ inferences <- function(
             estimator = estimator,
             data_train = data_train,
             mfx = mfx,
+            modeldata_rows = modeldata_rows,
             ...)
     } else if (method == "fwb") {
         out <- inferences_fwb(x,
@@ -269,6 +273,7 @@ inferences <- function(
             estimator = estimator,
             data_train = data_train,
             mfx = mfx,
+            modeldata_rows = modeldata_rows,
             ...)
     } else if (method == "simulation") {
         out <- inferences_simulation(x,

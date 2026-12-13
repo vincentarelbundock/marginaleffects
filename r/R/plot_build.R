@@ -120,7 +120,7 @@ plot_build <- function(
     y_rug <- isTRUE(rug) && !is.null(dv_plot) &&
         !check_variable_class(mfx, dv, "categorical")
     if (points > 0 || y_rug) {
-        dv_plot <- plot_points_response(mfx, transform, type)
+        dv_plot <- plot_points_response(mfx, dv_plot, transform, type)
         if (is.null(dv_plot)) {
             warn_sprintf(
                 "The observed responses were omitted from the plot because they could not be shown on the scale of the predictions."
@@ -282,22 +282,55 @@ plot_build <- function(
 
 
 # Issue #1803: name of the observed response column when it is on the scale of
-# the predictions, or NULL. Requires a plain variable on the left-hand side of
-# the formula (not log(y) or cbind(s, f)), no `transform`, and a response-scale
-# `type`.
-plot_points_response <- function(mfx, transform = NULL, type = NULL) {
+# the predictions, or NULL. The observed responses are omitted with a
+# `transform`, with a `type` which is not on the response scale, and when the
+# left-hand side of the model formula is not a plain variable (e.g., log(y) or
+# cbind(s, f)). When the formula cannot be inspected (e.g., tidymodels),
+# `dv_plot`, the response found by insight, is used.
+plot_points_response <- function(mfx, dv_plot, transform = NULL, type = NULL) {
     response_types <- c(
         "response", "invlink(link)", "prediction", "expected", "mean",
-        "conditional", "epred", "fitted", "numeric"
+        "conditional", "epred", "fitted", "numeric", "location"
     )
-    if (!is.null(transform) || (!is.null(type) && !type %in% response_types)) {
+    if (!is.null(transform)) {
         return(NULL)
     }
+    if (!is.null(type) && !type %in% response_types) {
+        # the linear predictor is on the response scale with an identity link
+        link <- tryCatch(insight::model_info(mfx@model, verbose = FALSE)$link_function, error = function(e) NULL)
+        if (!type %in% c("link", "lp") || !identical(link, "identity")) {
+            return(NULL)
+        }
+    }
     f <- tryCatch(stats::formula(mfx@model), error = function(e) NULL)
+    # AER::tobit() fits a survreg() model with a Surv() response: the
+    # left-hand side of the user's formula is in the call
+    if (inherits(mfx@model, "tobit")) {
+        f <- tryCatch(stats::as.formula(mfx@model$call$formula), error = function(e) NULL)
+    }
+    if (inherits(f, "mvbrmsformula")) {
+        return(NULL)
+    }
     if (inherits(f, "brmsformula")) {
         f <- f$formula
     }
-    lhs <- if (inherits(f, "formula") && length(f) == 3L) f[[2L]] else NULL
+    # one formula per parameter (e.g., mgcv location-scale families)
+    if (is.list(f) && length(f) > 0) {
+        f <- f[[1L]]
+    }
+    if (!inherits(f, "formula")) {
+        return(dv_plot)
+    }
+    # length() of a `Formula` (e.g., plm) counts its parts, not its sides
+    f <- unclass(f)
+    if (length(f) != 3L) {
+        return(dv_plot)
+    }
+    lhs <- f[[2L]]
+    # brms addition terms: y | trials(n)
+    if (is.call(lhs) && identical(lhs[[1L]], as.name("|"))) {
+        lhs <- lhs[[2L]]
+    }
     if (!is.name(lhs) || !as.character(lhs) %in% colnames(mfx@modeldata)) {
         return(NULL)
     }

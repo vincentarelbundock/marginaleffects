@@ -241,11 +241,13 @@ add_newdata <- function(
     newdata <- sanitize_newdata_call(scall, newdata, mfx = mfx, by = by)
 
     # Issue #1803: a counterfactual grid built from this model data stores its
-    # model-data row ids in `rowidcf` (see datagrid())
+    # model-data row ids in `rowidcf`, or the model-data row of each `rowidcf`
+    # in an attribute (see datagrid())
     id_col <- attr(newdata, "marginaleffects_rowidcf_modeldata")
     if (inherits(newdata, "data.frame") && "rowidcf" %in% colnames(newdata) &&
         length(id_col) == 1 && identical(id_col, modeldata_rowid_col(mfx@modeldata))) {
-        newdata[[id_col]] <- newdata[["rowidcf"]]
+        rows <- attr(newdata, "marginaleffects_rowidcf_rows")
+        newdata[[id_col]] <- if (is.null(rows)) newdata[["rowidcf"]] else rows[newdata[["rowidcf"]]]
     }
 
     # Step 2: Streamlined newdata processing (combines sanitize_newdata + build_newdata)

@@ -284,9 +284,11 @@ sanitize_unconditional_plan <- function(
     msg <- paste0(
         "`vcov = \"unconditional\"` requires each row of `newdata` to identify a ",
         "unique row of the original model data: use original model-data rows, ",
-        "a subset of them, or a counterfactual grid built from them (these carry ",
-        "their row IDs). Otherwise, rows are matched by value: supply full rows ",
-        "(including the response) when units share predictor values."
+        "a subset of them, or a counterfactual grid built from them by ",
+        "`datagrid(model = model, ...)` or by a `datagrid()` call in the ",
+        "`newdata` argument (these carry their row IDs). Otherwise, rows are ",
+        "matched by value: supply full rows (including the response) when units ",
+        "share predictor values."
     )
     rowid <- resolve_unconditional_rowid(
         source,

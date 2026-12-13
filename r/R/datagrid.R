@@ -142,8 +142,27 @@ datagrid <- function(
     }
 
     # name of the hidden model-data id column whose values a counterfactual
-    # grid stores in `rowidcf` (see below)
+    # grid stores in `rowidcf`, or finds in `previous_rows` (see below)
     previous_ids <- attr(newdata, "marginaleffects_rowidcf_modeldata")
+    previous_rows <- attr(newdata, "marginaleffects_rowidcf_rows")
+
+    # Issue #1803: a counterfactual grid overwrites observed values, after
+    # which its rows cannot be matched to the model data by value. Identify
+    # the rows of a user-supplied `newdata` now, while every value is observed.
+    if (
+        identical(grid_type, "counterfactual") &&
+            inherits(newdata, "data.frame") &&
+            !"rowidcf" %in% colnames(newdata) &&
+            !"marginaleffects_internal" %in% ...names()
+    ) {
+        id_col <- modeldata_rowid_col(mfx@modeldata)
+        if (length(id_col) == 1 && !id_col %in% colnames(newdata)) {
+            ids <- modeldata_row_index(newdata, mfx@modeldata)
+            if (!is.null(ids)) {
+                newdata[[id_col]] <- ids
+            }
+        }
+    }
 
     # priority: newdata. fallback: modeldata
     if (is.null(newdata)) {
@@ -187,6 +206,7 @@ datagrid <- function(
     # assign `rowidcf` before splitting, otherwise it restarts in each group.
     if (grid_type == "counterfactual" && !"rowidcf" %in% colnames(newdata)) {
         previous_ids <- NULL
+        previous_rows <- NULL
         newdata <- as.data.frame(newdata)
         newdata <- cbind(data.frame(rowidcf = seq_len(nrow(newdata))), newdata)
     }
@@ -278,17 +298,25 @@ datagrid <- function(
     attr(out, "marginaleffects_variable_class") <- variable_class
 
     # Grids returned to the user do not show the hidden model-data id column
-    # (see add_modeldata_rowid()). Its values are in `rowidcf`, and its name,
-    # which identifies the model data, is kept in an attribute. add_newdata()
-    # restores the column. Row subsets keep the attribute; selecting columns
-    # drops it, and rows are then matched by value.
+    # (see add_modeldata_rowid()). Its values are in `rowidcf` when the grid
+    # holds the model data, and otherwise in an attribute with the model-data
+    # row of each `rowidcf`. Its name, which identifies the model data, is kept
+    # in another attribute. add_newdata() restores the column. Row subsets keep
+    # the attributes; selecting columns drops them, and the rows are then not
+    # identified.
     if (grid_type == "counterfactual" && !"marginaleffects_internal" %in% ...names()) {
         id_col <- modeldata_rowid_col(out)
-        if (length(id_col) == 1 && identical(out[[id_col]], out[["rowidcf"]])) {
+        if (length(id_col) == 1 && nrow(out) > 0 && !anyNA(out[[id_col]])) {
             previous_ids <- id_col
+            previous_rows <- NULL
+            if (!identical(out[[id_col]], out[["rowidcf"]])) {
+                idx <- match(seq_len(max(out[["rowidcf"]])), out[["rowidcf"]])
+                previous_rows <- out[[id_col]][idx]
+            }
         }
         out <- drop_modeldata_rowid(out)
         attr(out, "marginaleffects_rowidcf_modeldata") <- previous_ids
+        attr(out, "marginaleffects_rowidcf_rows") <- previous_rows
     }
 
     return(out)

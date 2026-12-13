@@ -495,7 +495,9 @@ def _columns_agree(source, modeldata, common, candidate) -> bool:
         right = modeldata[column].to_numpy()[candidate]
         # Exact equality: a relative tolerance treats distinct large values
         # (e.g., Unix timestamps seconds apart) as equal (issue #1803).
-        if left.dtype.kind in "fiub" and right.dtype.kind in "fiub":
+        # Integers are compared as integers: beyond 2**53, distinct values
+        # share a double-precision representation.
+        if left.dtype.kind == "f" or right.dtype.kind == "f":
             left = left.astype(float)
             right = right.astype(float)
             if not np.array_equal(left, right, equal_nan=True):

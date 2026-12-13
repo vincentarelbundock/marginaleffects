@@ -44,6 +44,21 @@ New features:
 
 Bug fixes:
 
+* `vcov=vcovUnconditional()`: fixes from a code review (#1803). Average slopes
+  and elasticities with unequal `wts` use their exact influence function; the
+  delete-one approximation used before was wrong with unequal weights. A
+  custom `comparison` function which returns one value per row now raises an
+  error, because its values may depend on other rows; return a single value
+  per group instead. Rows of `newdata` are matched to the model data by exact
+  equality, not within a relative tolerance, which treated distinct large
+  values (e.g. timestamps seconds apart) as equal. Duplicated rows elsewhere
+  in the model data no longer prevent a match.
+* Formula hypotheses with a `|` grouping skip groups which hold a single
+  estimate, since there is nothing to compare, and raise an error when no
+  group holds more than one estimate. Issue #1803.
+* Distinct categorical contrasts which share a label (e.g. levels `a - b` and
+  `c` next to levels `a` and `b - c`) raise an error. Labels are grouping
+  keys, so such contrasts were averaged together. Issue #1803.
 * `vcov=vcovUnconditional()` silently inflated standard errors when the
   statsmodels model had been fit with a robust covariance (e.g.
   `fit(cov_type="HC1")` or `cov_type="cluster"`), because it used that

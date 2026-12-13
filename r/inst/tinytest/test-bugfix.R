@@ -1785,3 +1785,205 @@ expect_equal(b$std.error, a$std.error)
 z <- transform(d, ids = mtcars$cyl)
 a <- avg_predictions(m, newdata = z[order(z$wt), ], vcov = vcovUnconditional("HC0", cluster = ~ids))
 expect_equal(a$std.error, 3.849331, tolerance = 1e-6)
+
+
+# Issue #1803, review of PR #1805: regressions in the fixes above
+
+# fwb refits: the hidden row id is not a regressor in `y ~ .` models, and a
+# positional `subset` is not applied again to the fitted rows
+if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") {
+    d <- mtcars[, c("mpg", "wt", "hp")]
+    set.seed(1)
+    a <- inferences(avg_slopes(lm(mpg ~ ., d)), method = "fwb", R = 20)
+    set.seed(1)
+    b <- inferences(avg_slopes(lm(mpg ~ wt + hp, d)), method = "fwb", R = 20)
+    expect_equal(a$std.error, b$std.error)
+    m1 <- lm(mpg ~ wt + hp, mtcars, subset = 11:30)
+    m2 <- lm(mpg ~ wt + hp, mtcars[11:30, ])
+    set.seed(1)
+    a <- inferences(avg_predictions(m1), method = "fwb", R = 20)
+    set.seed(1)
+    b <- inferences(avg_predictions(m2), method = "fwb", R = 20)
+    expect_equal(a$std.error, b$std.error)
+}
+if (requireNamespace("boot", quietly = TRUE)) {
+    # numeric grids computed from the data change across resamples
+    m <- lm(mpg ~ wt + hp, mtcars)
+    set.seed(1)
+    b <- inferences(avg_predictions(m, variables = list(hp = "threenum")), method = "boot", R = 20)
+    expect_equal(nrow(b), 3L)
+    expect_false(anyNA(b$conf.low))
+}
+# only grid values are left out of the row keys, not observed groups
+m <- lm(mpg ~ wt + hp, mtcars)
+keys <- function(x) names(marginaleffects:::estimate_row_keys(x)$keys)
+expect_false("hp" %in% keys(avg_predictions(m, variables = list(hp = "threenum"))))
+expect_true("cyl" %in% keys(avg_predictions(m, by = "cyl")))
+if (requireNamespace("mice", quietly = TRUE)) {
+    d <- mtcars[, c("mpg", "wt", "hp")]
+    d$hp[c(3, 9, 20)] <- NA
+    imp <- mice::mice(d, m = 3, printFlag = FALSE, seed = 1)
+    p <- avg_predictions(with(imp, lm(mpg ~ wt + hp)), variables = list(hp = "threenum"))
+    expect_equal(nrow(p), 3L)
+    expect_false(anyNA(p$std.error))
+}
+
+# one missing prediction does not disable vcov() for the other rows
+m <- glm(am ~ hp, mtcars, family = binomial)
+nd <- mtcars
+nd$hp[1] <- NA
+V <- vcov(predictions(m, newdata = nd))
+expect_equal(dim(V), c(32L, 32L))
+expect_true(all(is.na(V[1, ])))
+expect_equivalent(V[-1, -1], vcov(predictions(m, newdata = nd[-1, ], type = "response")), tolerance = 1e-6)
+
+# vcov = "unconditional": columns which cannot be compared do not block the
+# match of `newdata` rows to model-data rows, but must agree on matched rows
+d <- mtcars
+d$l <- as.list(seq_len(nrow(d)))
+m <- lm(mpg ~ wt * hp, d)
+v <- vcovUnconditional("HC0")
+expect_equal(avg_predictions(m, newdata = d[1:10, ], vcov = v)$std.error, 0.9118464, tolerance = 1e-6)
+expect_equal(avg_predictions(m, newdata = d[1:10, c("mpg", "wt", "hp")], vcov = v)$std.error, 0.9118464, tolerance = 1e-6)
+z <- d[1:10, ]
+z$l <- rev(z$l)
+expect_error(avg_predictions(m, newdata = z, vcov = v), pattern = "original model-data rows")
+if (requireNamespace("haven", quietly = TRUE)) {
+    d <- mtcars
+    d$hp <- haven::labelled(d$hp, c(low = 52))
+    m <- lm(mpg ~ wt * hp, d)
+    expect_equal(avg_predictions(m, newdata = d[1:10, ], vcov = v)$std.error, 0.9118464, tolerance = 1e-6)
+    expect_equal(avg_predictions(m, newdata = d[10:1, c("mpg", "wt", "hp")], vcov = v)$std.error, 0.9118464, tolerance = 1e-6)
+}
+# repeated copies of a model-data row identify that row
+m <- lm(mpg ~ wt + hp, mtcars)
+a <- avg_predictions(m, newdata = mtcars[c(1, 1, 2), ], vcov = v)
+b <- avg_predictions(m, newdata = mtcars[1:2, ], wts = c(2, 1), vcov = v)
+expect_equal(a$std.error, 0.6451232, tolerance = 1e-6)
+expect_equal(a$std.error, b$std.error)
+
+# a user column which starts like the hidden row id is not internal
+d <- transform(mtcars, marginaleffects_rowid_user = hp)
+m <- lm(mpg ~ wt + marginaleffects_rowid_user, d)
+expect_equivalent(predictions(m)$estimate, fitted(m))
+
+# relabelling a result is not a subset or a reorder
+m <- lm(mpg ~ wt + hp, mtcars)
+cmp <- avg_comparisons(m)
+h1 <- hypotheses(cmp, "b1 = b2")
+cmp$term <- c("Horsepower", "Weight")
+h2 <- hypotheses(cmp, "b1 = b2")
+expect_equal(h2$estimate, h1$estimate)
+expect_equal(h2$std.error, h1$std.error)
+p <- avg_predictions(m, by = "cyl")
+V <- vcov(p)
+z <- p
+z$cyl <- factor(z$cyl, labels = c("four", "six", "eight"))
+expect_equal(vcov(z), V)
+expect_error(vcov(p[1:2, ]), pattern = "subset or reordered")
+expect_error(vcov(p[3:1, ]), pattern = "subset or reordered")
+# also when the identifying columns are dropped
+z <- p[3:1, ]
+z$cyl <- NULL
+expect_error(vcov(z), pattern = "subset or reordered")
+
+# plot_predictions(points = ): observed responses on the scale of the predictions
+has_points <- function(p) any(vapply(p$layers, function(l) inherits(l$geom, "GeomPoint"), logical(1)))
+old_safe <- options(marginaleffects_safe = TRUE)
+if (requireNamespace("plm", quietly = TRUE)) {
+    data("Grunfeld", package = "plm")
+    m <- plm::plm(inv ~ value + capital, data = Grunfeld, model = "within")
+    expect_true(has_points(plot_predictions(m, condition = "value", points = 0.5, vcov = FALSE)))
+    m <- plm::plm(log(inv) ~ value + capital, data = Grunfeld, model = "within")
+    expect_warning(plot_predictions(m, condition = "value", points = 0.5, vcov = FALSE), pattern = "omitted")
+}
+if (requireNamespace("rms", quietly = TRUE)) {
+    # the linear predictor of a model with an identity link
+    m <- rms::ols(mpg ~ hp + wt, data = mtcars)
+    expect_true(has_points(plot_predictions(m, condition = "hp", points = 0.5)))
+}
+if (requireNamespace("mgcv", quietly = TRUE)) {
+    # a list of formulas
+    m <- mgcv::gam(list(mpg ~ s(hp), ~1), family = mgcv::gaulss(), data = mtcars)
+    expect_true(has_points(plot_predictions(m, condition = "hp", points = 0.5)))
+}
+if (requireNamespace("parsnip", quietly = TRUE)) {
+    # no formula to inspect
+    m <- parsnip::fit(parsnip::linear_reg(), mpg ~ hp + wt, data = mtcars)
+    expect_true(has_points(plot_predictions(m, condition = "hp", points = 0.5, vcov = FALSE)))
+}
+m <- glm(mpg ~ wt, data = mtcars)
+expect_true(has_points(plot_predictions(m, condition = "wt", points = 0.5, type = "link")))
+options(old_safe)
+
+# counterfactual grids of rows of the model data, built with the model or in
+# the `newdata` argument, carry the ids of their model-data rows
+m <- lm(mpg ~ hp * wt + am, mtcars)
+v <- vcovUnconditional("HC0")
+ref <- avg_predictions(m, variables = list(hp = c(100, 200)), vcov = v)
+a <- avg_predictions(m, newdata = datagrid(newdata = mtcars, hp = c(100, 200), grid_type = "counterfactual"), by = "hp", vcov = v)
+expect_equal(a$std.error, ref$std.error)
+g <- datagrid(model = m, newdata = mtcars, hp = c(100, 200), grid_type = "counterfactual")
+expect_false(any(grepl("^marginaleffects_rowid", colnames(g))))
+expect_equal(avg_predictions(m, newdata = g, by = "hp", vcov = v)$std.error, ref$std.error)
+# a subset in another order
+s <- mtcars[c(30, 5, 12, 20, 8), ]
+ref <- avg_predictions(m, newdata = s, variables = list(hp = c(100, 200)), vcov = v)
+a <- avg_predictions(m, newdata = datagrid(newdata = s, hp = c(100, 200), grid_type = "counterfactual"), by = "hp", vcov = v)
+expect_equal(a$std.error, ref$std.error)
+g <- datagrid(model = m, newdata = s, hp = c(100, 200), grid_type = "counterfactual")
+expect_equal(g$rowidcf, rep(1:5, 2))
+expect_equal(avg_predictions(m, newdata = g, by = "hp", vcov = v)$std.error, ref$std.error)
+ref <- avg_predictions(m, newdata = s[3:5, ], variables = list(hp = c(100, 200)), vcov = v)
+expect_equal(avg_predictions(m, newdata = g[g$rowidcf > 2, ], by = "hp", vcov = v)$std.error, ref$std.error)
+# a grid built without the model is not matched by value: the error says what to do
+g <- datagrid(newdata = mtcars, hp = c(100, 200), grid_type = "counterfactual")
+expect_error(avg_predictions(m, newdata = g, by = "hp", vcov = v), pattern = "datagrid\\(model")
+if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") {
+    set.seed(1)
+    a <- inferences(
+        avg_predictions(m, newdata = datagrid(newdata = mtcars, am = 0:1, grid_type = "counterfactual"), by = "am"),
+        method = "fwb", R = 20)
+    set.seed(1)
+    b <- inferences(
+        avg_predictions(m, newdata = datagrid(am = 0:1, grid_type = "counterfactual"), by = "am"),
+        method = "fwb", R = 20)
+    expect_equal(a$std.error, b$std.error)
+}
+
+# bootstrap refits do not apply a positional `subset` again to the fitted rows
+m1 <- lm(mpg ~ wt + hp, mtcars, subset = 11:30)
+m2 <- lm(mpg ~ wt + hp, mtcars[11:30, ])
+for (method in c("boot", "rsample")) {
+    if (requireNamespace(method, quietly = TRUE)) {
+        set.seed(1)
+        a <- inferences(avg_predictions(m1), method = method, R = 20)
+        set.seed(1)
+        b <- inferences(avg_predictions(m2), method = method, R = 20)
+        expect_equal(a$conf.low, b$conf.low)
+        expect_equal(a$conf.high, b$conf.high)
+    }
+}
+# refit() on the original data still applies it
+x <- avg_predictions(m1)
+expect_equivalent(refit(x, data = mtcars)$estimate, x$estimate)
+
+# plot_predictions(points = ): censored responses and location parameters
+old_safe <- options(marginaleffects_safe = TRUE)
+if (requireNamespace("AER", quietly = TRUE)) {
+    m <- AER::tobit(mpg ~ hp + wt, data = mtcars)
+    expect_true(has_points(plot_predictions(m, condition = "hp", points = 0.5)))
+    m <- AER::tobit(log(mpg) ~ hp + wt, data = mtcars)
+    expect_warning(plot_predictions(m, condition = "hp", points = 0.5), pattern = "omitted")
+}
+if (requireNamespace("crch", quietly = TRUE)) {
+    m <- crch::crch(mpg ~ hp + wt | 1, data = mtcars)
+    expect_true(has_points(plot_predictions(m, condition = "hp", points = 0.5, type = "location")))
+}
+options(old_safe)
+
+# a `transform` which is not elementwise has no diagonal jacobian
+m <- lm(mpg ~ wt + hp, mtcars)
+p <- predictions(m, transform = function(x) x - mean(x))
+expect_error(vcov(p), pattern = "elementwise")
+expect_equal(dim(vcov(predictions(m, transform = exp))), c(32L, 32L))

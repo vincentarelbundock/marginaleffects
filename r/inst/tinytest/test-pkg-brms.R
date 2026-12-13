@@ -861,3 +861,6 @@ void <- capture.output({
 })
 p <- plot_predictions(brms_binomial_trials, condition = "dose", points = 1)
 expect_snapshot_plot(p, "pkg-brms_issue1615")
+
+# Issue #1803: the observed responses of a `y | trials(n)` model are still shown
+expect_true(any(vapply(p$layers, function(l) inherits(l$geom, "GeomPoint"), logical(1))))

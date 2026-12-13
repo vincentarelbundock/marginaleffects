@@ -6,8 +6,9 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     call_mfx <- mfx@call
     call_mfx[["vcov"]] <- FALSE
 
-    # Get modeldata from mfx object
-    modeldata <- mfx@modeldata
+    # Get modeldata from mfx object, without the hidden row id, which would
+    # become a regressor when the model is refit with a `y ~ .` formula
+    modeldata <- drop_modeldata_rowid(mfx@modeldata)
 
     # Ensure parameters are embedded in the call, not just references
     if (!is.null(mfx@newdata)) {
@@ -27,7 +28,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     if (fwb_is_averaged(mfx)) {
         idx <- fwb_row_index(mfx)
         if (is.null(idx)) {
-            msg <- "`inferences(method = \"fwb\")`: the rows of `newdata` are not rows of the data used to fit the model. The bootstrap weights are used to refit the model, but not to reweight the averaging over `newdata`, which is treated as fixed. To average over a subset of the model data, use `newdata = subset(...)`."
+            msg <- "`inferences(method = \"fwb\")`: the rows of `newdata` are not rows of the data used to fit the model. The bootstrap weights are used to refit the model, but not to reweight the averaging over `newdata`, which is treated as fixed. To average over a subset of the model data, use `newdata = subset(...)`. Build counterfactual grids with `datagrid(model = model, ...)` or with a `datagrid()` call in the `newdata` argument."
             warn_once(msg, "marginaleffects_fwb_newdata_fixed")
         }
     }
@@ -50,6 +51,9 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
         # weights correspond to; NA rows already dropped), in the formula
         # environment so function-local data and variables resolve.
         call_mod <- insight::get_call(mfx@model)
+        if (subset_is_positional(call_mod, mfx@model, modeldata)) {
+            call_mod[["subset"]] <- NULL
+        }
         call_mod[["weights"]] <- w
         if ("data" %in% names(call_mod)) {
             call_mod[["data"]] <- data

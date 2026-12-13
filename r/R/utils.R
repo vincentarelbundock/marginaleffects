@@ -311,7 +311,17 @@ do_call <- function(what, args) {
 # quantiles legitimately change across resamples.
 estimate_row_keys <- function(x) {
     mfx <- attr(x, "marginaleffects", exact = TRUE)
-    by <- if (!is.null(mfx)) mfx@variable_names_by else NULL
+    by <- NULL
+    if (!is.null(mfx)) {
+        # a numeric grid variable (e.g., `variables = list(x = "threenum")`)
+        # holds positions on the grid, not groups of observations
+        grid <- mfx@variable_names_datagrid
+        if (identical(mfx@calling_function, "predictions")) {
+            grid <- c(grid, names(mfx@variables))
+        }
+        by <- mfx@variable_names_by
+        by <- by[!(by %in% grid & vapply(by, function(v) is.numeric(x[[v]]), logical(1)))]
+    }
     cols <- c(
         "rowid", "rowidcf", "term", "contrast", "group", "hypothesis",
         grep("^contrast_", colnames(x), value = TRUE),

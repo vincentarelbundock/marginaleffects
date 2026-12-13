@@ -189,3 +189,13 @@ def test_issue_1803_unconditional_row_local_cancelling_rows():
             newdata=d,
             vcov=vcovUnconditional(),
         )
+
+
+def test_issue_1803_exact_match_of_large_integers():
+    from marginaleffects.inference.unconditional import _columns_agree
+
+    # distinct integers beyond 2**53 share a double-precision representation
+    modeldata = pl.DataFrame({"id": pl.Series([2**53, 2**53 + 1], dtype=pl.Int64)})
+    source = modeldata.reverse()
+    assert _columns_agree(source, modeldata, ["id"], np.array([1, 0]))
+    assert not _columns_agree(source, modeldata, ["id"], np.array([0, 1]))

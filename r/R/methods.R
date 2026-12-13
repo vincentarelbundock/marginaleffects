@@ -86,7 +86,10 @@ df.residual.slopes <- df.residual.comparisons
 # unchanged. Once rows are subset or reordered, that metadata no longer
 # matches the rows. finalize_estimates() stores a fingerprint of the rows, and
 # components() compares it to the current rows before handing out the jacobian
-# or draws, so vcov(), hypotheses() and get_draws() fail loudly.
+# or draws, so vcov(), hypotheses() and get_draws() fail loudly. The
+# fingerprint holds the identifying labels and the estimates: new labels on
+# unchanged estimates are a relabelling (e.g., renaming terms), and the same
+# estimates in another order are a reorder, even after the labels are dropped.
 msg_rows_modified <- paste(
     "This object was subset or reordered after estimation, so its jacobian,",
     "covariance matrix, and draws no longer match its rows. To test hypotheses",
@@ -97,7 +100,7 @@ msg_rows_modified <- paste(
 
 set_row_keys <- function(x) {
     mfx <- attr(x, "marginaleffects", exact = TRUE)
-    mfx@row_keys <- estimate_row_keys(x)
+    mfx@row_keys <- c(estimate_row_keys(x), list(estimate = x[["estimate"]]))
     attr(x, "marginaleffects") <- mfx
     x
 }
@@ -116,7 +119,13 @@ check_inference_available <- function(x) {
     # compare shared key columns only, so that selecting columns does not error
     cur <- estimate_row_keys(x)
     cols <- intersect(names(ref$keys), names(cur$keys))
-    if (cur$nrow != ref$nrow || !identical(cur$keys[cols], ref$keys[cols])) {
+    relabelled <- !identical(cur$keys[cols], ref$keys[cols])
+    est <- as.numeric(x[["estimate"]])
+    est_ref <- as.numeric(ref$estimate)
+    has_est <- length(est) == cur$nrow && length(est_ref) == cur$nrow
+    same_est <- has_est && identical(est, est_ref)
+    reordered <- has_est && !same_est && identical(sort(est, na.last = TRUE), sort(est_ref, na.last = TRUE))
+    if (cur$nrow != ref$nrow || (relabelled && !same_est) || reordered) {
         stop(msg_rows_modified, call. = FALSE)
     }
     invisible(TRUE)

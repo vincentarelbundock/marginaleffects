@@ -30,6 +30,9 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
 
     model <- mfx@model
 
+    # internal: `data` holds (resampled) rows of the stored model data
+    data_is_modeldata <- isTRUE(list(...)[["marginaleffects_modeldata_rows"]])
+
     fit_again <- function(model, data) {
         # Arguments of the model call which reference objects outside `data`
         # (e.g. `weights = wvec`) would be re-evaluated against the original,
@@ -52,9 +55,15 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
                 }
             }
         }
+        # Issue #1803: see subset_is_positional()
+        drop_subset <- data_is_modeldata && subset_is_positional(call_model, model, mfx@modeldata)
         # Try stats::update first
         model <- tryCatch(
-            stats::update(model, data = data),
+            if (drop_subset) {
+                stats::update(model, data = data, subset = NULL)
+            } else {
+                stats::update(model, data = data)
+            },
             error = function(e) NULL
         )
         # Fallback: modify call and re-evaluate
@@ -62,6 +71,9 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
             if (is.call(mfx@call_model) && "data" %in% names(mfx@call_model)) {
                 call_new <- mfx@call_model
                 call_new$data <- data
+                if (drop_subset) {
+                    call_new$subset <- NULL
+                }
                 model <- try(eval(call_new), silent = TRUE)
                 if (inherits(model, "try-error")) {
                     stop("Failed to refit the model.", call. = FALSE)
@@ -127,3 +139,20 @@ refit.slopes <- refit.marginaleffects
 #' @rdname refit
 #' @export
 refit.hypotheses <- refit.marginaleffects
+
+
+# Issue #1803: the stored model data holds the fitted rows only. A `subset`
+# which selects rows by position (e.g., `subset = 11:30`) refers to the
+# original data, so it must not be applied again when the model is refit on
+# resampled or reweighted rows of the model data. A `subset` which refers to
+# variables (e.g., `subset = cyl == 4`) is kept.
+subset_is_positional <- function(call_model, model, modeldata) {
+    if (!is.call(call_model) || !"subset" %in% names(call_model)) {
+        return(FALSE)
+    }
+    if (length(all.vars(call_model[["subset"]])) > 0) {
+        return(FALSE)
+    }
+    n <- tryCatch(stats::nobs(model), error = function(e) NA_integer_)
+    isTRUE(n == nrow(modeldata))
+}
