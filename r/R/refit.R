@@ -30,10 +30,41 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
 
     model <- mfx@model
 
+    # internal: `data` holds (resampled) rows of the stored model data
+    data_is_modeldata <- isTRUE(list(...)[["marginaleffects_modeldata_rows"]])
+
     fit_again <- function(model, data) {
+        # Arguments of the model call which reference objects outside `data`
+        # (e.g. `weights = wvec`) would be re-evaluated against the original,
+        # un-resampled vector while `data` holds resampled rows: silently
+        # misaligned weights. Refuse rather than guess.
+        call_model <- tryCatch(insight::get_call(model), error = function(e) NULL)
+        if (!is.call(call_model)) {
+            call_model <- mfx@call_model
+        }
+        # Issue #1803: see subset_already_applied()
+        drop_subset <- data_is_modeldata && subset_already_applied(call_model, model, mfx@modeldata)
+        if (is.call(call_model)) {
+            args <- c("weights", "offset", if (!drop_subset) "subset")
+            for (arg in intersect(args, names(call_model))) {
+                vars <- all.vars(call_model[[arg]])
+                missing_vars <- setdiff(vars, colnames(data))
+                if (length(missing_vars) > 0) {
+                    stop_sprintf(
+                        "Cannot refit the model: the `%s` argument of the model call refers to `%s`, which is not a column of the data used to fit the model. Refitting on resampled rows would misalign it. Please store it as a column of the data frame before fitting the model.",
+                        arg,
+                        toString(missing_vars)
+                    )
+                }
+            }
+        }
         # Try stats::update first
         model <- tryCatch(
-            stats::update(model, data = data),
+            if (drop_subset) {
+                stats::update(model, data = data, subset = NULL)
+            } else {
+                stats::update(model, data = data)
+            },
             error = function(e) NULL
         )
         # Fallback: modify call and re-evaluate
@@ -41,6 +72,9 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
             if (is.call(mfx@call_model) && "data" %in% names(mfx@call_model)) {
                 call_new <- mfx@call_model
                 call_new$data <- data
+                if (drop_subset) {
+                    call_new$subset <- NULL
+                }
                 model <- try(eval(call_new), silent = TRUE)
                 if (inherits(model, "try-error")) {
                     stop("Failed to refit the model.", call. = FALSE)
@@ -67,7 +101,12 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
         # insight::get_data() would resolve that symbol in the formula's
         # environment and could pick up an unrelated global `data` variable.
         # Attach the data explicitly so `get_modeldata()` bypasses insight.
-        model <- set_modeldata(model, data)
+        # Issue #1803: attach only the rows used in fitting (after `subset`
+        # and NA handling), when the model stores its frame; otherwise the
+        # default `newdata` and modeldata-based contrasts (e.g., "sd") would
+        # use excluded rows.
+        fitted_rows <- recover_fitted_rows(model, data)
+        model <- set_modeldata(model, if (is.null(fitted_rows)) data else fitted_rows)
     }
 
     # Step 2: Re-evaluate marginaleffects call
@@ -101,3 +140,22 @@ refit.slopes <- refit.marginaleffects
 #' @rdname refit
 #' @export
 refit.hypotheses <- refit.marginaleffects
+
+
+# Issue #1803: the stored model data holds the fitted rows only, so the `subset`
+# of the model call is already applied to it. Applying it again to resampled
+# or reweighted rows of the model data is wrong when it selects rows by
+# position (`subset = 11:30`) or relative to the sample (`subset = x > mean(x)`),
+# and impossible when it uses a variable which is not in the model.
+subset_already_applied <- function(call_model, model, modeldata) {
+    if (!is.call(call_model) || !"subset" %in% names(call_model)) {
+        return(FALSE)
+    }
+    n <- tryCatch(stats::nobs(model), error = function(e) NA_integer_)
+    if (isTRUE(n == nrow(modeldata))) {
+        return(TRUE)
+    }
+    # nobs() leaves out the observations with zero weights
+    n <- tryCatch(nrow(stats::model.frame(model)), error = function(e) NA_integer_)
+    isTRUE(n == nrow(modeldata))
+}

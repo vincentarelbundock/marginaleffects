@@ -112,6 +112,13 @@ brms_lognormal_hurdle <- brm(
 brms_mv_1 <- insight::download_model("brms_mv_1")
 brms_categorical_1 <- insight::download_model("brms_categorical_1")
 
+# categorical with an underscore in the response name: brms stores `gearf` (#1768)
+dat <- transform(mtcars, gear_f = factor(gear))
+brms_categorical_underscore <- brm(gear_f ~ mpg, data = dat,
+  family = categorical(), backend = "cmdstanr", seed = 1024,
+  chains = 2, iter = 1000, silent = 2, refresh = 0)
+saveRDS(brms_categorical_underscore, "data/brms_categorical_underscore.rds")
+
 
 # logit with random effects
 dat <- read.csv("https://vincentarelbundock.github.io/Rdatasets/csv/plm/EmplUK.csv")
@@ -119,4 +126,20 @@ dat$x <- as.numeric(dat$output > median(dat$output))
 dat$y <- as.numeric(dat$emp > median(dat$emp))
 brms_logit_re <- brm(y ~ x + (1 | firm), data = dat, backend = "cmdstanr", family = "bernoulli")
 saveRDS(brms_logit_re, "data/brms_logit_re.rds")
+```
+
+## `mvgam`
+
+```{r}
+#| eval: false
+library("mvgam") # fitted with mvgam 2.0.0; the test file is gated on that version
+
+# two Poisson series with a smooth covariate effect and AR(1) latent trends
+simdat <- sim_mvgam(family = poisson(), n_series = 2L, n_timepoints = 48L,
+                    trend_model = AR(), seed = 1024)
+mvgam_ar <- mvgam(y ~ s(x, k = 5) + series, trend_formula = ~ AR(p = 1),
+                  data = simdat$data_train, family = poisson(),
+                  backend = "cmdstanr", chains = 2, iter = 1000, seed = 1024,
+                  silent = 2)
+saveRDS(mvgam_ar, "data/mvgam_ar.rds")
 ```

@@ -13,10 +13,10 @@
 #' + "rsample" package
 #' + "simulation" from a multivariate normal distribution (Krinsky & Robb, 1986)
 #' + "conformal_split": prediction intervals using split conformal prediction (see Angelopoulos & Bates, 2022)
-#' + "conformal_cv+": prediction intervals using cross-validation+ conformal prediction (see Barber et al., 2020)
+#' + "conformal_cv+": prediction intervals using CV+ conformal prediction (see Barber et al., 2021). Each of the `R` fold models predicts the test points, so intervals need not be symmetric around `estimate`. For classification with `conformal_score = "softmax"`, prediction sets follow Romano, Sesia & Candès (2020).
 #' + "conformal_full": prediction intervals using full conformal prediction (see Lei et al., 2018). **Warning**: This method is computationally expensive and typically much slower than split or CV+ methods.
 #' + "conformal_quantile": prediction intervals using full conformal prediction (see Romano et al., 2020).
-#' @param R Number of resamples, simulations, or cross-validation folds.
+#' @param R Number of resamples, simulations, or cross-validation folds. For `method = "conformal_cv+"`, `R` is the number of folds, between 2 and 25, with a default of 10.
 #' @param conf_type String: type of bootstrap interval to construct.
 #' + `boot`: "perc", "norm", "basic", or "bca"
 #' + `fwb`: "perc", "norm", "wald", "basic", "bc", or "bca"
@@ -28,7 +28,7 @@
 #' @param conformal_score String. Warning: The `type` argument in `predictions()` must generate predictions which are on the same scale as the outcome variable. Typically, this means that `type` must be "response" or "probs".
 #'   + "residual_abs" or "residual_sq" for regression tasks (numeric outcome)
 #'   + "softmax" for classification tasks (when `predictions()` returns a `group` columns, such as multinomial or ordinal logit models.
-#' @param estimator Function that accepts a data frame, fits a model, applies a `marginaleffects` function, and returns the object. Only supported with `method = "rsample"` or `method = "boot"`. When `method = "rsample"`, the output must include a "term" column. This is not always the case for `predictions()`, in which case users may have to create the column manually.
+#' @param estimator Function that accepts a data frame, fits a model, applies a `marginaleffects` function, and returns the object. Only supported with `method = "rsample"` or `method = "boot"`. When `method = "rsample"`, the output must include a "term" column. This is not always the case for `predictions()`, in which case users may have to create the column manually. Every resample must return the same estimands in the same order as the original data (e.g., every `by` group must be present in every resample); otherwise `inferences()` stops with an error.
 #' @param ...
 #' + If `method = "boot"`, additional arguments are passed to `boot::boot()`.
 #' + If `method = "fwb"`, additional arguments are passed to `fwb::fwb()`.
@@ -45,7 +45,7 @@
 #' 2. Use the `R` sets of coefficients to compute `R` sets of estimands: predictions, comparisons, slopes, or hypotheses.
 #' 3. Take quantiles of the resulting distribution of estimands to obtain a confidence interval (when `conf_type = "perc"`) and the standard deviation of simulated estimates to estimate the standard error (which is used for a Z-test and Wald confidence intervals when `conf_type = "wald"`).
 #'
-#' When `method = "fwb"`, drawn weights are supplied to the model fitting function's `weights` argument; if the model doesn't accept non-integer weights, this method should not be used. If weights were included in the original model fit, they are extracted by [weights()] and multiplied by the drawn weights. These weights are supplied to the `wts` argument of the estimation function (e.g., `comparisons()`).
+#' When `method = "fwb"`, drawn weights are supplied to the model fitting function's `weights` argument; if the model doesn't accept non-integer weights, this method should not be used. If weights were included in the original model fit, they are extracted by [weights()] and multiplied by the drawn weights. When `newdata` holds rows of the data used to fit the model (the model data itself in any order, a subset of its rows, or a counterfactual grid), each row also gets its drawn weight when estimates are averaged: the drawn weights are supplied to the `wts` argument of the estimation function (e.g., `comparisons()`), multiplied by the user's `wts` if any. The model weights enter that averaging only when the user requests them with `wts`, as in the point estimate. When `newdata` holds other rows (e.g., a `datagrid()` of representative values), the model is refit with the drawn weights, but the averaging over `newdata` uses the user's `wts` only, and is treated as fixed. Model weights and `wts` are treated as fixed and known: they are not re-estimated in each bootstrap draw. When the weights were themselves estimated from the data (e.g., propensity score or matching weights), the intervals do not account for that estimation step.
 #'
 #' Warning: custom model classes are not supported by `inferences()` because they are not guaranteed to come with an appropriate `update()` method.
 #'
@@ -57,9 +57,11 @@
 #'
 #' Dowd, Bryan E., William H. Greene, and Edward C. Norton. "Computation of standard errors." Health services research 49.2 (2014): 731-750.
 #'
-#' Angelopoulos, Anastasios N., and Stephen Bates. 2022. "A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification." arXiv. https://doi.org/10.48550/arXiv.2107.07511.
+#' Barber, Rina Foygel, Emmanuel J. Candès, Aaditya Ramdas, and Ryan J. Tibshirani. 2021. "Predictive Inference with the Jackknife+." Annals of Statistics 49 (1): 486–507. https://doi.org/10.1214/20-AOS1965.
 #'
-#' Barber, Rina Foygel, Emmanuel J. Candes, Aaditya Ramdas, and Ryan J. Tibshirani. 2020. "Predictive Inference with the Jackknife+." arXiv. http://arxiv.org/abs/1905.02928.
+#' Romano, Yaniv, Matteo Sesia, and Emmanuel J. Candès. 2020. "Classification with Valid and Adaptive Coverage." Advances in Neural Information Processing Systems 33.
+#'
+#' Angelopoulos, Anastasios N., and Stephen Bates. 2022. "A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification." arXiv. https://doi.org/10.48550/arXiv.2107.07511.
 #'
 #' Lei, Jing, Max G'Sell, Alessandro Rinaldo, Ryan J. Tibshirani, and Larry Wasserman. 2018. "Distribution-Free Predictive Inference for Regression." Journal of the American Statistical Association 113 (523): 1094–1111.
 #'
@@ -165,6 +167,9 @@ inferences <- function(
 
     # inherit conf_level from the original object
     conf_level <- conf_level_mfx@conf_level
+    if (missing(R) && identical(method, "conformal_cv+")) {
+        R <- 10
+    }
     checkmate::assert_integerish(R, lower = 2)
     checkmate::assert_choice(
         method,
@@ -181,17 +186,32 @@ inferences <- function(
         )
     )
 
+    # the bootstrap resamples the fitted rows, unless the user supplies data
+    modeldata_rows <- FALSE
     if (is.null(data_train)) {
         if (!isTRUE(mfx@modeldata_available)) {
             checkmate::assert_data_frame(data_train, null.ok = FALSE)
         } else {
-            data_train <- mfx@modeldata
+            data_train <- drop_modeldata_rowid(mfx@modeldata)
+            modeldata_rows <- TRUE
         }
     }
 
     if (is.null(data_test)) {
         checkmate::assert_data_frame(mfx@newdata)
-        data_test <- mfx@newdata
+        data_test <- drop_modeldata_rowid(mfx@newdata)
+        # Issue #1803: the stored `newdata` includes the factor-padding rows
+        # (non-positive `rowid`), which are not test observations.
+        if ("rowid" %in% colnames(data_test) && is.numeric(data_test[["rowid"]])) {
+            keep <- data_test[["rowid"]] > 0
+            if (!all(keep)) {
+                data_test <- data_test[keep, , drop = FALSE]
+            }
+        }
+    }
+
+    if (coxph_has_sparse_frailty(mfx@model)) {
+        stop_sprintf("Sparse frailty models support point estimates only.")
     }
 
     if (inherits(mfx@model, c("Learner", "model_fit", "workflow"))) {
@@ -236,11 +256,9 @@ inferences <- function(
             estimator = estimator,
             data_train = data_train,
             mfx = mfx,
+            modeldata_rows = modeldata_rows,
             ...)
     } else if (method == "fwb") {
-        if (isTRUE("wts" %in% names(mfx@call)) && !isFALSE(mfx@call[["wts"]])) {
-            stop_sprintf("The `fwb` method is not supported with the `wts` argument.")
-        }
         out <- inferences_fwb(x,
             R = R,
             conf_level = conf_level,
@@ -255,6 +273,7 @@ inferences <- function(
             estimator = estimator,
             data_train = data_train,
             mfx = mfx,
+            modeldata_rows = modeldata_rows,
             ...)
     } else if (method == "simulation") {
         out <- inferences_simulation(x,

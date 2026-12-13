@@ -9,17 +9,32 @@ plot_preprocess <- function(
 ) {
     for (v in names(condition$condition)) {
         fun <- function(x, lab) {
+            # Issue #1803: label from the shortcut's own values, so tied
+            # values (e.g., Q1 = Q2) get a combined label instead of shifting
+            # the later labels onto the wrong values.
+            vals <- condition$shortcut_values[[v]]
+            if (is.numeric(vals) && length(vals) == length(lab)) {
+                u <- sort(unique(vals))
+                ulab <- vapply(u, function(z) paste(lab[vals == z], collapse = ", "), character(1))
+                return(factor(ulab[match(x, u)], levels = ulab))
+            }
             idx <- match(x, sort(unique(x)))
             factor(lab[idx], levels = lab)
         }
         if (identical(condition$condition[[v]], "threenum")) {
             dat[[v]] <- fun(dat[[v]], c("-SD", "Mean", "+SD"))
         } else if (identical(condition$condition[[v]], "fivenum")) {
-            labs <- stats::setNames(
-                sort(unique(dat[[v]])),
-                format(sort(unique(dat[[v]])), digits = 2)
-            )
-            dat[[v]] <- fun(dat[[v]], names(labs))
+            # Labels must be unique: `digits = 2` collapses close values
+            # (e.g. 10.02 and 10.05) and `factor()` then fails.
+            vals <- sort(unique(dat[[v]]))
+            labs <- format(vals, digits = 2)
+            digits <- 2
+            while (anyDuplicated(labs) > 0 && digits < 15) {
+                digits <- digits + 1
+                labs <- format(vals, digits = digits)
+            }
+            labs <- make.unique(labs)
+            dat[[v]] <- fun(dat[[v]], labs)
         } else if (identical(condition$condition[[v]], "minmax")) {
             dat[[v]] <- fun(dat[[v]], c("Min", "Max"))
         } else if (identical(condition$condition[[v]], "quartile")) {
@@ -62,7 +77,9 @@ plot_build <- function(
     points = 0,
     rug = FALSE,
     gray = FALSE,
-    mfx = NULL
+    mfx = NULL,
+    transform = NULL,
+    type = NULL
 ) {
     checkmate::assert_flag(rug)
     checkmate::assert_flag(gray)
@@ -85,9 +102,33 @@ plot_build <- function(
     multi_variables <- isTRUE(length(unique(dat$marginaleffects_term_index)) > 1)
     x_is_discrete <- is_discrete(dat, v_x, mfx)
 
-    # Handle case where dv is a vector (e.g., binomial models with trials())
-    # Use the first element for plotting the raw data points
-    dv_plot <- if (length(dv) > 0) dv[1] else dv
+    # The stored response may be a combined expression such as "cbind(s, f)",
+    # which is not a column of `modeldata`. Plot the first raw response
+    # variable instead, and skip points/rug when no column matches.
+    dv_plot <- if (length(dv) > 0 && !is.na(dv[1]) && nzchar(dv[1])) dv[1] else NULL
+    if (!is.null(dv_plot) && !dv_plot %in% colnames(mfx@modeldata)) {
+        dv_raw <- hush(insight::find_response(mfx@model, combine = FALSE, component = "all", flatten = TRUE))
+        dv_raw <- intersect(dv_raw, colnames(mfx@modeldata))
+        dv_plot <- if (length(dv_raw) > 0) dv_raw[1] else NULL
+    }
+    if (is.null(dv_plot)) {
+        points <- 0
+    }
+
+    # Issue #1803: observed points and the y-rug are shown only when they are
+    # on the scale of the predictions. See plot_points_response().
+    y_rug <- isTRUE(rug) && !is.null(dv_plot) &&
+        !check_variable_class(mfx, dv, "categorical")
+    if (points > 0 || y_rug) {
+        dv_plot <- plot_points_response(mfx, dv_plot, transform, type)
+        if (is.null(dv_plot)) {
+            warn_sprintf(
+                "The observed responses were omitted from the plot because they could not be shown on the scale of the predictions."
+            )
+            points <- 0
+            y_rug <- FALSE
+        }
+    }
 
     p <- ggplot2::ggplot(data = dat)
 
@@ -141,7 +182,7 @@ plot_build <- function(
 
     if (isTRUE(rug)) {
         p <- p + ggplot2::geom_rug(data = mfx@modeldata, ggplot2::aes(x = .data[[v_x]]))
-        if (!is.null(dv_plot)) {
+        if (isTRUE(y_rug)) {
             p <- p +
                 ggplot2::geom_rug(data = mfx@modeldata, ggplot2::aes(y = .data[[dv_plot]]))
         }
@@ -237,4 +278,61 @@ plot_build <- function(
     }
 
     return(p)
+}
+
+
+# Issue #1803: name of the observed response column when it is on the scale of
+# the predictions, or NULL. The observed responses are omitted with a
+# `transform`, with a `type` which is not on the response scale, and when the
+# left-hand side of the model formula is not a plain variable (e.g., log(y) or
+# cbind(s, f)). When the formula cannot be inspected (e.g., tidymodels),
+# `dv_plot`, the response found by insight, is used.
+plot_points_response <- function(mfx, dv_plot, transform = NULL, type = NULL) {
+    response_types <- c(
+        "response", "invlink(link)", "prediction", "expected", "mean",
+        "conditional", "epred", "fitted", "numeric", "location"
+    )
+    if (!is.null(transform)) {
+        return(NULL)
+    }
+    if (!is.null(type) && !type %in% response_types) {
+        # the linear predictor is on the response scale with an identity link
+        link <- tryCatch(insight::model_info(mfx@model, verbose = FALSE)$link_function, error = function(e) NULL)
+        if (!type %in% c("link", "lp") || !identical(link, "identity")) {
+            return(NULL)
+        }
+    }
+    f <- tryCatch(stats::formula(mfx@model), error = function(e) NULL)
+    # AER::tobit() fits a survreg() model with a Surv() response: the
+    # left-hand side of the user's formula is in the call
+    if (inherits(mfx@model, "tobit")) {
+        f <- tryCatch(stats::as.formula(mfx@model$call$formula), error = function(e) NULL)
+    }
+    if (inherits(f, "mvbrmsformula")) {
+        return(NULL)
+    }
+    if (inherits(f, "brmsformula")) {
+        f <- f$formula
+    }
+    # one formula per parameter (e.g., mgcv location-scale families)
+    if (is.list(f) && length(f) > 0) {
+        f <- f[[1L]]
+    }
+    if (!inherits(f, "formula")) {
+        return(dv_plot)
+    }
+    # length() of a `Formula` (e.g., plm) counts its parts, not its sides
+    f <- unclass(f)
+    if (length(f) != 3L) {
+        return(dv_plot)
+    }
+    lhs <- f[[2L]]
+    # brms addition terms: y | trials(n)
+    if (is.call(lhs) && identical(lhs[[1L]], as.name("|"))) {
+        lhs <- lhs[[2L]]
+    }
+    if (!is.name(lhs) || !as.character(lhs) %in% colnames(mfx@modeldata)) {
+        return(NULL)
+    }
+    as.character(lhs)
 }

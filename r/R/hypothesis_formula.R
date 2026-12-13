@@ -1,3 +1,33 @@
+# Builds the comparison/label pair for `pairwise` and `revpairwise`
+# hypotheses. `pairwise` keeps the lower triangle of `outer(x, x, op)` and
+# guards on the number of inputs; `revpairwise` keeps the upper triangle and
+# guards on the number of pairs.
+hypothesis_formula_pairwise <- function(op, reverse) {
+    drop_tri <- if (reverse) lower.tri else upper.tri
+    keep <- function(out) {
+        diag(out) <- NA
+        out[drop_tri(out)] <- NA
+        out <- as.vector(out)
+        out[!is.na(out)]
+    }
+    list(
+        comparison = function(x) {
+            safe_mode <- getOption("marginaleffects_safe", default = TRUE)
+            n <- if (reverse) length(x) * (length(x) - 1) / 2 else length(x)
+            if (n > 25 && isTRUE(safe_mode)) {
+                msg <- "This command will generate many estimates. Set `options(marginaleffects_safe=FALSE)` to circumvent this guardrail."
+                stop(msg, call. = FALSE)
+            }
+            keep(outer(x, x, op))
+        },
+        label = function(x) {
+            x <- sprintf("(%s)", x)
+            keep(outer(x, x, paste, sep = paste0(" ", op, " ")))
+        }
+    )
+}
+
+
 hypothesis_formula_list <- list(
     reference = list(
         ratio = list(
@@ -30,102 +60,12 @@ hypothesis_formula_list <- list(
         )
     ),
     pairwise = list(
-        ratio = list(
-            comparison = function(x) {
-                safe_mode <- getOption("marginaleffects_safe", default = TRUE)
-                if (length(x) > 25 && isTRUE(safe_mode)) {
-                    msg <- "This command will generate many estimates. Set `options(marginaleffects_safe=FALSE)` to circumvent this guardrail."
-                    stop(msg, call. = FALSE)
-                }
-                out <- outer(x, x, "/")
-                diag(out) <- NA
-                out[upper.tri(out)] <- NA # Set upper triangle to NA
-                out <- as.vector(out)
-                out <- out[!is.na(out)] # Keep only non-NA values
-                out
-            },
-            label = function(x) {
-                x <- sprintf("(%s)", x)
-                out <- outer(x, x, paste, sep = " / ")
-                out[upper.tri(out)] <- NA # Set upper triangle to NA
-                diag(out) <- NA
-                out <- as.vector(out)
-                out[!is.na(out)]
-            }
-        ),
-        difference = list(
-            comparison = function(x) {
-                safe_mode <- getOption("marginaleffects_safe", default = TRUE)
-                if (length(x) > 25 && isTRUE(safe_mode)) {
-                    msg <- "This command will generate many estimates. Set `options(marginaleffects_safe=FALSE)` to circumvent this guardrail."
-                    stop(msg, call. = FALSE)
-                }
-                out <- outer(x, x, "-")
-                diag(out) <- NA
-                out[upper.tri(out)] <- NA # Set upper triangle to NA
-                out <- as.vector(out)
-                out <- out[!is.na(out)] # Keep only non-NA values
-                out
-            },
-            label = function(x) {
-                x <- sprintf("(%s)", x)
-                out <- outer(x, x, paste, sep = " - ")
-                out[upper.tri(out)] <- NA # Set upper triangle to NA
-                diag(out) <- NA
-                out <- as.vector(out)
-                out[!is.na(out)]
-            }
-        )
+        ratio = hypothesis_formula_pairwise("/", reverse = FALSE),
+        difference = hypothesis_formula_pairwise("-", reverse = FALSE)
     ),
     revpairwise = list(
-        ratio = list(
-            comparison = function(x) {
-                safe_mode <- getOption("marginaleffects_safe", default = TRUE)
-                n_pairs <- length(x) * (length(x) - 1) / 2
-                if (n_pairs > 25 && isTRUE(safe_mode)) {
-                    msg <- "This command will generate many estimates. Set `options(marginaleffects_safe=FALSE)` to circumvent this guardrail."
-                    stop(msg, call. = FALSE)
-                }
-                out <- outer(x, x, "/")
-                diag(out) <- NA
-                out[lower.tri(out)] <- NA
-                out <- as.vector(out)
-                out <- out[!is.na(out)]
-                out
-            },
-            label = function(x) {
-                x <- sprintf("(%s)", x)
-                out <- outer(x, x, paste, sep = " / ")
-                out[lower.tri(out)] <- NA # Set lower triangle to NA (keep upper)
-                diag(out) <- NA
-                out <- as.vector(out)
-                out[!is.na(out)]
-            }
-        ),
-        difference = list(
-            comparison = function(x) {
-                safe_mode <- getOption("marginaleffects_safe", default = TRUE)
-                n_pairs <- length(x) * (length(x) - 1) / 2
-                if (n_pairs > 25 && isTRUE(safe_mode)) {
-                    msg <- "This command will generate many estimates. Set `options(marginaleffects_safe=FALSE)` to circumvent this guardrail."
-                    stop(msg, call. = FALSE)
-                }
-                out <- outer(x, x, "-")
-                diag(out) <- NA
-                out[lower.tri(out)] <- NA
-                out <- as.vector(out)
-                out <- out[!is.na(out)]
-                out
-            },
-            label = function(x) {
-                x <- sprintf("(%s)", x)
-                out <- outer(x, x, paste, sep = " - ")
-                out[lower.tri(out)] <- NA # Set lower triangle to NA (keep upper)
-                diag(out) <- NA
-                out <- as.vector(out)
-                out[!is.na(out)]
-            }
-        )
+        ratio = hypothesis_formula_pairwise("/", reverse = TRUE),
+        difference = hypothesis_formula_pairwise("-", reverse = TRUE)
     ),
     trt_vs_ctrl = list(
         ratio = list(
@@ -205,13 +145,29 @@ hypothesis_formula_groups <- function(x, newdata, group) {
             msg <- "Some `~ | groupid` variables were not found in `newdata`."
             stop(msg, call. = FALSE)
         }
+        # Issue #1803: group variables can come from both sources (e.g.,
+        # `term` from the estimates and `cyl` from newdata); the newdata ones
+        # were ignored whenever one was found in the estimates.
         col_x <- intersect(group, colnames(x))
-        col_newdata <- intersect(group, colnames(newdata))
+        col_newdata <- setdiff(intersect(group, colnames(newdata)), col_x)
         groupval <- list()
         if (length(col_x) > 0) {
             groupval <- c(groupval, list(x[, ..col_x, drop = FALSE]))
-        } else if (length(col_newdata) > 0) {
-            groupval <- c(groupval, list(newdata[, ..col_newdata, drop = FALSE]))
+        }
+        if (length(col_newdata) > 0) {
+            # align on row identifiers, never by position: aggregated
+            # estimates can have as many rows as newdata by coincidence
+            idx <- NULL
+            if ("rowid" %in% colnames(x) && "rowid" %in% colnames(newdata)) {
+                idx <- match(x[["rowid"]], newdata[["rowid"]])
+            }
+            if (is.null(idx) || anyNA(idx)) {
+                stop_sprintf(
+                    "The `~ | groupid` variables %s cannot be aligned with the estimates. When estimates are aggregated with `by`, include the grouping variables in `by`.",
+                    toString(sprintf("`%s`", col_newdata))
+                )
+            }
+            groupval <- c(groupval, list(newdata[idx, ..col_newdata, drop = FALSE]))
         }
         groupval <- do.call(cbind, Filter(is.data.frame, groupval))
     } else {
@@ -219,106 +175,4 @@ hypothesis_formula_groups <- function(x, newdata, group) {
     }
 
     return(groupval)
-}
-
-
-#' Internal function
-#'
-#' @noRd
-#' @keywords internal
-hypothesis_formula <- function(x, hypothesis, newdata, by, mfx = NULL) {
-    # default values
-    draws <- attr(x, "posterior_draws")
-
-    form <- sanitize_hypothesis_formula(hypothesis)
-
-    group <- form$group
-
-    x <- data.table::as.data.table(x)
-
-    if (isTRUE(checkmate::check_character(by))) {
-        bycols <- setdiff(by, group)
-    } else {
-        bycols <- by
-    }
-    if (!isTRUE(checkmate::check_character(bycols)) && !is.null(mfx) && length(mfx@variable_names_datagrid) > 0) {
-        bycols <- intersect(mfx@variable_names_datagrid, colnames(x))
-    }
-    labels <- get_labels(x, by = bycols, hypothesis_by = group)
-
-    if (isTRUE(form$lhs == "arbitrary_function")) {
-        fun_comparison <- sprintf("function(x) %s", form$rhs)
-        fun_label <- sprintf("function(x) suppressWarnings(names(%s))", form$rhs)
-        fun_comparison <- eval(parse(text = fun_comparison), envir = environment(hypothesis))
-        fun_label <- eval(parse(text = fun_label), envir = environment(hypothesis))
-    } else {
-        fun_label <- hypothesis_formula_list[[form$rhs]][[form$lhs]]$label
-        fun_comparison <- hypothesis_formula_list[[form$rhs]][[form$lhs]]$comparison
-    }
-
-    args <- list(matrix(x$estimate), FUN = fun_comparison)
-
-    if (is.null(labels)) {
-        labels <- paste("Row", seq_len(nrow(x)))
-    }
-
-    groupval <- hypothesis_formula_groups(x, newdata, group)
-
-    combined <- list(x[, "estimate", drop = FALSE], groupval)
-    combined <- Filter(function(x) inherits(x, "data.frame"), combined)
-    combined <- do.call(cbind, combined)
-    data.table::setDT(combined)
-
-    if (is.null(groupval)) {
-        estimates <- combined[, lapply(.SD, fun_comparison)]
-    } else {
-        estimates <- combined[, lapply(.SD, fun_comparison), keyby = groupval]
-    }
-
-    lab <- function(x) suppressWarnings(names(fun_comparison(x)))
-    lab <- tryCatch(
-        combined[, lapply(.SD, lab), keyby = groupval],
-        error = function(e) NULL
-    )
-
-    if (inherits(lab, "data.frame") && nrow(lab) == nrow(estimates)) {
-        data.table::setnames(lab, old = "estimate", "hypothesis")
-        cols <- setdiff(colnames(lab), colnames(estimates))
-        estimates <- cbind(lab[, ..cols], estimates)
-    }
-
-    if (!is.null(labels) && (!inherits(lab, "data.frame") || nrow(lab) == 0)) {
-        combined[, estimate := labels]
-        labels <- tryCatch(
-            combined[, lapply(.SD, fun_label), keyby = groupval],
-            error = function(e) NULL
-        )
-        if (inherits(labels, "data.frame") && nrow(labels) == nrow(estimates)) {
-            data.table::setnames(labels, old = "estimate", "hypothesis")
-            cols <- setdiff(colnames(estimates), colnames(labels))
-            estimates <- cbind(labels, subset(estimates, select = cols))
-        }
-    }
-
-    out <- estimates
-
-    # Sometimes we get duplicated `term` columns
-    # drop all instances after the first
-    idx <- grep("^term$", colnames(out))
-    if (length(idx) > 1) {
-        idx <- idx[2:length(idx)]
-        out <- out[, -..idx]
-    }
-
-    if (!is.null(draws)) {
-        draws <- matrix_apply_column(draws, FUN = fun_comparison, by = groupval)
-        if ("hypothesis" %in% colnames(out)) {
-            row.names(draws) <- out$hypothesis
-        }
-    }
-
-    attr(out, "posterior_draws") <- draws
-    attr(out, "hypothesis_function_by") <- form$group
-
-    return(out)
 }

@@ -74,10 +74,16 @@ finalize_estimates <- function(
     estimate_pre_transform <- out[["estimate"]]
     out <- backtransform(out, transform = pre_transform, draws = mfx@draws)
     mfx <- update_unconditional_vcov_transform(mfx, estimate_pre_transform, pre_transform)
+    mfx <- update_jacobian_transform(mfx, estimate_pre_transform, pre_transform)
+    # the second transform applies to draws already on the pre_transform scale
+    if (!is.null(transform_function(pre_transform))) {
+        mfx@draws <- attr(out, "posterior_draws")
+    }
 
     estimate_pre_transform <- out[["estimate"]]
     out <- backtransform(out, transform = transform, draws = mfx@draws)
     mfx <- update_unconditional_vcov_transform(mfx, estimate_pre_transform, transform)
+    mfx <- update_jacobian_transform(mfx, estimate_pre_transform, transform)
 
     new_draws <- attr(out, "posterior_draws")
     if (!is.null(new_draws)) {
@@ -85,6 +91,7 @@ finalize_estimates <- function(
     }
 
     out[["marginaleffects_wts_internal"]] <- NULL
+    out <- drop_modeldata_rowid(out)
     data.table::setDF(out)
     class(out) <- c(class_name, class(out))
 
@@ -99,6 +106,7 @@ finalize_estimates <- function(
     if (isTRUE(drop_group)) {
         out <- drop_trivial_group(out)
     }
+    out <- set_row_keys(out)
 
     if (!is.null(inferences_method)) {
         out <- inferences(out, method = inferences_method)
@@ -170,7 +178,7 @@ merge_original_data <- function(
     if (isTRUE(deduplicate)) {
         idx <- duplicated(tmp, by = bycols)
         tmp <- tmp[!idx]
-    } else if (any(duplicated(tmp, by = bycols))) {
+    } else if (anyDuplicated(tmp, by = bycols) > 0) {
         if ("rowid" %in% bycols && nrow(tmp) != nrow(out)) {
             tmp <- tmp[rowid %in% out[["rowid"]]]
         }
@@ -245,24 +253,6 @@ group_to_factor <- function(group, model) {
 }
 
 
-...mget <- function(x) {
-    found <- match(x, eval(quote(...names()), parent.frame(1L)))
-    not_found <- is.na(found)
-    if (all(not_found)) {
-        return(list())
-    }
-    stats::setNames(
-        lapply(found[!not_found], function(z) {
-            eval(
-                quote(...elt(.z)),
-                pairlist(.z = z),
-                parent.frame(3L)
-            )
-        }),
-        x[!not_found]
-    )
-}
-
 stop_deprecate <- function(old, new = NULL) {
     if (is.null(new)) {
         msg <- sprintf("The `%s` argument is not supported.", old)
@@ -312,4 +302,76 @@ do_call <- function(what, args) {
     }
     names(call_list) <- c("", arg_names)
     eval(as.call(call_list), call_env)
+}
+
+
+# Columns that identify what each row estimates. Combining estimates by
+# position (pooling imputations, bootstrap draws) is valid only if these are
+# identical across fits. Numeric grid values are excluded on purpose: means or
+# quantiles legitimately change across resamples. A grid which holds every
+# observed value of a variable holds its levels, and these are kept.
+estimate_row_keys <- function(x) {
+    mfx <- attr(x, "marginaleffects", exact = TRUE)
+    by <- positions <- NULL
+    if (!is.null(mfx)) {
+        # a numeric grid variable (e.g., `variables = list(x = "threenum")`)
+        # holds positions on the grid, not groups of observations
+        grid <- mfx@variable_names_datagrid
+        if (identical(mfx@calling_function, "predictions")) {
+            grid <- c(grid, names(mfx@variables))
+        }
+        by <- mfx@variable_names_by
+        position <- vapply(
+            by,
+            function(v) {
+                v %in% grid && is.numeric(x[[v]]) && !setequal(x[[v]], stats::na.omit(mfx@modeldata[[v]]))
+            },
+            logical(1)
+        )
+        positions <- by[position]
+        by <- by[!position]
+    }
+    cols <- c(
+        "rowid", "rowidcf", "term", "contrast", "group", "hypothesis",
+        grep("^contrast_", colnames(x), value = TRUE),
+        by
+    )
+    values <- function(cols) {
+        lapply(as.data.frame(x)[intersect(unique(cols), colnames(x))], as.character)
+    }
+    # `grid` holds the positions: see same_row_keys()
+    list(nrow = nrow(x), keys = values(cols), grid = values(positions))
+}
+
+
+# Two fits estimate the same rows when they hold as many rows and the same
+# keys. A numeric grid variable can be a key in one fit only (e.g., a fixed
+# grid, and a resample which lacks one of its values): the other fit must then
+# hold the same values.
+same_row_keys <- function(a, b) {
+    keys <- function(x, other) {
+        cols <- setdiff(intersect(names(x$grid), names(other$keys)), names(x$keys))
+        c(x$keys, x$grid[cols])
+    }
+    keys_a <- keys(a, b)
+    keys_b <- keys(b, a)
+    identical(a$nrow, b$nrow) &&
+        setequal(names(keys_a), names(keys_b)) &&
+        identical(keys_a[names(keys_b)], keys_b)
+}
+
+
+# Issue #1803: boot::boot() silently recycles a shorter statistic vector, and
+# other bootstrap paths align draws by position. Stop when a resample returns
+# different estimands (e.g., a `by` group absent from the resample).
+check_bootstrap_rows <- function(result, expected) {
+    if (!same_row_keys(estimate_row_keys(result), expected)) {
+        stop_sprintf(paste(
+            "A bootstrap resample returned different estimates or a different",
+            "row order from the original data. This can happen when a group is",
+            "absent from a resample. Ensure that every resample returns the same",
+            "estimands in the same order, or use another inference method."
+        ))
+    }
+    result
 }

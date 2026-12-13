@@ -77,12 +77,12 @@ def get_type_dictionary(formula=None, modeldata=None):
         t_n = [pl.Float32, pl.Float64]
         t_b = [pl.Boolean]
         if modeldata[v].dtype in t_i:
-            if modeldata[v].is_in([0, 1]).all():
+            if ((modeldata[v] == 0) | (modeldata[v] == 1)).all():
                 out[v] = "binary"
             else:
                 out[v] = "integer"
         elif modeldata[v].dtype in t_n:
-            if modeldata[v].is_in([0, 1]).all():
+            if ((modeldata[v] == 0) | (modeldata[v] == 1)).all():
                 out[v] = "binary"
             else:
                 out[v] = "numeric"
@@ -123,7 +123,14 @@ def sanitize_datagrid_factor(
     ):
         # Get the categories/levels
         if newdata_col.dtype == pl.Categorical:
-            levels = newdata_col.cat.get_categories().to_list()
+            # `cat.get_categories()` is deprecated, and it reads the global
+            # string cache, which may hold levels belonging to unrelated datasets.
+            levels = (
+                newdata_col.cast(pl.String)
+                .unique(maintain_order=True)
+                .drop_nulls()
+                .to_list()
+            )
         else:
             # For character data treated as categorical, get sorted unique values
             levels = sorted(newdata_col.unique().drop_nulls().to_list())

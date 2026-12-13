@@ -26,6 +26,10 @@ functions to simplify the function signatures and reduce redundant argument pass
 </dd>
 <dt><code>eps</code></dt><dd>Epsilon value for numerical derivatives
 </dd>
+<dt><code>inference_unavailable</code></dt><dd>NULL, or a message explaining why the stored
+jacobian, covariance and draws cannot be used for downstream inference
+(e.g., estimates pooled across imputations)
+</dd>
 <dt><code>jacobian</code></dt><dd>The jacobian matrix or NULL
 </dd>
 <dt><code>jacobian_method</code></dt><dd>String naming the differentiation path which produced
@@ -37,6 +41,9 @@ or NULL
 <dt><code>modeldata</code></dt><dd>The model data frame
 </dd>
 <dt><code>newdata</code></dt><dd>The new data frame for predictions
+</dd>
+<dt><code>row_keys</code></dt><dd>NULL, or the <code>estimate_row_keys()</code> fingerprint of the result
+rows at creation, used to detect results subset or reordered afterwards
 </dd>
 <dt><code>type</code></dt><dd>The sanitized type from sanitize_type()
 </dd>

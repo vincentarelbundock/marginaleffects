@@ -25,6 +25,10 @@ functions to simplify the function signatures and reduce redundant argument pass
 
 \item{\code{eps}}{Epsilon value for numerical derivatives}
 
+\item{\code{inference_unavailable}}{NULL, or a message explaining why the stored
+jacobian, covariance and draws cannot be used for downstream inference
+(e.g., estimates pooled across imputations)}
+
 \item{\code{jacobian}}{The jacobian matrix or NULL}
 
 \item{\code{jacobian_method}}{String naming the differentiation path which produced
@@ -36,6 +40,9 @@ or NULL}
 \item{\code{modeldata}}{The model data frame}
 
 \item{\code{newdata}}{The new data frame for predictions}
+
+\item{\code{row_keys}}{NULL, or the \code{estimate_row_keys()} fingerprint of the result
+rows at creation, used to detect results subset or reordered afterwards}
 
 \item{\code{type}}{The sanitized type from sanitize_type()}
 

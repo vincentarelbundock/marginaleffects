@@ -2,6 +2,9 @@ source("helpers.R")
 using("marginaleffects")
 requiet("Amelia")
 
+# Amelia draws its imputations at random, and sometimes fails to return one
+set.seed(48103)
+
 # Basic expectation tests
 dat_simple <- mtcars
 dat_simple$mpg[1:5] <- NA

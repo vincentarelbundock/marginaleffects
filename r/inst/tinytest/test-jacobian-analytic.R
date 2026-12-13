@@ -297,7 +297,14 @@ pred_invlink <- predictions(
     newdata = newdata,
     type = "invlink(link)"
 )
-expect_identical(components(pred_invlink, "jacobian"), X_glm)
+# Issue #1803: the stored jacobian follows the back-transformed estimates, so
+# vcov() is on the response scale like the displayed estimates.
+eta_glm <- drop(X_glm %*% coef(mod_glm))
+expect_equivalent(
+    components(pred_invlink, "jacobian"),
+    X_glm * family(mod_glm)$mu.eta(eta_glm),
+    tolerance = 1e-6
+)
 
 # Response-scale derivatives must include mu.eta() at every prediction row.
 # Compare against the public numerical fallback across datasets, families,

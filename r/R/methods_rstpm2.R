@@ -22,9 +22,12 @@ set_coef.aft <- set_coef.stpm2
 
 #' @rdname get_vcov
 #' @export
-get_vcov.stpm2 <- function(model, ...) {
+get_vcov.stpm2 <- function(model, vcov = NULL, ...) {
     insight::check_if_installed("rstpm2")
-    vcov <- sanitize_vcov(model, vcov)
+    if (!is.null(vcov) && !isTRUE(checkmate::check_flag(vcov))) {
+        msg <- "The `vcov` argument is not supported for models of this class."
+        stop_sprintf(msg)
+    }
     rstpm2::vcov(model)
 }
 
@@ -46,11 +49,7 @@ get_vcov.aft <- get_vcov.stpm2
 get_predict.stpm2 <- function(model, newdata = NULL, ...) {
     insight::check_if_installed("rstpm2")
     pred <- rstpm2::predict(model, newdata = newdata, ...)
-    sanity_predict_vector(pred = pred, model = model, newdata = newdata)
-    sanity_predict_numeric(pred = pred, model = model, newdata = newdata)
-    out <- data.table(estimate = pred)
-    out <- add_rowid(out, newdata)
-    return(out)
+    predict_vector_to_dt(pred, model = model, newdata = newdata)
 }
 
 #' @rdname get_predict
