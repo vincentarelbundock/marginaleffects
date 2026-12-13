@@ -529,8 +529,11 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
         fun_comparison <- eval(parse(text = fun_comparison), envir = environment(hypothesis))
         fun_label <- eval(parse(text = fun_label), envir = environment(hypothesis))
     } else {
-        fun_label <- hypothesis_formula_list[[form$rhs]][[form$lhs]]$label
-        fun_comparison <- hypothesis_formula_list[[form$rhs]][[form$lhs]]$comparison
+        # Issue #1803: a group with a single estimate has nothing to compare. The
+        # shortcuts assume at least two estimates (e.g., `x[2:length(x)]`).
+        builtin <- hypothesis_formula_list[[form$rhs]][[form$lhs]]
+        fun_label <- function(x) if (length(x) < 2) character(0) else builtin$label(x)
+        fun_comparison <- function(x) if (length(x) < 2) numeric(0) else builtin$comparison(x)
     }
 
     # Groups, in sorted key order, and the key values of each group.
@@ -660,8 +663,7 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
         # symmetric, so the pullback applies H itself.
         shortcut <- form$rhs
         if (
-            shortcut %in% c("meandev", "meanotherdev") &&
-                !(identical(shortcut, "meanotherdev") && any(lengths(groups) < 2L))
+            shortcut %in% c("meandev", "meanotherdev") && all(lengths(groups) >= 2L)
         ) {
             hyp$pullback <- function(J) {
                 J <- as.matrix(J)

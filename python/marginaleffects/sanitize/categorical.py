@@ -34,7 +34,7 @@ def get_categorical_combinations(
             "'revsequential', 'pairwise', 'revpairwise', and 'all'."
         )
 
-    labels = _contrast_labels_unique(lab, pairs)
+    labels = _contrast_labels_unique(lab, pairs, variable)
     return [
         HiLo(
             variable=variable,
@@ -48,45 +48,19 @@ def get_categorical_combinations(
     ]
 
 
-def _contrast_labels_unique(lab, pairs):
-    """Contrast labels that identify their pair, as R's contrast_labels_unique().
-
-    Issue #1803: level names can make two different pairs share a label (e.g.
-    levels "a - b" and "c" vs. "a" and "b - c"), and estimates with the same
-    label were averaged together. Wrap the levels in parentheses on collision,
-    then make the labels unique as a last resort.
-    """
+def _contrast_labels_unique(lab, pairs, variable):
+    """Issue #1803: labels are grouping keys downstream, so distinct contrasts
+    must not share a label (e.g., levels "a - b" & "c" vs. "a" & "b - c")."""
     labels = [lab.format(hi=hi, lo=lo) for hi, lo in pairs]
-    if "{hi}" not in lab and "{lo}" not in lab:
-        return labels
-    if len(set(labels)) < len(labels):
-        labels = [lab.format(hi=f"({hi})", lo=f"({lo})") for hi, lo in pairs]
-    if len(set(labels)) < len(labels):
-        labels = _make_unique(labels)
+    if "{hi}" in lab or "{lo}" in lab:
+        dup = sorted({x for x in labels if labels.count(x) > 1})
+        if dup:
+            raise ValueError(
+                f"Distinct contrasts share the same label: {', '.join(dup)}. "
+                f"Please rename the levels of `{variable}` so that they do not "
+                "contain the contrast separator."
+            )
     return labels
-
-
-def _make_unique(labels):
-    """R's make.unique(): append .1, .2, ... to repeated labels."""
-    seen = set(labels)
-    counts = {}
-    out = []
-    used = set()
-    for x in labels:
-        if x not in used:
-            used.add(x)
-            out.append(x)
-            continue
-        k = counts.get(x, 0)
-        while True:
-            k += 1
-            candidate = f"{x}.{k}"
-            if candidate not in seen and candidate not in used:
-                break
-        counts[x] = k
-        used.add(candidate)
-        out.append(candidate)
-    return out
 
 
 def _get_cross_factorial_combinations(

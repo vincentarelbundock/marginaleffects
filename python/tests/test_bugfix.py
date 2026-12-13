@@ -45,7 +45,8 @@ def test_issue_1724():
 
 def test_issue_1803_singleton_groups_and_contrast_labels():
     # Issue #1803: groups with a single estimate gave NaN, Inf, or errors;
-    # contrast labels that collided were averaged together
+    # contrast labels that collided were averaged together; they now raise an
+    # error
     import polars as pl
     import pytest
     import statsmodels.formula.api as smf
@@ -83,10 +84,8 @@ def test_issue_1803_singleton_groups_and_contrast_labels():
         pl.col("f").cast(pl.Enum(lev))
     )
     m = smf.ols("y ~ f", data=d.to_pandas()).fit()
-    a = avg_comparisons(m, variables={"f": "pairwise"})
-    assert a.height == 6
-    assert a["contrast"].n_unique() == 6
-    assert sorted(a["estimate"].to_list()) == pytest.approx([1, 3, 4, 6, 9, 10])
+    with pytest.raises(ValueError, match="share the same label"):
+        avg_comparisons(m, variables={"f": "pairwise"})
 
 
 def test_issue_1803_unconditional_weighted_slopes():

@@ -28,37 +28,35 @@ hypothesis_formula_pairwise <- function(op, reverse) {
 }
 
 
-# Issue #1803: `[-1]` rather than `[2:length(x)]`, which is c(2, 1) for a
-# single estimate and created spurious contrasts in singleton groups.
 hypothesis_formula_list <- list(
     reference = list(
         ratio = list(
-            comparison = function(x) (x / x[1])[-1],
-            label = function(x) sprintf("(%s) / (%s)", x, x[1])[-1]
+            comparison = function(x) (x / x[1])[2:length(x)],
+            label = function(x) sprintf("(%s) / (%s)", x, x[1])[2:length(x)]
         ),
         difference = list(
-            comparison = function(x) (x - x[1])[-1],
-            label = function(x) sprintf("(%s) - (%s)", x, x[1])[-1]
+            comparison = function(x) (x - x[1])[2:length(x)],
+            label = function(x) sprintf("(%s) - (%s)", x, x[1])[2:length(x)]
         )
     ),
     revreference = list(
         ratio = list(
-            comparison = function(x) (x[1] / x)[-1],
-            label = function(x) sprintf("(%s) / (%s)", x[1], x)[-1]
+            comparison = function(x) (x[1] / x)[2:length(x)],
+            label = function(x) sprintf("(%s) / (%s)", x[1], x)[2:length(x)]
         ),
         difference = list(
-            comparison = function(x) (x[1] - x)[-1],
-            label = function(x) sprintf("(%s) - (%s)", x[1], x)[-1]
+            comparison = function(x) (x[1] - x)[2:length(x)],
+            label = function(x) sprintf("(%s) - (%s)", x[1], x)[2:length(x)]
         )
     ),
     sequential = list(
         ratio = list(
-            comparison = function(x) (x / data.table::shift(x))[-1],
-            label = function(x) sprintf("(%s) / (%s)", x, data.table::shift(x))[-1]
+            comparison = function(x) (x / data.table::shift(x))[2:length(x)],
+            label = function(x) sprintf("(%s) / (%s)", x, data.table::shift(x))[2:length(x)]
         ),
         difference = list(
-            comparison = function(x) (x - data.table::shift(x))[-1],
-            label = function(x) sprintf("(%s) - (%s)", x, data.table::shift(x))[-1]
+            comparison = function(x) (x - data.table::shift(x))[2:length(x)],
+            label = function(x) sprintf("(%s) - (%s)", x, data.table::shift(x))[2:length(x)]
         )
     ),
     pairwise = list(
@@ -71,12 +69,12 @@ hypothesis_formula_list <- list(
     ),
     trt_vs_ctrl = list(
         ratio = list(
-            comparison = function(x) if (length(x) < 2) numeric(0) else mean(x[-1] / x[1]),
-            label = function(x) if (length(x) < 2) character(0) else "Mean(Trt) / Ctrl"
+            comparison = function(x) mean(x[2:length(x)] / x[1]),
+            label = function(x) "Mean(Trt) / Ctrl"
         ),
         difference = list(
-            comparison = function(x) if (length(x) < 2) numeric(0) else mean(x[-1] - x[1]),
-            label = function(x) if (length(x) < 2) character(0) else "Mean(Trt) - Ctrl"
+            comparison = function(x) mean(x[2:length(x)] - x[1]),
+            label = function(x) "Mean(Trt) - Ctrl"
         )
     ),
     meandev = list(
@@ -92,51 +90,32 @@ hypothesis_formula_list <- list(
     meanotherdev = list(
         ratio = list(
             comparison = function(x) {
-                if (length(x) < 2) {
-                    return(numeric(0))
-                }
                 s <- sum(x)
                 m_other <- (s - x) / (length(x) - 1)
                 x / m_other
             },
-            label = function(x) {
-                if (length(x) < 2) {
-                    return(character(0))
-                }
-                sprintf("(%s) / %s", x, "Mean (other)")
-            }
+            label = function(x) sprintf("(%s) / %s", x, "Mean (other)")
         ),
         difference = list(
             comparison = function(x) {
-                if (length(x) < 2) {
-                    return(numeric(0))
-                }
                 s <- sum(x)
                 m_other <- (s - x) / (length(x) - 1)
                 x - m_other
             },
-            label = function(x) {
-                if (length(x) < 2) {
-                    return(character(0))
-                }
-                sprintf("(%s) - %s", x, "Mean (other)")
-            }
+            label = function(x) sprintf("(%s) - %s", x, "Mean (other)")
         )
     ),
     poly = list(
         dotproduct = list(
             comparison = function(x) {
                 nx <- length(x)
-                if (nx < 2) {
-                    return(numeric(0))
-                }
                 w <- stats::contr.poly(nx)
                 w <- w[, seq_len(min(5, ncol(w))), drop = FALSE]
                 as.vector(crossprod(w, matrix(x)))
             },
             label = function(x) {
                 c("Linear", "Quadratic", "Cubic", "Quartic", "Quintic")[
-                    seq_len(min(5, (length(x) - 1)))
+                    1:min(5, (length(x) - 1))
                 ]
             }
         )
@@ -145,9 +124,6 @@ hypothesis_formula_list <- list(
         dotproduct = list(
             comparison = function(x) {
                 nx <- length(x)
-                if (nx < 2) {
-                    return(numeric(0))
-                }
                 w <- stats::contr.helmert(nx)
                 out <- as.vector(x %*% w)
                 names(out) <- paste("Helmert", seq_along(out))

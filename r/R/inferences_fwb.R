@@ -97,10 +97,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     if (!isTRUE(checkmate::check_number(hypothesis_null, finite = TRUE))) {
         hypothesis_null <- 0
     }
-    hypothesis_direction <- mfx@hypothesis_direction
-    if (!isTRUE(checkmate::check_character(hypothesis_direction, min.len = 1))) {
-        hypothesis_direction <- "="
-    }
+    hypothesis_direction <- mfx@hypothesis_direction %||% "="
 
     # Extract SEs and CIs
     fwb_summary <- tidy(summary(

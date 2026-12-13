@@ -56,48 +56,27 @@ align_vcov_to_coef <- function(V, model, ...) {
 }
 
 
-# Issue #1803: when both name vectors are complete, unique, and of equal
-# length but name different parameters, positional multiplication pairs the
-# wrong coefficients (e.g., thresholds labelled "Intercept: 1|2" in one place
-# and "1|2" in the other). Fail loudly instead. Unnamed, partially named,
-# duplicated, or unequal-length cases keep their existing handling.
-check_names_aligned <- function(a, b) {
-    complete <- function(x) {
-        !is.null(x) && length(x) > 0 && !anyNA(x) && all(nzchar(x)) &&
-            anyDuplicated(x) == 0L
-    }
-    if (
-        complete(a) && complete(b) && length(a) == length(b) &&
-            !setequal(a, b)
-    ) {
-        stop_sprintf(
-            "The coefficient names do not match the names of the variance-covariance matrix, so they cannot be aligned safely (e.g., `%s` vs. `%s`). Please report this on the `marginaleffects` issue tracker: https://github.com/vincentarelbundock/marginaleffects/issues",
-            setdiff(a, b)[1],
-            setdiff(b, a)[1]
-        )
-    }
-    invisible(TRUE)
-}
-
-
 # Reorder `V` to follow `names` when both name the same set of parameters.
 # Without it, downstream multiplication or sampling is positional and silently
-# wrong for a permuted matrix. When the sets differ but the lengths match,
-# fail loudly via check_names_aligned().
+# wrong for a permuted matrix. Unnamed, partially named, or duplicated names
+# keep the positional order.
 align_vcov_by_name <- function(names, V) {
     vnames <- colnames(V)
-    if (
-        !is.null(names) && !is.null(vnames) &&
-            anyDuplicated(names) == 0L && anyDuplicated(vnames) == 0L &&
-            setequal(names, vnames)
-    ) {
-        # Reorder only when the orders actually differ: subsetting an
-        # already-aligned matrix copies p x p doubles for nothing.
-        if (!identical(names, vnames)) {
-            V <- V[names, names, drop = FALSE]
-        }
-    } else if (isTRUE(length(names) == ncol(V))) {
-        check_names_aligned(names, vnames)
+    usable <- function(x) !is.null(x) && !anyNA(x) && all(nzchar(x)) && !anyDuplicated(x)
+    if (!usable(names) || !usable(vnames) || identical(names, vnames)) {
+        return(V)
+    }
+    if (setequal(names, vnames)) {
+        return(V[names, names, drop = FALSE])
+    }
+    # Issue #1803: equal lengths but different parameters (e.g., thresholds
+    # labelled "Intercept: 1|2" and "1|2") would pair the wrong coefficients.
+    if (length(names) == length(vnames)) {
+        stop_sprintf(
+            "The coefficient names do not match the names of the variance-covariance matrix, so they cannot be aligned safely (e.g., `%s` vs. `%s`). Please report this on the `marginaleffects` issue tracker: https://github.com/vincentarelbundock/marginaleffects/issues",
+            setdiff(names, vnames)[1],
+            setdiff(vnames, names)[1]
+        )
     }
     V
 }
