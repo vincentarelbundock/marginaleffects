@@ -1,0 +1,1815 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+<meta charset="UTF-8">
+<meta name="generator" content="quarto-1.10.18">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+<title>32&nbsp; Survival Analysis – Model to Meaning</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+/* CSS for citations */
+div.csl-bib-body { }
+div.csl-entry {
+  clear: both;
+}
+.hanging-indent div.csl-entry {
+  margin-left:2em;
+  text-indent:-2em;
+}
+div.csl-left-margin {
+  min-width:2em;
+  float:left;
+}
+div.csl-right-inline {
+  margin-left:2em;
+  padding-left:1em;
+}
+div.csl-indent {
+  margin-left: 2em;
+}</style>
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../bonus/total_marginal_effect.html" rel="next">
+<link href="../bonus/power.html" rel="prev">
+<link href="../assets/favicon.ico" rel="icon">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-eec68b17241c1efd3eae2de50d816e3e.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-453fb02007eaba8eed002dd1f19ff6d2.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light"><script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script><script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script><script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script><script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+</head>
+<body class="nav-sidebar floating nav-fixed quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top"><nav class="navbar navbar-expand-lg " data-bs-theme="dark"><div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/marginaleffects_logo.svg" alt="marginaleffects logo" class="navbar-logo light-content"><img src="../assets/marginaleffects_logo.svg" alt="marginaleffects logo" class="navbar-logo dark-content"></a>
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">Model to Meaning</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+<li class="nav-item">
+    <a class="nav-link active" href="../bonus/get_started.html" aria-current="page"> 
+<span class="menu-text">Quick start</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-book" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Book</span>
+    </a>
+    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="nav-menu-book">
+<li>
+    <a class="dropdown-item" href="https://www.routledge.com/9781032908724">
+ <span class="dropdown-text">Paper &amp; eBook</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="https://marginaleffects.com/chapters/who.html">
+ <span class="dropdown-text">Web (free)</span></a>
+  </li>  
+    </ul>
+</li>
+  <li class="nav-item">
+    <a class="nav-link" href="https://www.jstatsoft.org/article/view/v111i09"> 
+<span class="menu-text">Article</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../bonus/courses.html"> 
+<span class="menu-text">Courses</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../bonus/help.html"> 
+<span class="menu-text">Help</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/vincentarelbundock/marginaleffects"> <i class="bi bi-github" role="img" aria-label="marginaleffects GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://bsky.app/profile/vincentab.bsky.social"> <i class="bi bi-bluesky" role="img" aria-label="Vincent Arel-Bundock on bluesky">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://fosstodon.org/@vincentab"> <i class="bi bi-mastodon" role="img" aria-label="Vincent Arel-Bundock on mastodon">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://twitter.com/vincentab"> <i class="bi bi-twitter" role="img" aria-label="Vincent Arel-Bundock on twitter">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+</div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+      </div> <!-- /container-fluid -->
+    </nav><nav class="quarto-secondary-nav"><div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../bonus/brms.html">V: Case studies (R)</a></li><li class="breadcrumb-item"><a href="../bonus/survival.html"><span class="chapter-number">32</span>&nbsp; <span class="chapter-title">Survival Analysis</span></a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav></header><!-- content --><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto"><div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Home</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/who.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Who is this book for?</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="false">
+ <span class="menu-text">I: Interpretation</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/challenge.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Models and meaning</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/framework.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Conceptual framework</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="false">
+ <span class="menu-text">II: Quantities and tests</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/hypothesis.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">Hypothesis and equivalence tests</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Predictions</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Counterfactual comparisons</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Slopes</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" role="navigation" aria-expanded="false">
+ <span class="menu-text">III: Case studies</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-3" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/gcomputation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">Causal inference with G-computation</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/experiments.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Experiments</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/interactions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Interactions and polynomials</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/categorical.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">11</span>&nbsp; <span class="chapter-title">Categorical and ordinal outcomes</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/mrp.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">Multilevel regression with poststratification</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/ml.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Machine learning</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/uncertainty.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">14</span>&nbsp; <span class="chapter-title">Uncertainty</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/python.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Appendix II: Python</span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" role="navigation" aria-expanded="false">
+ <span class="menu-text">IV: Case studies (R+Python)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-4" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/get_started.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Quick start</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/plot.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">15</span>&nbsp; <span class="chapter-title">Plots</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/elasticity.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Elasticity</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/interrupted_time_series.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Interrupted Times Series</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" role="navigation" aria-expanded="true">
+ <span class="menu-text">V: Case studies (R)</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-5" class="collapse list-unstyled sidebar-section depth1 show">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/brms.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">Bayes</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/bootstrap.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">19</span>&nbsp; <span class="chapter-title">Bootstrap</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/conjoint.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">20</span>&nbsp; <span class="chapter-title">Conjoint Experiments</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/gam.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">21</span>&nbsp; <span class="chapter-title">GAM</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/grids.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">22</span>&nbsp; <span class="chapter-title">Data grids</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/heterogeneity.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">23</span>&nbsp; <span class="chapter-title">Heterogeneity</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/hypothesis.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">24</span>&nbsp; <span class="chapter-title">Hypothesis Tests</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/ipw.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">25</span>&nbsp; <span class="chapter-title">IPW</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/lme4.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">26</span>&nbsp; <span class="chapter-title">Mixed Effects</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/logit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">27</span>&nbsp; <span class="chapter-title">Logit</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/matching.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">28</span>&nbsp; <span class="chapter-title">Matching</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/mlogit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">29</span>&nbsp; <span class="chapter-title">Multinomial Logit</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/multiple_imputation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">30</span>&nbsp; <span class="chapter-title">Missing Data</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/power.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">31</span>&nbsp; <span class="chapter-title">Power Analysis</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/survival.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text"><span class="chapter-number">32</span>&nbsp; <span class="chapter-title">Survival Analysis</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/total_marginal_effect.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">33</span>&nbsp; <span class="chapter-title">Total Marginal Effects</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/uncertainty.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">34</span>&nbsp; <span class="chapter-title">Uncertainty</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-6" role="navigation" aria-expanded="false">
+ <span class="menu-text">VI: Case studies (Python)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-6" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-6" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/get_started.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Quick start</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/sklearn.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Scikit-learn</span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-7" role="navigation" aria-expanded="false">
+ <span class="menu-text">VII: Miscellaneous</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-7" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-7" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/help.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">35</span>&nbsp; <span class="chapter-title">Help</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/alternative_software.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">36</span>&nbsp; <span class="chapter-title">Alternative Software</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/courses.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">37</span>&nbsp; <span class="chapter-title">Courses</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/extensions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">38</span>&nbsp; <span class="chapter-title">Extensions</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/faq.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">39</span>&nbsp; <span class="chapter-title">FAQ</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/links.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">40</span>&nbsp; <span class="chapter-title">Links</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/meme.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">41</span>&nbsp; <span class="chapter-title">Meme gallery</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/performance.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">42</span>&nbsp; <span class="chapter-title">Performance</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/supported_models.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">43</span>&nbsp; <span class="chapter-title">Supported Models</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/svalues.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">44</span>&nbsp; <span class="chapter-title">S Values</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/tables.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">45</span>&nbsp; <span class="chapter-title">Tables</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/bibliography.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Bibliography</span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-8" role="navigation" aria-expanded="false">
+ <span class="menu-text">Functions (R)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-8" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-8" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/hypotheses.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>hypotheses</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/inferences.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>inferences</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/datagrid.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>datagrid</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/plot_predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/plot_comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/plot_slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/print.marginaleffects.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>print.marginaleffects</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/get_dataset.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_dataset</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/get_draws.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_draws</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/get_coef.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_coef</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/get_vcov.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_vcov</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/components.marginaleffects.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>components</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/prune.marginaleffects.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>prune</code></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-9" role="navigation" aria-expanded="false">
+ <span class="menu-text">Functions (Python)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-9" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-9" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/hypotheses.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>hypotheses</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/datagrid.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>datagrid</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/get_dataset.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_dataset</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/plot_predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/plot_comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/plot_slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/fit_linearmodels.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>fit_linearmodels</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/fit_sklearn.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>fit_sklearn</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/fit_statsmodels.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>fit_statsmodels</code></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/NEWS_r.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">News (R)</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/citation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Citation and License</span></a>
+  </div>
+</li>
+    </ul>
+</div>
+</nav><div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active"><h2 id="toc-title">Table of contents</h2>
+   
+  <ul>
+<li><a href="#example-data-and-model" id="toc-example-data-and-model" class="nav-link active" data-scroll-target="#example-data-and-model"><span class="header-section-number">32.1</span> Example Data and Model</a></li>
+  <li>
+<a href="#counterfactual-predictions" id="toc-counterfactual-predictions" class="nav-link" data-scroll-target="#counterfactual-predictions"><span class="header-section-number">32.2</span> Counterfactual predictions</a>
+  <ul class="collapse">
+<li><a href="#plot" id="toc-plot" class="nav-link" data-scroll-target="#plot"><span class="header-section-number">32.2.1</span> Plot</a></li>
+  <li><a href="#hypothesis-testing" id="toc-hypothesis-testing" class="nav-link" data-scroll-target="#hypothesis-testing"><span class="header-section-number">32.2.2</span> Hypothesis Testing</a></li>
+  <li><a href="#interactions-and-heterogeneous-treatment-effects" id="toc-interactions-and-heterogeneous-treatment-effects" class="nav-link" data-scroll-target="#interactions-and-heterogeneous-treatment-effects"><span class="header-section-number">32.2.3</span> Interactions and heterogeneous treatment effects</a></li>
+  </ul>
+</li>
+  <li>
+<a href="#counterfactual-comparisons" id="toc-counterfactual-comparisons" class="nav-link" data-scroll-target="#counterfactual-comparisons"><span class="header-section-number">32.3</span> Counterfactual comparisons</a>
+  <ul class="collapse">
+<li><a href="#heterogeneous-treatment-effects" id="toc-heterogeneous-treatment-effects" class="nav-link" data-scroll-target="#heterogeneous-treatment-effects"><span class="header-section-number">32.3.1</span> Heterogeneous treatment effects</a></li>
+  </ul>
+</li>
+  <li><a href="#uncertainty" id="toc-uncertainty" class="nav-link" data-scroll-target="#uncertainty"><span class="header-section-number">32.4</span> Uncertainty</a></li>
+  <li><a href="#conclusion" id="toc-conclusion" class="nav-link" data-scroll-target="#conclusion"><span class="header-section-number">32.5</span> Conclusion</a></li>
+  <li><a href="#thanks" id="toc-thanks" class="nav-link" data-scroll-target="#thanks"><span class="header-section-number">32.6</span> Thanks</a></li>
+  </ul></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../bonus/brms.html">V: Case studies (R)</a></li><li class="breadcrumb-item"><a href="../bonus/survival.html"><span class="chapter-number">32</span>&nbsp; <span class="chapter-title">Survival Analysis</span></a></li></ol></nav><div class="quarto-title">
+<h1 class="title">
+<span class="chapter-number">32</span>&nbsp; <span class="chapter-title">Survival Analysis</span>
+</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header><p>Survival analysis is concerned with analyzing the (causal) effects of one or more variables on a time-to-event outcome, such as time until death or time until the occurrence of a disease. One of the main issues of survival analysis in practice is that the time-to-event outcomes are often right-censored, meaning that it is only known that the event of interest did not occur up until some point in time for some individuals. The most popular class of models that directly deals with right-censoring are Cox proportional hazards models <span class="citation" data-cites="Cox1972">(<a href="../chapters/bibliography.html#ref-Cox1972" role="doc-biblioref">Cox 1972</a>)</span>. Although very useful, these models are not marginal models. They only produce hazard ratios (HR), which are conditional quantities. As such, they do not directly estimate practically relevant causal estimands by themselves <span class="citation" data-cites="Hernan2010">(<a href="../chapters/bibliography.html#ref-Hernan2010" role="doc-biblioref">Hernán 2010</a>)</span>. This makes the parameter estimates produced by such models quite difficult to interpret in practical settings, an issue that is shared by a majority of other time-to-event models as well.</p>
+<p>To interpret results from survival models, authors have recommended reporting marginal estimands, such as the difference or ratio between counterfactual survival probabilities <span class="citation" data-cites="Klein2007 Royston2013 Uno2014">(<a href="../chapters/bibliography.html#ref-Klein2007" role="doc-biblioref">Klein et al. 2007</a>; <a href="../chapters/bibliography.html#ref-Royston2013" role="doc-biblioref">Royston and Parmar 2013</a>; <a href="../chapters/bibliography.html#ref-Uno2014" role="doc-biblioref"><span class="nocase">Uno et al.</span> 2014</a>)</span>. These counterfactual probabilities may also be presented visually as “adjusted survival curves,” allowing for easier presentation of the results <span class="citation" data-cites="Denz2023">(<a href="../chapters/bibliography.html#ref-Denz2023" role="doc-biblioref">Denz et al. 2023</a>)</span>. A popular and statistically efficient way to calculate these quantities is the use of g-computation <span class="citation" data-cites="Robins1986">(<a href="../chapters/bibliography.html#ref-Robins1986" role="doc-biblioref">Robins 1986</a>)</span>.</p>
+<p>The <code>marginaleffects</code> package is uniquely suited to perform these tasks. It allows users to compute a wide array of intuitive and meaningful quantities of interest, and to compare them to one another. The package also allows users to easily specify complex hypothesis tests, to study interactions or effect modification.</p>
+<p>Crucially, the syntax and approach used to interpret survival models is exactly the same as for any of the 100+ model types supported by <code>marginaleffects</code>. Users who have read the (free) <em>Model to Meaning</em> will feel right at home.</p>
+<p>This vignette illustrates how to use <code>marginaleffects</code> to estimate various marginal causal estimands in survival analysis on the basis of time-to-event models. Our goal is mainly to give a non-technical overview of the capabilities of the package. For more technical and detailed explanations of the shown material we recommend consulting standard textbooks on survival analysis.</p>
+<section id="example-data-and-model" class="level2" data-number="32.1"><h2 data-number="32.1" class="anchored" data-anchor-id="example-data-and-model">
+<span class="header-section-number">32.1</span> Example Data and Model</h2>
+<p>Let’s consider a classic real-data example from the survival analysis literature: the <code>rotterdam</code> dataset from the <code>survival</code> R package <span class="citation" data-cites="RoystonAltman2013">(<a href="../chapters/bibliography.html#ref-RoystonAltman2013" role="doc-biblioref">Royston and Altman 2013</a>)</span>. The <code>rotterdam</code> dataset, obtained from the Rotterdam tumor bank, contains information on 2982 breast cancer patients. It includes variables related to patient demographics, clinical characteristics, and survival outcomes. The dataset is used in survival analysis to study the relationship between predictors and survival time.</p>
+<p>For the purposes of this vignette, we will try to analyze the causal effect of a hormonal treatment on the time until death. In the <code>rotterdam</code> dataset, the hormonal treatment is a binary variable called <code>hormon</code>, where <code>0</code> indicates no treatment and <code>1</code> means that the patient did receive a treatment. The time until death is coded as a classic time-to-event variable with two columns: <code>dtime</code> and <code>death</code>. Here, <code>dtime</code> is the time until death or right-censoring in days and <code>death</code>is the event status indicator, where <code>0</code> indicates that the patient was still alive at <code>dtime</code> and <code>1</code> indicates that the patient died at <code>dtime</code>. The study did not randomize the <code>hormon</code> treatment, meaning that we have to adjust for confounding as is usual in observational data.</p>
+<p>The first 6 rows of the dataset look like this:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html">library</a></span><span class="op">(</span><span class="va"><a href="https://marginaleffects.com/">marginaleffects</a></span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># model-fitting packages</span></span>
+<span><span class="kw"><a href="https://rdrr.io/r/base/library.html">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/therneau/survival">survival</a></span><span class="op">)</span></span>
+<span><span class="kw"><a href="https://rdrr.io/r/base/library.html">library</a></span><span class="op">(</span><span class="va">splines</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># plotting packages and theme</span></span>
+<span><span class="kw"><a href="https://rdrr.io/r/base/library.html">library</a></span><span class="op">(</span><span class="va"><a href="https://grantmcdermott.com/tinyplot/">tinyplot</a></span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://grantmcdermott.com/tinyplot/man/tinytheme.html">tinytheme</a></span><span class="op">(</span><span class="st">"ipsum"</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># parallel processing for bootstrap confidence intervals</span></span>
+<span><span class="kw"><a href="https://rdrr.io/r/base/library.html">library</a></span><span class="op">(</span><span class="va"><a href="https://future.apply.futureverse.org">future.apply</a></span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://future.futureverse.org/reference/plan.html">plan</a></span><span class="op">(</span><span class="va">multisession</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/options.html">options</a></span><span class="op">(</span>marginaleffects_parallel_inferences <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/options.html">options</a></span><span class="op">(</span>marginaleffects_parallel_packages <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="st">"survival"</span>, <span class="st">"splines"</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/head.html">head</a></span><span class="op">(</span><span class="va">rotterdam</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>     pid year age meno  size grade nodes pgr  er hormon chemo rtime recur dtime death
+1393   1 1992  74    1  &lt;=20     3     0  35 291      0     0  1799     0  1799     0
+1416   2 1984  79    1 20-50     3     0  36 611      0     0  2828     0  2828     0
+2962   3 1983  44    0  &lt;=20     2     0 138   0      0     0  6012     0  6012     0
+1455   4 1985  70    1 20-50     3     0   0  12      0     0  2624     0  2624     0
+977    5 1983  75    1  &lt;=20     3     0 260 409      0     0  4915     0  4915     0
+617    6 1983  52    0  &lt;=20     3     0 139 303      0     0  5888     0  5888     0</code></pre>
+</div>
+</div>
+<p>For the analysis of the data we will first fit a standard Cox proportional hazards model with the time to death or right-censoring as the response variable and the hormonal treatment as independent variable. Additionally, we will include <code>grade</code>, which is an ordinal variable reflecting the level of tumor differentiation, and <code>age</code> at surgery, a continuous variable indicating the age in years as further independent variables. To account for a possible non-linear relationship between <code>age</code> and the time until death we model this variable using a natural spline with two degrees of freedom, as shown below:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">model</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/survival/man/coxph.html">coxph</a></span><span class="op">(</span></span>
+<span>    <span class="fu"><a href="https://rdrr.io/pkg/survival/man/Surv.html">Surv</a></span><span class="op">(</span><span class="va">dtime</span>, <span class="va">death</span><span class="op">)</span> <span class="op">~</span> <span class="va">hormon</span> <span class="op">+</span> <span class="va">grade</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/splines/ns.html">ns</a></span><span class="op">(</span><span class="va">age</span>, df <span class="op">=</span> <span class="fl">2</span><span class="op">)</span>,</span>
+<span>    data <span class="op">=</span> <span class="va">rotterdam</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/summary.html">summary</a></span><span class="op">(</span><span class="va">model</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Call:
+coxph(formula = Surv(dtime, death) ~ hormon + grade + ns(age, 
+    df = 2), data = rotterdam)
+
+  n= 2982, number of events= 1272 
+
+                     coef exp(coef) se(coef)      z Pr(&gt;|z|)    
+hormon            0.29636   1.34496  0.08688  3.411 0.000647 ***
+grade             0.46506   1.59211  0.06960  6.682 2.36e-11 ***
+ns(age, df = 2)1 -0.37896   0.68457  0.26507 -1.430 0.152811    
+ns(age, df = 2)2  1.56113   4.76419  0.13876 11.251  &lt; 2e-16 ***
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+                 exp(coef) exp(-coef) lower .95 upper .95
+hormon              1.3450     0.7435    1.1344     1.595
+grade               1.5921     0.6281    1.3891     1.825
+ns(age, df = 2)1    0.6846     1.4608    0.4072     1.151
+ns(age, df = 2)2    4.7642     0.2099    3.6298     6.253
+
+Concordance= 0.596  (se = 0.008 )
+Likelihood ratio test= 186.7  on 4 df,   p=&lt;2e-16
+Wald test            = 200.1  on 4 df,   p=&lt;2e-16
+Score (logrank) test = 205.2  on 4 df,   p=&lt;2e-16</code></pre>
+</div>
+</div>
+<p>The fitted model estimates a hazard ratio of about 1.34 for hormonal treatment. Conditional on <code>age</code> and <code>grade</code>, this corresponds to an approximately 34% higher instantaneous hazard of death under the proportional-hazards model. We will investigate this further below.</p>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+Warning
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>This notebook reports uncertainty estimates obtained via non-parametric bootstrapping, using the <code>vcov="rsample"</code> argument. This is important because the default standard errors in <code>marginaleffects</code> may be severely anti-conservative. See the section on “Uncertainty” below for an important note on this topic.</p>
+</div>
+</div>
+</section><section id="counterfactual-predictions" class="level2" data-number="32.2"><h2 data-number="32.2" class="anchored" data-anchor-id="counterfactual-predictions">
+<span class="header-section-number">32.2</span> Counterfactual predictions</h2>
+<p>We start by performing <a href="https://marginaleffects.com/chapters/gcomputation.html">G-Computation</a> to compute and plot <a href="https://marginaleffects.com/chapters/predictions.html">average counterfactual predictions</a> for each of the two possible values of <code>hormon</code> as a function of time. The process is as follows:</p>
+<ol type="1">
+<li>Replicate the entire dataset once for each combination of <code>hormon</code> and <code>dtime</code> that we wish to consider.</li>
+<li>Compute the predicted survival probability for every row in this grid.</li>
+<li>Take the average of the predicted survival probabilities for each combination of <code>hormon</code> and <code>dtime</code>.</li>
+</ol>
+<p>The function we use to implement these steps is <code><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">avg_predictions()</a></code>. We set <code>type="survival"</code> to obtain the average counterfactual predictions on the survival probability scale. For Cox models, <code>type="risk"</code> returns the relative risk score <span class="math inline">\(\exp(x^\top\hat\beta)\)</span>, not a death probability; the probability of death by <code>dtime</code> is <span class="math inline">\(1-S(\texttt{dtime})\)</span>.</p>
+<p>The <code>by</code> argument indicates that we want to marginalize survival probabilities over each unique combination of <code>hormon</code> and <code>dtime</code>.</p>
+<p>The <code>vcov</code> argument is set to <code>"rsample"</code> to compute percentile bootstrap confidence intervals with the <code>rsample</code> package. The intervals and associated inferences below are pointwise; they do not provide simultaneous coverage over an entire curve.</p>
+<p>Because we want to calculate counterfactual predictions, we also had to define the <code>newdata</code> argument using a call to the <code><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid()</a></code> function. As usual, this argument controls over which values of the predictors the predictions should be made. Since there are many <code>dtime</code> values, replicating the full dataset would be very memory- and computationally-intensive. Therefore, we use a grid of 25 equally spaced points from day 0 to a prediction horizon of day 4000, when 414 patients remain at risk, and feed it to <code><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">avg_predictions()</a></code>.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">nd</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span></span>
+<span>    hormon <span class="op">=</span> <span class="fl">0</span><span class="op">:</span><span class="fl">1</span>,</span>
+<span>    dtime <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html">seq</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">4000</span>, length.out <span class="op">=</span> <span class="fl">25</span><span class="op">)</span>,</span>
+<span>    grid_type <span class="op">=</span> <span class="st">"counterfactual"</span>,</span>
+<span>    model <span class="op">=</span> <span class="va">model</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">avg_predictions</a></span><span class="op">(</span><span class="va">model</span>,</span>
+<span>    type <span class="op">=</span> <span class="st">"survival"</span>,</span>
+<span>    by <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="st">"dtime"</span>, <span class="st">"hormon"</span><span class="op">)</span>,</span>
+<span>    vcov <span class="op">=</span> <span class="st">"rsample"</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="va">nd</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/head.html">tail</a></span><span class="op">(</span><span class="va">p</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ dtime hormon Estimate 2.5 % 97.5 %
+  3667      0    0.559 0.539  0.580
+  3667      1    0.463 0.404  0.517
+  3833      0    0.538 0.517  0.559
+  3833      1    0.440 0.380  0.495
+  4000      0    0.514 0.491  0.537
+  4000      1    0.414 0.356  0.475</code></pre>
+</div>
+</div>
+<p>The <code>Estimate</code> column shows the estimated average “counterfactual” survival probability at <code>dtime</code> for <code>hormon = 0</code> and <code>hormon = 1</code>. These can be interpreted as:</p>
+<blockquote class="blockquote">
+<p>the fraction of individuals that we would expect to survive, on average, up to <code>dtime</code>, if every individual in the population had or had not received hormonal treatment.</p>
+</blockquote>
+<p>Consider this subset of estimates, where <code>dtime</code> is at its maximum value:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">last</span> <span class="op">&lt;-</span> <span class="va">p</span><span class="op">[</span><span class="va">p</span><span class="op">$</span><span class="va">dtime</span> <span class="op">==</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html">max</a></span><span class="op">(</span><span class="va">p</span><span class="op">$</span><span class="va">dtime</span><span class="op">)</span>,<span class="op">]</span></span>
+<span><span class="va">last</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ dtime hormon Estimate 2.5 % 97.5 %
+  4000      0    0.514 0.491  0.537
+  4000      1    0.414 0.356  0.475</code></pre>
+</div>
+</div>
+<p>The first row suggests that if we had <em>not</em> intervened on any individual in the dataset, our model expects that about 51% percent of individuals would still be alive by <code>dtime</code>=4000. In contrast, the second row suggests that if we had intervened on every individual in the dataset, our model expects that only about 41% percent of individuals would still be alive by <code>dtime</code>=4000.</p>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+Warning
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>This counterfactual interpretation of the estimated average survival probabilities only holds if the model is correctly specified, and if four fundamental causal identification assumptions hold:</p>
+<ol type="1">
+<li>positivity</li>
+<li>counterfactual consistency</li>
+<li>no-interference</li>
+<li>conditional exchangeability</li>
+</ol>
+<p>These assumptions are described in detail in <span class="citation" data-cites="Hernan2020">Hernán and Robins (<a href="../chapters/bibliography.html#ref-Hernan2020" role="doc-biblioref">2020</a>)</span> and many other books and articles on causal inference based methods.</p>
+</div>
+</div>
+<section id="plot" class="level3" data-number="32.2.1"><h3 data-number="32.2.1" class="anchored" data-anchor-id="plot">
+<span class="header-section-number">32.2.1</span> Plot</h3>
+<p>Since the output of <code><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">avg_predictions()</a></code> is a data frame, we can use it directly to plot the results, using <code>ggplot2</code>, base <code>R</code>, or any other plotting package. Here, we use the <code>tinyplot</code> package to display the adjusted survival curves:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/with.html">with</a></span><span class="op">(</span><span class="va">p</span>, <span class="op">{</span></span>
+<span>    <span class="fu"><a href="https://grantmcdermott.com/tinyplot/man/tinyplot.html">tinyplot</a></span><span class="op">(</span></span>
+<span>        x <span class="op">=</span> <span class="va">dtime</span>,</span>
+<span>        y <span class="op">=</span> <span class="va">estimate</span>,</span>
+<span>        ymin <span class="op">=</span> <span class="va">conf.low</span>,</span>
+<span>        ymax <span class="op">=</span> <span class="va">conf.high</span>,</span>
+<span>        by <span class="op">=</span> <span class="va">hormon</span>,</span>
+<span>        type <span class="op">=</span> <span class="st">"ribbon"</span>,</span>
+<span>        ylab <span class="op">=</span> <span class="st">"Adjusted Survival Probability"</span></span>
+<span>    <span class="op">)</span></span>
+<span><span class="op">}</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure"><p><img src="survival_files/figure-html/unnamed-chunk-6-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>The resulting plot shows the survival curves for both treatment options of <code>hormon</code>, adjusted for <code>age</code> and <code>grade</code>. Unlike a single hazard ratio, it displays how adjusted survival evolves over time. Group comparisons should be based on direct contrasts rather than overlap between separate intervals.</p>
+</section><section id="hypothesis-testing" class="level3" data-number="32.2.2"><h3 data-number="32.2.2" class="anchored" data-anchor-id="hypothesis-testing">
+<span class="header-section-number">32.2.2</span> Hypothesis Testing</h3>
+<p>To compare survival probabilities between the two <code>hormon</code> groups at selected times, we estimate their difference directly <span class="citation" data-cites="Klein2007">(<a href="../chapters/bibliography.html#ref-Klein2007" role="doc-biblioref">Klein et al. 2007</a>)</span>. In other words, one may wish to check if we can reject this null hypothesis:</p>
+<blockquote class="blockquote">
+<p>At time <span class="math inline">\(t\)</span>, the difference between the estimated survival probability for patients in group <code>hormon=1</code> and <code>hormon=0</code> is equal to zero.</p>
+</blockquote>
+<p>This kind of null hypothesis can be tested easily with the <code><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">avg_predictions()</a></code> function. In the code below, we specify a new grid with three different values of <code>dtime</code>: 1000, 2500, and 4000. Then, we use <a href="https://marginaleffects.com/chapters/hypothesis.html">the convenient formula syntax</a> of the <code>hypothesis</code> argument to compute differences in estimated survival probabilities for each <code>dtime</code>.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">nd</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span></span>
+<span>    hormon <span class="op">=</span> <span class="fl">0</span><span class="op">:</span><span class="fl">1</span>,</span>
+<span>    dtime <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="fl">1000</span>, <span class="fl">2500</span>, <span class="fl">4000</span><span class="op">)</span>,</span>
+<span>    grid_type <span class="op">=</span> <span class="st">"counterfactual"</span>,</span>
+<span>    model <span class="op">=</span> <span class="va">model</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">avg_predictions</a></span><span class="op">(</span><span class="va">model</span>,</span>
+<span>    hypothesis <span class="op">=</span> <span class="va">difference</span> <span class="op">~</span> <span class="va">reference</span> <span class="op">|</span> <span class="va">dtime</span>,</span>
+<span>    type <span class="op">=</span> <span class="st">"survival"</span>,</span>
+<span>    by <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="st">"dtime"</span>, <span class="st">"hormon"</span><span class="op">)</span>,</span>
+<span>    vcov <span class="op">=</span> <span class="st">"rsample"</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="va">nd</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">p</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ dtime Hypothesis Estimate   2.5 %  97.5 %
+  1000  (1) - (0)  -0.0394 -0.0639 -0.0129
+  2500  (1) - (0)  -0.0833 -0.1322 -0.0287
+  4000  (1) - (0)  -0.1000 -0.1541 -0.0354</code></pre>
+</div>
+</div>
+<p>Note that the syntax is essentially identical to the syntax used when estimating the adjusted survival curves, with the only difference being that we focus on three points in time in the <code><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid()</a></code> call, and that we additionally specified the <code>hypothesis</code> argument.</p>
+<p>The <code>Estimate</code> column of the output now includes the estimated difference between counterfactual survival probabilities at <span class="math inline">\(t\in\{1000,2500,4000\}\)</span>. At each selected time, the difference is negative and its pointwise confidence interval excludes zero, providing pointwise evidence against equal survival probabilities.</p>
+<p>Another option would be to use the <em>ratio</em> of the two survival probabilities instead. To do this, we only change the left-hand side of the <code>hypothesis</code> formula.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">avg_predictions</a></span><span class="op">(</span><span class="va">model</span>,</span>
+<span>  hypothesis <span class="op">=</span> <span class="va">ratio</span> <span class="op">~</span> <span class="va">reference</span> <span class="op">|</span> <span class="va">dtime</span>,</span>
+<span>  type <span class="op">=</span> <span class="st">"survival"</span>,</span>
+<span>  by <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="st">"dtime"</span>, <span class="st">"hormon"</span><span class="op">)</span>,</span>
+<span>  vcov <span class="op">=</span> <span class="st">"rsample"</span>,</span>
+<span>  newdata <span class="op">=</span> <span class="va">nd</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">p</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ dtime Hypothesis Estimate 2.5 % 97.5 %
+  1000  (1) / (0)    0.955 0.922  0.984
+  2500  (1) / (0)    0.876 0.794  0.956
+  4000  (1) / (0)    0.805 0.684  0.929</code></pre>
+</div>
+</div>
+<p>Here, the <code>Estimate</code> argument shows the ratio of the two survival probabilities at <span class="math inline">\(t\)</span> instead of the difference, again with an associated 95% pointwise confidence interval. Each interval excludes 1, providing pointwise evidence against equal survival probabilities at each selected time.</p>
+<p>As noted in <a href="https://marginaleffects.com/chapters/hypothesis.html">the hypothesis testing chapter</a>, users may define much more complicated hypotheses or equivalence tests, to compare subgroups and look into interactions or treatment effect heterogeneity.</p>
+</section><section id="interactions-and-heterogeneous-treatment-effects" class="level3" data-number="32.2.3"><h3 data-number="32.2.3" class="anchored" data-anchor-id="interactions-and-heterogeneous-treatment-effects">
+<span class="header-section-number">32.2.3</span> Interactions and heterogeneous treatment effects</h3>
+<p>In the real world, we often encounter heterogeneous treatment effects, meaning that the causal effect of one variable on an outcome is not necessarily the same in different groups of individuals. For example, we might be interested in assessing whether the effect of the hormonal treatment differs by values of <code>grade</code>. The classic approach to assess such heterogeneity is to allow a multiplicative interactions in the Cox model formula:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">model</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/survival/man/coxph.html">coxph</a></span><span class="op">(</span></span>
+<span>  <span class="fu"><a href="https://rdrr.io/pkg/survival/man/Surv.html">Surv</a></span><span class="op">(</span><span class="va">dtime</span>, <span class="va">death</span><span class="op">)</span> <span class="op">~</span> <span class="va">hormon</span> <span class="op">*</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html">factor</a></span><span class="op">(</span><span class="va">grade</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/splines/ns.html">ns</a></span><span class="op">(</span><span class="va">age</span>, df<span class="op">=</span><span class="fl">2</span><span class="op">)</span>, </span>
+<span>  data<span class="op">=</span><span class="va">rotterdam</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/summary.html">summary</a></span><span class="op">(</span><span class="va">model</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Call:
+coxph(formula = Surv(dtime, death) ~ hormon * factor(grade) + 
+    ns(age, df = 2), data = rotterdam)
+
+  n= 2982, number of events= 1272 
+
+                          coef exp(coef) se(coef)      z Pr(&gt;|z|)    
+hormon                 0.07044   1.07298  0.24500  0.287    0.774    
+factor(grade)3         0.44290   1.55722  0.07261  6.100 1.06e-09 ***
+ns(age, df = 2)1      -0.38331   0.68160  0.26498 -1.447    0.148    
+ns(age, df = 2)2       1.56367   4.77634  0.13883 11.263  &lt; 2e-16 ***
+hormon:factor(grade)3  0.26082   1.29799  0.26069  1.000    0.317    
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+                      exp(coef) exp(-coef) lower .95 upper .95
+hormon                   1.0730     0.9320    0.6638     1.734
+factor(grade)3           1.5572     0.6422    1.3507     1.795
+ns(age, df = 2)1         0.6816     1.4671    0.4055     1.146
+ns(age, df = 2)2         4.7763     0.2094    3.6385     6.270
+hormon:factor(grade)3    1.2980     0.7704    0.7787     2.164
+
+Concordance= 0.596  (se = 0.008 )
+Likelihood ratio test= 187.8  on 5 df,   p=&lt;2e-16
+Wald test            = 202.5  on 5 df,   p=&lt;2e-16
+Score (logrank) test = 208.1  on 5 df,   p=&lt;2e-16</code></pre>
+</div>
+</div>
+<p>Although there is nothing inherently wrong with this approach, the results from the Cox model alone are not easy to interpret. In this case the HR of <code>hormon</code> no longer refers to the HR of the hormonal treatment in general, but only to the HR of <code>hormon</code> <em>in the <code>grade</code> = 2 group</em>, which can be confusing. Additionally, the HRs only show conditional, not marginal, effects. Using g-computation we can instead visualize adjusted survival curves for <code>hormon</code> by <code>grade</code> and perform additional hypothesis tests.</p>
+<p>Even though the model and the estimand changed, the syntax required to estimate the counterfactual survival probabilities stays essentially the same. The only change we have to perform is that we have to add <code>grade</code> to the <code><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid()</a></code> call and to the <code>by</code> argument. To make the output a little more comprehensible we focus three points in time: <span class="math inline">\(t\in\{1000, 2500, 4000\}\)</span>.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">nd</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span></span>
+<span>    hormon <span class="op">=</span> <span class="va">unique</span>,</span>
+<span>    grade <span class="op">=</span> <span class="va">unique</span>,</span>
+<span>    dtime <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="fl">1000</span>, <span class="fl">2500</span>, <span class="fl">4000</span><span class="op">)</span>,</span>
+<span>    grid_type <span class="op">=</span> <span class="st">"counterfactual"</span>,</span>
+<span>    model <span class="op">=</span> <span class="va">model</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">avg_predictions</a></span><span class="op">(</span><span class="va">model</span>,</span>
+<span>    type <span class="op">=</span> <span class="st">"survival"</span>,</span>
+<span>    by <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="st">"dtime"</span>, <span class="st">"hormon"</span>, <span class="st">"grade"</span><span class="op">)</span>,</span>
+<span>    vcov <span class="op">=</span> <span class="st">"rsample"</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="va">nd</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">p</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ dtime hormon grade Estimate 2.5 % 97.5 %
+  1000      0     2    0.908 0.895  0.920
+  1000      0     3    0.861 0.847  0.874
+  1000      1     2    0.901 0.854  0.943
+  1000      1     3    0.812 0.779  0.840
+  2500      0     2    0.750 0.725  0.775
+  2500      0     3    0.642 0.619  0.663
+  2500      1     2    0.735 0.630  0.836
+  2500      1     3    0.542 0.487  0.597
+  4000      0     2    0.618 0.579  0.655
+  4000      0     3    0.477 0.449  0.502
+  4000      1     2    0.597 0.456  0.741
+  4000      1     3    0.361 0.297  0.424</code></pre>
+</div>
+</div>
+<p>The output now contains twelve rows, one for each combination of <code>dtime</code>, <code>hormon</code> and <code>grade</code>. For example, the first row shows the estimated average survival probability at <span class="math inline">\(t=1000\)</span> would be 91%, in a counterfactual world where every patient has <code>hormon=0</code> and <code>grade = 2</code>.</p>
+<p>Now, imagine we want to test a complex hypothesis such as:</p>
+<blockquote class="blockquote">
+<p>What is the difference in expected (counterfactual) survival probabilities between two specific types of individuals?</p>
+</blockquote>
+<ol type="a">
+<li>Row 1: <code>hormon=0</code> and <code>grade=2</code> and <code>dtime=1000</code>
+</li>
+<li>Row 11: <code>hormon=1</code> and <code>grade=2</code> and <code>dtime=4000</code>
+</li>
+</ol>
+<p>We could first compute the estimated differences manually as:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">p</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="fl">11</span>, <span class="fl">1</span><span class="op">)</span>,<span class="op">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ dtime hormon grade Estimate 2.5 % 97.5 %
+  4000      1     2    0.597 0.456  0.741
+  1000      0     2    0.908 0.895  0.920</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/diff.html">diff</a></span><span class="op">(</span><span class="va">p</span><span class="op">$</span><span class="va">estimate</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="fl">11</span>, <span class="fl">1</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] 0.310998</code></pre>
+</div>
+</div>
+<p>Alternatively, we could use add the <code>hypothesis</code> argument to the previous call, which gives us the same point estimate plus confidence intervals.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">avg_predictions</a></span><span class="op">(</span><span class="va">model</span>,</span>
+<span>    hypothesis <span class="op">=</span> <span class="st">"b1 - b11 = 0"</span>,</span>
+<span>    type <span class="op">=</span> <span class="st">"survival"</span>,</span>
+<span>    by <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="st">"dtime"</span>, <span class="st">"hormon"</span>, <span class="st">"grade"</span><span class="op">)</span>,</span>
+<span>    vcov <span class="op">=</span> <span class="st">"rsample"</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="va">nd</span></span>
+<span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Hypothesis Estimate 2.5 % 97.5 %
+   b1-b11=0    0.311 0.165  0.442</code></pre>
+</div>
+</div>
+<p>We can of course plot counterfactual predictions for different subgroups. Here, we consider 25 equally spaced points in time, with 4 different combinations of <code>hormon</code> and <code>grade</code>.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">nd</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span></span>
+<span>    hormon <span class="op">=</span> <span class="va">unique</span>,</span>
+<span>    grade <span class="op">=</span> <span class="va">unique</span>,</span>
+<span>    dtime <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html">seq</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">4000</span>, length.out <span class="op">=</span> <span class="fl">25</span><span class="op">)</span>,</span>
+<span>    grid_type <span class="op">=</span> <span class="st">"counterfactual"</span>,</span>
+<span>    model <span class="op">=</span> <span class="va">model</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">predictions</a></span><span class="op">(</span><span class="va">model</span>,</span>
+<span>    type <span class="op">=</span> <span class="st">"survival"</span>,</span>
+<span>    by <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="st">"dtime"</span>, <span class="st">"hormon"</span>, <span class="st">"grade"</span><span class="op">)</span>,</span>
+<span>    vcov <span class="op">=</span> <span class="st">"rsample"</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="va">nd</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/with.html">with</a></span><span class="op">(</span><span class="va">p</span>, <span class="op">{</span></span>
+<span>    <span class="fu"><a href="https://grantmcdermott.com/tinyplot/man/tinyplot.html">tinyplot</a></span><span class="op">(</span></span>
+<span>        <span class="va">estimate</span> <span class="op">~</span> <span class="va">dtime</span> <span class="op">|</span> <span class="va">hormon</span> <span class="op">+</span> <span class="va">grade</span>,</span>
+<span>        ymin <span class="op">=</span> <span class="va">conf.low</span>,</span>
+<span>        ymax <span class="op">=</span> <span class="va">conf.high</span>,</span>
+<span>        type <span class="op">=</span> <span class="st">"ribbon"</span>,</span>
+<span>        ylab <span class="op">=</span> <span class="st">"Adjusted Survival Probability"</span></span>
+<span>    <span class="op">)</span></span>
+<span><span class="op">}</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure"><p><img src="survival_files/figure-html/unnamed-chunk-14-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>Instead of one adjusted survival curve per <code>hormon</code> group, we now get four adjusted survival curves in total. The curves suggest greater separation for <code>grade = 3</code> than for <code>grade = 2</code>, but whether the treatment contrast differs by grade should be assessed directly, as below.</p>
+</section></section><section id="counterfactual-comparisons" class="level2" data-number="32.3"><h2 data-number="32.3" class="anchored" data-anchor-id="counterfactual-comparisons">
+<span class="header-section-number">32.3</span> Counterfactual comparisons</h2>
+<p>So far, we have focused on the average counterfactual predictions (on the survival scale) for different combinations of predictors. The <code>marginaleffects</code> package also allows us to take a more explicitly “interventional” approach, focused on the estimation of treatment effects. Indeed, <a href="https://marginaleffects.com/chapters/comparisons.html">the Counterfactual Comparisons chapter</a> explains how to use the <code><a href="https://rdrr.io/pkg/marginaleffects/man/comparisons.html">comparisons()</a></code> and <code><a href="https://rdrr.io/pkg/marginaleffects/man/comparisons.html">avg_comparisons()</a></code> functions to answer a series of key questions.</p>
+<p>To start, we ask: What is the estimated average treatment effect of <code>hormon</code> on the survival probability of people in our sample, at time <span class="math inline">\(t=4000\)</span>.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">nd</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span></span>
+<span>    dtime <span class="op">=</span> <span class="fl">4000</span>,</span>
+<span>    grid_type <span class="op">=</span> <span class="st">"counterfactual"</span>,</span>
+<span>    model <span class="op">=</span> <span class="va">model</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">cmp</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/comparisons.html">avg_comparisons</a></span><span class="op">(</span><span class="va">model</span>,</span>
+<span>    variables <span class="op">=</span> <span class="st">"hormon"</span>,</span>
+<span>    type <span class="op">=</span> <span class="st">"survival"</span>,</span>
+<span>    vcov <span class="op">=</span> <span class="st">"rsample"</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="va">nd</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">cmp</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Estimate  2.5 % 97.5 %
+  -0.0904 -0.153 -0.035
+
+Term: hormon
+Comparison: 1 - 0</code></pre>
+</div>
+</div>
+<p>On average, moving from <code>hormon = 0</code> to <code>hormon = 1</code> is associated with a -9 percentage point change in the expected survival probability at <span class="math inline">\(t=4000\)</span>.</p>
+<p>We can express the same result as a ratio of survival probabilities by using the <code>comparison</code> argument.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb27"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/comparisons.html">avg_comparisons</a></span><span class="op">(</span><span class="va">model</span>,</span>
+<span>    comparison <span class="op">=</span> <span class="st">"ratio"</span>,</span>
+<span>    variables <span class="op">=</span> <span class="st">"hormon"</span>,</span>
+<span>    type <span class="op">=</span> <span class="st">"survival"</span>,</span>
+<span>    vcov <span class="op">=</span> <span class="st">"rsample"</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="va">nd</span></span>
+<span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Estimate 2.5 % 97.5 %
+    0.824 0.707  0.945
+
+Term: hormon
+Comparison: mean(1) / mean(0)</code></pre>
+</div>
+</div>
+<section id="heterogeneous-treatment-effects" class="level3" data-number="32.3.1"><h3 data-number="32.3.1" class="anchored" data-anchor-id="heterogeneous-treatment-effects">
+<span class="header-section-number">32.3.1</span> Heterogeneous treatment effects</h3>
+<p>Now, we ask whether the estimated effect of <code>hormon</code> differs between <code>grade</code> groups. To do this, we add the <code>by</code> argument.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb29"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">cmp</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/comparisons.html">avg_comparisons</a></span><span class="op">(</span><span class="va">model</span>,</span>
+<span>    variables <span class="op">=</span> <span class="st">"hormon"</span>,</span>
+<span>    type <span class="op">=</span> <span class="st">"survival"</span>,</span>
+<span>    by <span class="op">=</span> <span class="st">"grade"</span>,</span>
+<span>    vcov <span class="op">=</span> <span class="st">"rsample"</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="va">nd</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">cmp</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ grade Estimate  2.5 %  97.5 %
+     2  -0.0206 -0.156  0.1239
+     3  -0.1157 -0.180 -0.0459
+
+Term: hormon
+Comparison: 1 - 0</code></pre>
+</div>
+</div>
+<p>For individuals in <code>grade = 2</code>, moving from <code>hormon = 0</code> to <code>hormon = 1</code> is associated with a -2 percentage point change in the expected survival probability at <span class="math inline">\(t=4000\)</span>. For individuals in <code>grade = 3</code>, the corresponding change is -12 percentage points.</p>
+<p>At first glance, these two estimates seem different. Are they really? To test this formally, we add the <code>hypothesis</code> argument to the previous call.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb31"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">cmp</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/comparisons.html">avg_comparisons</a></span><span class="op">(</span><span class="va">model</span>,</span>
+<span>    hypothesis <span class="op">=</span> <span class="va">difference</span> <span class="op">~</span> <span class="va">reference</span>,</span>
+<span>    variables <span class="op">=</span> <span class="st">"hormon"</span>,</span>
+<span>    type <span class="op">=</span> <span class="st">"survival"</span>,</span>
+<span>    by <span class="op">=</span> <span class="st">"grade"</span>,</span>
+<span>    vcov <span class="op">=</span> <span class="st">"rsample"</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="va">nd</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">cmp</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Hypothesis Estimate 2.5 % 97.5 %
+  (3) - (2)  -0.0951 -0.25 0.0544</code></pre>
+</div>
+</div>
+<p>The pointwise confidence interval for the difference between the grade-specific survival-probability contrasts includes zero. At <span class="math inline">\(t=4000\)</span>, this provides insufficient evidence that the survival-probability difference associated with <code>hormon</code> varies by grade.</p>
+<p>As explained elsewhere <a href="https://marginaleffects.com/chapters/hypothesis.html">in the package documentation</a>, the <code>hypothesis</code> argument allows very flexible input types. For example, we could identify estimates by row number and specify hypothesis tests like <code>hypothesis = "b1 - b2 = 0"</code> or <code>hypothesis = "b1 / b2 = 1"</code>. Alternatively, we could supply custom functions or formulas to test even more complicated hypotheses about heterogeneity.</p>
+</section></section><section id="uncertainty" class="level2" data-number="32.4"><h2 data-number="32.4" class="anchored" data-anchor-id="uncertainty">
+<span class="header-section-number">32.4</span> Uncertainty</h2>
+<p>Before concluding, it is useful to briefly discuss the challenge of estimating uncertainty around marginal estimates in the types of models considered here. The Cox proportional-hazards model separates relative covariate effects from an unspecified baseline hazard:</p>
+<p><span class="math display">\[
+h(t\mid x)=h_{0}(t)\,\exp\{x^{\top}\beta\},
+\]</span></p>
+<p>where <span class="math inline">\(h_{0}(t)\)</span> is the baseline hazard and <span class="math inline">\(\beta\)</span> is a vector of regression coefficients.</p>
+<p>Under the proportional-hazards model and the usual independent-censoring assumptions, the regression coefficients <span class="math inline">\(\beta\)</span> can be estimated by maximizing the partial likelihood. At each event time, this likelihood compares the covariates of the individuals who experience an event with those of individuals still at risk, thereby eliminating <span class="math inline">\(h_{0}(t)\)</span> from the likelihood used to estimate <span class="math inline">\(\beta\)</span>.</p>
+<p>Absolute predictions require an additional step. After estimating <span class="math inline">\(\beta\)</span>, we estimate the cumulative baseline hazard <span class="math inline">\(H_{0}(t)\)</span>, commonly with the Breslow estimator. Because <span class="math inline">\(\hat H_{0}(t)\)</span> depends on <span class="math inline">\(\hat\beta\)</span> and on the same event and risk-set data, the two estimates are statistically dependent. Consequently, linear-predictor and relative-risk quantities depend only on <span class="math inline">\(\hat\beta\)</span>, whereas absolute quantities such as cumulative hazards and survival probabilities depend jointly on <span class="math inline">\(\hat\beta\)</span> and <span class="math inline">\(\hat H_{0}(t)\)</span>.</p>
+<p>For example, a prediction on the linear-predictor scale is</p>
+<p><span class="math display">\[
+\hat\eta = x^{\top}\hat\beta,
+\qquad
+\widehat{\text{Var}}(\hat\eta)=x^{\top}\widehat{\text{Var}}(\hat\beta)\,x,
+\]</span></p>
+<p>The variance of this prediction can be obtained from the estimated variance–covariance matrix of the coefficients alone. By contrast, uncertainty for survival and cumulative-hazard predictions must also account for the estimation of <span class="math inline">\(H_{0}(t)\)</span> and its dependence on <span class="math inline">\(\hat\beta\)</span>.</p>
+<p><code>marginaleffects</code> applies the multivariate delta method to propagate uncertainty from <span class="math inline">\(\hat\beta\)</span> to any user-defined function <span class="math inline">\(g(\hat\beta)\)</span>. For Cox models, the current implementation does not propagate all uncertainty in <span class="math inline">\(\hat H_{0}(t)\)</span>. This can make confidence intervals for absolute survival or cumulative-hazard predictions too narrow, sometimes substantially. The effect can be much smaller for contrasts because shared baseline-hazard uncertainty may cancel.</p>
+<p>A simple remedy is the non‑parametric bootstrap: resample subjects (or clusters) with replacement, refit the Cox model in each replicate, and re‑calculate the target function. Because every replicate re‑estimates both <span class="math inline">\(\beta\)</span> <em>and</em> <span class="math inline">\(H_{0}(t)\)</span>, the resulting empirical distribution captures their joint variability without analytic derivations. While computationally heavier, this method usually restores nominal coverage and works seamlessly with <code>marginaleffects</code> via the <code>vcov = "rsample"</code> argument or the <code><a href="https://rdrr.io/pkg/marginaleffects/man/inferences.html">inferences()</a></code> function.</p>
+</section><section id="conclusion" class="level2" data-number="32.5"><h2 data-number="32.5" class="anchored" data-anchor-id="conclusion">
+<span class="header-section-number">32.5</span> Conclusion</h2>
+<p>This vignette has shown that the <code>marginaleffects</code> can be used to easily compute very useful marginal estimands, that greatly facilitate the interpretation of survival models. For users who are already familiar with the <code>marginaleffects</code> package this is particularly easy, because the syntax required for survival analysis is exactly the same syntax that can be used for non-survival models. Additionally, the included capabilities to test complex hypotheses dealing with interaction and effect modification is, to the best of our knowledge, not implemented elsewhere.</p>
+<p>Note, however, that although g-computation is one of the most popular and most efficient methods to estimate the causal estimands described here, it is not the only method and may not always be the best choice <span class="citation" data-cites="Denz2023">(<a href="../chapters/bibliography.html#ref-Denz2023" role="doc-biblioref">Denz et al. 2023</a>)</span>. Due to its’ sole reliance on a time-to-event model, the resulting estimates are very susceptible to model misspecification. Other methods, such as augmented inverse probability of treatment weighting <span class="citation" data-cites="Wang2018">(<a href="../chapters/bibliography.html#ref-Wang2018" role="doc-biblioref">Wang 2018</a>)</span> or targeted maximum likelihood estimation <span class="citation" data-cites="Cai2020">(<a href="../chapters/bibliography.html#ref-Cai2020" role="doc-biblioref">Cai and Laan 2020</a>)</span>, additionally use a model for the treatment assignment process and are doubly-robust in the sense that only one of the models needs to be correctly specified to obtain unbiased estimates. Additionally, we recommend that users keep in mind that the causal interpretation of the produced estimates of any method are only valid given the causal identifiability assumptions, which do not always hold in practice.</p>
+</section><section id="thanks" class="level2" data-number="32.6"><h2 data-number="32.6" class="anchored" data-anchor-id="thanks">
+<span class="header-section-number">32.6</span> Thanks</h2>
+<p>The <code>marginaleffects</code> authors gratefully acknowledge Robin Denz for writing the first version of this vignette.</p>
+
+
+<div id="refs" class="references csl-bib-body hanging-indent" role="list" style="display: none">
+<div id="ref-Cai2020" class="csl-entry" role="listitem">
+Cai, Weixin, and Mark J. van der Laan. 2020. <span>“One-Step Targeted Maximum Likelihood Estimation for Time-to-Event Outcomes.”</span> <em>Biometrics</em> 76: 722–33. <a href="https://doi.org/10.1111/biom.13172">https://doi.org/10.1111/biom.13172</a>.
+</div>
+<div id="ref-Cox1972" class="csl-entry" role="listitem">
+Cox, D. R. 1972. <span>“Regression Models and Life-Tables.”</span> <em>Journal of the Royal Statistical Society: Series B (Methodological)</em> 34 (2): 187–220. <a href="https://doi.org/10.1111/j.2517-6161.1972.tb00899.x">https://doi.org/10.1111/j.2517-6161.1972.tb00899.x</a>.
+</div>
+<div id="ref-Denz2023" class="csl-entry" role="listitem">
+Denz, Robin, Renate Klaaßen-Mielke, and Nina Timmesfeld. 2023. <span>“A Comparison of Different Methods to Adjust Survival Curves for Confounders.”</span> <em>Statistics in Medicine</em> 42 (10): 1461–79. <a href="https://doi.org/10.1002/sim.9681">https://doi.org/10.1002/sim.9681</a>.
+</div>
+<div id="ref-Hernan2010" class="csl-entry" role="listitem">
+Hernán, Miguel A. 2010. <span>“The Hazards of Hazard Ratios.”</span> <em>Epidemiology</em> 21 (1): 13–15. <a href="https://doi.org/10.1097/EDE.0b013e3181c1ea43">https://doi.org/10.1097/EDE.0b013e3181c1ea43</a>.
+</div>
+<div id="ref-Hernan2020" class="csl-entry" role="listitem">
+Hernán, Miguel A., and James M. Robins. 2020. <em>Causal Inference: What If</em>. CRC Press.
+</div>
+<div id="ref-Klein2007" class="csl-entry" role="listitem">
+Klein, John P., Brent Logan, Mette Harhoff, and Per Kragh Andersen. 2007. <span>“Analyzing Survival Curves at a Fixed Point in Time.”</span> <em>Statistics in Medicine</em> 26: 4505–19. <a href="https://doi.org/10.1002/sim.2864">https://doi.org/10.1002/sim.2864</a>.
+</div>
+<div id="ref-Robins1986" class="csl-entry" role="listitem">
+Robins, James. 1986. <span>“A New Approach to Causal Inference in Mortality Studies with a Sustained Exposure Period: Application to Control of the Healthy Worker Survivor Effect.”</span> <em>Mathematical Modeling</em> 7: 1393–512.
+</div>
+<div id="ref-RoystonAltman2013" class="csl-entry" role="listitem">
+Royston, Patrick, and Douglas G. Altman. 2013. <span>“External Validation of a <span>Cox</span> Prognostic Model: Principles and Methods.”</span> <em>BMC Medical Research Methodology</em> 13 (1): 33. <a href="https://doi.org/10.1186/1471-2288-13-33">https://doi.org/10.1186/1471-2288-13-33</a>.
+</div>
+<div id="ref-Royston2013" class="csl-entry" role="listitem">
+Royston, Patrick, and Mahesh K. B. Parmar. 2013. <span>“Restricted Mean Survival Time: An Alternative to the Hazard Ratio for the Design and Analysis of Randomized Trials with a Time-to-Event Outcome.”</span> <em>BMC Medical Research Methodology</em> 13 (152). <a href="https://doi.org/10.1186/1471-2288-13-152">https://doi.org/10.1186/1471-2288-13-152</a>.
+</div>
+<div id="ref-Uno2014" class="csl-entry" role="listitem">
+<span class="nocase">Uno, Hajime, Brian Claggett, Lu Tian, et al.</span> 2014. <span>“Moving Beyond the Hazard Ratio in Quantifying the Between-Group Difference in Survival Analysis.”</span> <em>Journal of Clinical Oncology</em> 32 (22): 2380–85. <a href="https://doi.org/10.1200/JCO.2014.55.2208">https://doi.org/10.1200/JCO.2014.55.2208</a>.
+</div>
+<div id="ref-Wang2018" class="csl-entry" role="listitem">
+Wang, Jixian. 2018. <span>“A Simple, Doubly Robust, Efficient Estimator for Survival Functions Using Pseudo Observations.”</span> <em>Pharmaceutical Statistics</em> 17: 38–48. <a href="https://doi.org/10.1002/pst.1834">https://doi.org/10.1002/pst.1834</a>.
+</div>
+</div>
+</section></main><!-- /main --><script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/marginaleffects\.com");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script><nav class="page-navigation"><div class="nav-page nav-page-previous">
+      <a href="../bonus/power.html" class="pagination-link" aria-label="Power Analysis">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">31</span>&nbsp; <span class="chapter-title">Power Analysis</span></span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../bonus/total_marginal_effect.html" class="pagination-link" aria-label="Total Marginal Effects">
+        <span class="nav-page-text"><span class="chapter-number">33</span>&nbsp; <span class="chapter-title">Total Marginal Effects</span></span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+
+
+
+</body></html>

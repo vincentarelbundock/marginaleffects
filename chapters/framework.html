@@ -1,0 +1,2546 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+<meta charset="UTF-8">
+<meta name="generator" content="quarto-1.10.18">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+<title>3&nbsp; Conceptual framework – Model to Meaning</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+/* CSS for citations */
+div.csl-bib-body { }
+div.csl-entry {
+  clear: both;
+}
+.hanging-indent div.csl-entry {
+  margin-left:2em;
+  text-indent:-2em;
+}
+div.csl-left-margin {
+  min-width:2em;
+  float:left;
+}
+div.csl-right-inline {
+  margin-left:2em;
+  padding-left:1em;
+}
+div.csl-indent {
+  margin-left: 2em;
+}</style>
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../chapters/hypothesis.html" rel="next">
+<link href="../chapters/challenge.html" rel="prev">
+<link href="../assets/favicon.ico" rel="icon">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-eec68b17241c1efd3eae2de50d816e3e.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-453fb02007eaba8eed002dd1f19ff6d2.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light"><script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script><script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script><script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script><script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+</head>
+<body class="nav-sidebar floating nav-fixed quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top"><nav class="navbar navbar-expand-lg " data-bs-theme="dark"><div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/marginaleffects_logo.svg" alt="marginaleffects logo" class="navbar-logo light-content"><img src="../assets/marginaleffects_logo.svg" alt="marginaleffects logo" class="navbar-logo dark-content"></a>
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">Model to Meaning</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+<li class="nav-item">
+    <a class="nav-link active" href="../bonus/get_started.html" aria-current="page"> 
+<span class="menu-text">Quick start</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-book" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Book</span>
+    </a>
+    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="nav-menu-book">
+<li>
+    <a class="dropdown-item" href="https://www.routledge.com/9781032908724">
+ <span class="dropdown-text">Paper &amp; eBook</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="https://marginaleffects.com/chapters/who.html">
+ <span class="dropdown-text">Web (free)</span></a>
+  </li>  
+    </ul>
+</li>
+  <li class="nav-item">
+    <a class="nav-link" href="https://www.jstatsoft.org/article/view/v111i09"> 
+<span class="menu-text">Article</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../bonus/courses.html"> 
+<span class="menu-text">Courses</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../bonus/help.html"> 
+<span class="menu-text">Help</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/vincentarelbundock/marginaleffects"> <i class="bi bi-github" role="img" aria-label="marginaleffects GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://bsky.app/profile/vincentab.bsky.social"> <i class="bi bi-bluesky" role="img" aria-label="Vincent Arel-Bundock on bluesky">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://fosstodon.org/@vincentab"> <i class="bi bi-mastodon" role="img" aria-label="Vincent Arel-Bundock on mastodon">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://twitter.com/vincentab"> <i class="bi bi-twitter" role="img" aria-label="Vincent Arel-Bundock on twitter">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+</div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+      </div> <!-- /container-fluid -->
+    </nav><nav class="quarto-secondary-nav"><div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../chapters/challenge.html">I: Interpretation</a></li><li class="breadcrumb-item"><a href="../chapters/framework.html"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Conceptual framework</span></a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav></header><!-- content --><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto"><div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Home</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/who.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Who is this book for?</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">I: Interpretation</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/challenge.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Models and meaning</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/framework.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Conceptual framework</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="false">
+ <span class="menu-text">II: Quantities and tests</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/hypothesis.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">Hypothesis and equivalence tests</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Predictions</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Counterfactual comparisons</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Slopes</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" role="navigation" aria-expanded="false">
+ <span class="menu-text">III: Case studies</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-3" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/gcomputation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">Causal inference with G-computation</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/experiments.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Experiments</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/interactions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Interactions and polynomials</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/categorical.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">11</span>&nbsp; <span class="chapter-title">Categorical and ordinal outcomes</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/mrp.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">Multilevel regression with poststratification</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/ml.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Machine learning</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/uncertainty.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">14</span>&nbsp; <span class="chapter-title">Uncertainty</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/python.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Appendix II: Python</span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" role="navigation" aria-expanded="false">
+ <span class="menu-text">IV: Case studies (R+Python)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-4" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/get_started.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Quick start</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/plot.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">15</span>&nbsp; <span class="chapter-title">Plots</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/elasticity.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Elasticity</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/interrupted_time_series.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Interrupted Times Series</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" role="navigation" aria-expanded="false">
+ <span class="menu-text">V: Case studies (R)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-5" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/brms.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">Bayes</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/bootstrap.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">19</span>&nbsp; <span class="chapter-title">Bootstrap</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/conjoint.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">20</span>&nbsp; <span class="chapter-title">Conjoint Experiments</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/gam.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">21</span>&nbsp; <span class="chapter-title">GAM</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/grids.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">22</span>&nbsp; <span class="chapter-title">Data grids</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/heterogeneity.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">23</span>&nbsp; <span class="chapter-title">Heterogeneity</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/hypothesis.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">24</span>&nbsp; <span class="chapter-title">Hypothesis Tests</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/ipw.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">25</span>&nbsp; <span class="chapter-title">IPW</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/lme4.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">26</span>&nbsp; <span class="chapter-title">Mixed Effects</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/logit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">27</span>&nbsp; <span class="chapter-title">Logit</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/matching.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">28</span>&nbsp; <span class="chapter-title">Matching</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/mlogit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">29</span>&nbsp; <span class="chapter-title">Multinomial Logit</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/multiple_imputation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">30</span>&nbsp; <span class="chapter-title">Missing Data</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/power.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">31</span>&nbsp; <span class="chapter-title">Power Analysis</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/survival.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">32</span>&nbsp; <span class="chapter-title">Survival Analysis</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/total_marginal_effect.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">33</span>&nbsp; <span class="chapter-title">Total Marginal Effects</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/uncertainty.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">34</span>&nbsp; <span class="chapter-title">Uncertainty</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-6" role="navigation" aria-expanded="false">
+ <span class="menu-text">VI: Case studies (Python)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-6" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-6" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/get_started.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Quick start</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/sklearn.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Scikit-learn</span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-7" role="navigation" aria-expanded="false">
+ <span class="menu-text">VII: Miscellaneous</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-7" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-7" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/help.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">35</span>&nbsp; <span class="chapter-title">Help</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/alternative_software.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">36</span>&nbsp; <span class="chapter-title">Alternative Software</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/courses.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">37</span>&nbsp; <span class="chapter-title">Courses</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/extensions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">38</span>&nbsp; <span class="chapter-title">Extensions</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/faq.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">39</span>&nbsp; <span class="chapter-title">FAQ</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/links.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">40</span>&nbsp; <span class="chapter-title">Links</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/meme.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">41</span>&nbsp; <span class="chapter-title">Meme gallery</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/performance.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">42</span>&nbsp; <span class="chapter-title">Performance</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/supported_models.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">43</span>&nbsp; <span class="chapter-title">Supported Models</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/svalues.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">44</span>&nbsp; <span class="chapter-title">S Values</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/tables.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">45</span>&nbsp; <span class="chapter-title">Tables</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/bibliography.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Bibliography</span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-8" role="navigation" aria-expanded="false">
+ <span class="menu-text">Functions (R)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-8" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-8" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/hypotheses.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>hypotheses</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/inferences.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>inferences</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/datagrid.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>datagrid</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/plot_predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/plot_comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/plot_slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/print.marginaleffects.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>print.marginaleffects</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/get_dataset.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_dataset</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/get_draws.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_draws</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/get_coef.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_coef</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/get_vcov.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_vcov</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/components.marginaleffects.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>components</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/r/prune.marginaleffects.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>prune</code></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-9" role="navigation" aria-expanded="false">
+ <span class="menu-text">Functions (Python)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-9" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-9" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/hypotheses.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>hypotheses</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/datagrid.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>datagrid</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/get_dataset.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_dataset</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/plot_predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/plot_comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/plot_slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/fit_linearmodels.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>fit_linearmodels</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/fit_sklearn.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>fit_sklearn</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../man/python/fit_statsmodels.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>fit_statsmodels</code></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/NEWS_r.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">News (R)</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../bonus/citation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Citation and License</span></a>
+  </div>
+</li>
+    </ul>
+</div>
+</nav><div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active"><h2 id="toc-title">Table of contents</h2>
+   
+  <ul>
+<li>
+<a href="#quantity" id="toc-quantity" class="nav-link active" data-scroll-target="#quantity"><span class="header-section-number">3.1</span> Quantity</a>
+  <ul class="collapse">
+<li><a href="#sec-framework_quantity_theoretical_background" id="toc-sec-framework_quantity_theoretical_background" class="nav-link" data-scroll-target="#sec-framework_quantity_theoretical_background"><span class="header-section-number">3.1.1</span> Theoretical background</a></li>
+  <li><a href="#sec-framework_three_quantities" id="toc-sec-framework_three_quantities" class="nav-link" data-scroll-target="#sec-framework_three_quantities"><span class="header-section-number">3.1.2</span> Predictions, counterfactual comparisons, and slopes</a></li>
+  </ul>
+</li>
+  <li>
+<a href="#sec-framework_grid" id="toc-sec-framework_grid" class="nav-link" data-scroll-target="#sec-framework_grid"><span class="header-section-number">3.2</span> Predictors</a>
+  <ul class="collapse">
+<li><a href="#sec-framework_grid_empirical" id="toc-sec-framework_grid_empirical" class="nav-link" data-scroll-target="#sec-framework_grid_empirical"><span class="header-section-number">3.2.1</span> Empirical grid</a></li>
+  <li><a href="#sec-framework_grid_interesting" id="toc-sec-framework_grid_interesting" class="nav-link" data-scroll-target="#sec-framework_grid_interesting"><span class="header-section-number">3.2.2</span> Interesting grid</a></li>
+  <li><a href="#sec-framework_grid_representative" id="toc-sec-framework_grid_representative" class="nav-link" data-scroll-target="#sec-framework_grid_representative"><span class="header-section-number">3.2.3</span> Representative grid</a></li>
+  <li><a href="#sec-framework_grid_balanced" id="toc-sec-framework_grid_balanced" class="nav-link" data-scroll-target="#sec-framework_grid_balanced"><span class="header-section-number">3.2.4</span> Balanced grid</a></li>
+  <li><a href="#sec-framework_grid_counterfactual" id="toc-sec-framework_grid_counterfactual" class="nav-link" data-scroll-target="#sec-framework_grid_counterfactual"><span class="header-section-number">3.2.5</span> Counterfactual grid</a></li>
+  </ul>
+</li>
+  <li><a href="#sec-framework_aggregation" id="toc-sec-framework_aggregation" class="nav-link" data-scroll-target="#sec-framework_aggregation"><span class="header-section-number">3.3</span> Aggregation</a></li>
+  <li><a href="#uncertainty" id="toc-uncertainty" class="nav-link" data-scroll-target="#uncertainty"><span class="header-section-number">3.4</span> Uncertainty</a></li>
+  <li><a href="#sec-framework_test" id="toc-sec-framework_test" class="nav-link" data-scroll-target="#sec-framework_test"><span class="header-section-number">3.5</span> Test</a></li>
+  <li><a href="#summary" id="toc-summary" class="nav-link" data-scroll-target="#summary"><span class="header-section-number">3.6</span> Summary</a></li>
+  </ul></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../chapters/challenge.html">I: Interpretation</a></li><li class="breadcrumb-item"><a href="../chapters/framework.html"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Conceptual framework</span></a></li></ol></nav><div class="quarto-title">
+<h1 class="title"><span id="sec-framework" class="quarto-section-identifier"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Conceptual framework</span></span></h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header><p></p>
+<p></p>
+<p>This chapter introduces a conceptual framework to aid the interpretation of a wide variety of statistical and machine learning models. This framework is motivated by a simple argument: instead of focusing on the parameters of a fitted model, analysts should convert those parameters into quantities that make more intuitive sense to readers and stakeholders. By applying <em>post-hoc</em> transformations, researchers can easily go from model to meaning.</p>
+<p>The proposed workflow is both model-agnostic and consistent. Every single analysis starts from the same place: defining the quantity of interest. To do this, we ask three critical questions:</p>
+<ol type="1">
+<li>
+<em>Quantity:</em> Do we wish to estimate the level of a variable, the association between two (or more) variables, or the effect of a cause?</li>
+<li>
+<em>Predictors:</em> What predictor values are we interested in?</li>
+<li>
+<em>Aggregation:</em> Do we care about unit-level or aggregated estimates?</li>
+</ol>
+<p>With a clear description of the estimand in hand, we ask two further questions:</p>
+<ol start="4" type="1">
+<li>
+<em>Uncertainty:</em> How do we quantify uncertainty about our estimates?</li>
+<li>
+<em>Test:</em> Which hypothesis or equivalence tests are relevant?</li>
+</ol>
+<p>These five questions give us a structured way to think about the quantities and tests that matter. They lead us to clear definitions of those quantities, and dispel terminological ambiguity. Importantly, the answers to those questions also point to the specific software commands that one needs to execute in order to run appropriate calculations. The rest of the chapter surveys each of the five questions.</p>
+<section id="quantity" class="level2" data-number="3.1"><h2 data-number="3.1" class="anchored" data-anchor-id="quantity">
+<span class="header-section-number">3.1</span> Quantity</h2>
+<p>The parameters of a statistical model are often difficult to interpret, and they do not always shed direct light onto the research questions that interest us. In many contexts, it helps to transform parameter estimates into quantities with a more natural and domain-relevant meaning.</p>
+<p>For example, the analyst who fits a logistic regression model obtains coefficient estimates expressed as log odds ratios. For most people, this scale is very difficult to reason about. Instead of struggling with complex amalgams of probabilities, analysts should transform estimates into more intuitive quantities, like predicted probabilities or risk differences.</p>
+<p><a href="#sec-framework_quantity_theoretical_background" class="quarto-xref"><span>Section 3.1.1</span></a> exposes the theoretical underpinnings of <em>post hoc</em> transformations: the plug-in principle and the invariance property maximum likelihood. Empirically-minded readers who are less interested in statistical theory may skip that part of the text.</p>
+<p><a href="#sec-framework_three_quantities" class="quarto-xref"><span>Section 3.1.2</span></a> surveys the three classes of quantities of interest at the heart of this book: predictions, counterfactual comparisons, and slopes. These quantities are introduced briefly here, but given chapter-length treatments in Part II.</p>
+<section id="sec-framework_quantity_theoretical_background" class="level3" data-number="3.1.1"><h3 data-number="3.1.1" class="anchored" data-anchor-id="sec-framework_quantity_theoretical_background">
+<span class="header-section-number">3.1.1</span> Theoretical background</h3>
+<p> </p>
+<p>There are two primary theoretical justifications for post-estimation transformations: the plug-in principle and the invariance property of maximum likelihood estimators (MLE).</p>
+<p>The intuition behind the plug-in principle is simple. To infer some feature of a population, we can study the same feature in a sample, and plug-in our sample estimate in lieu of the population value <span class="citation" data-cites="AroMil2019">(<a href="bibliography.html#ref-AroMil2019" role="doc-biblioref">Aronow and Miller 2019</a>)</span>.</p>
+<p>To formalize this idea a bit, consider a sample <span class="math inline">\(Y_1, \ldots, Y_n\)</span> drawn from a distribution <span class="math inline">\(F\)</span>. For example, <span class="math inline">\(F\)</span> could represent the distribution of ages in a population, and <span class="math inline">\(Y_1\)</span> could be the observed age of a single individual. Imagine that we care about a statistical functional<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref"><sup>1</sup></a> <span class="math inline">\(\psi\)</span> of this distribution, <span class="math inline">\(\theta=\psi(F)\)</span>. In this context, <span class="math inline">\(\theta\)</span> could represent the average age of the population, the distribution variance, or the coefficient of a regression model designed to capture the data generating process for <span class="math inline">\(F\)</span>. Since we do not know the age of every individual in the population, we cannot trace the full distribution <span class="math inline">\(F\)</span> and we cannot compute the true <span class="math inline">\(\psi(F)\)</span> directly.</p>
+<p>The plug-in principle says that we do not need to know the exact distribution <span class="math inline">\(F\)</span> to learn something about <span class="math inline">\(\psi(F)\)</span>. Instead, we can estimate the quantity of interest by studying the empirical distribution<a href="#fn2" class="footnote-ref" id="fnref2" role="doc-noteref"><sup>2</sup></a> of a random sample of <span class="math inline">\(n\)</span> individuals, <span class="math inline">\(\hat{F}_n\)</span>. More specifically, the plug-in principle states that if <span class="math inline">\(\theta = \psi(F)\)</span> is a statistical functional of the probability distribution <span class="math inline">\(F\)</span>, and if some mild regularity conditions are satisfied,<a href="#fn3" class="footnote-ref" id="fnref3" role="doc-noteref"><sup>3</sup></a> we can estimate <span class="math inline">\(\theta\)</span> using the sample analogue <span class="math inline">\(\hat{\theta} = \psi(\hat{F}_n)\)</span>.</p>
+<p>As <span class="citation" data-cites="AroMil2019">Aronow and Miller (<a href="bibliography.html#ref-AroMil2019" role="doc-biblioref">2019</a>)</span> note, the implications for statistical practice are profound. When the number of observations increases, the empirical distribution function will tend to approximate the population distribution function. When the number of observations increases, our estimate <span class="math inline">\(\hat{\theta}\)</span> will tend to approach <span class="math inline">\(\theta\)</span>.</p>
+<p>These ideas empower us to target a broad array of quantities of interest. <span class="math inline">\(\theta\)</span> could be as simple as the distribution mean; <span class="math inline">\(\theta\)</span> could be a regression coefficient; or <span class="math inline">\(\theta\)</span> could be a more interesting quantity, defined as a function of regression coefficients. More concretely, we can estimate the average age of a population by computing the average age of the individuals in our sample, or we can guess the value of a regression parameter in the population by computing the same parameter in-sample.</p>
+<p>The plug-in principle thus justifies the workflow proposed in this book. First, we fit a regression model and obtain coefficient estimates that characterize the empirical distribution of the data. Then, we apply a function to coefficient estimates and transform them into more interpretable quantities. Finally, we interpret those quantities as sample analogues to population characteristics.</p>
+<p></p>
+<p>A different way to motivate <em>post hoc</em> transformations is to draw on the invariance property of MLE. This is a fundamental concept in statistical theory, which highlights the efficiency and flexibility of MLE. The invariance property can be stated as follows: if <span class="math inline">\(\hat{\theta}\)</span> is the MLE estimate of <span class="math inline">\(\theta\)</span>, then for any function <span class="math inline">\(\psi(\theta)\)</span>, the MLE of <span class="math inline">\(\psi(\theta)\)</span> is <span class="math inline">\(\psi(\hat{\theta})\)</span> <span class="citation" data-cites="CasBer2024">(<a href="bibliography.html#ref-CasBer2024" role="doc-biblioref">Berger and Casella 2024, 259</a>)</span>. In other words, the desirable properties of MLEs—consistency, efficiency, and asymptotic normality—are preserved under transformation.</p>
+<p>This property is useful for practice, because it simplifies the estimation of functions of parameters. For example, let’s say that we specify a regression model to capture the effect of nutrition on children’s heights. We estimate the coefficient <span class="math inline">\(\theta\)</span> of this model via maximum likelihood, and obtain an estimate <span class="math inline">\(\hat{\theta}\)</span>. <a href="predictions.html" class="quarto-xref"><span>Chapter 5</span></a> shows how one could apply a function <span class="math inline">\(\psi\)</span> to the coefficient <span class="math inline">\(\hat{\theta}\)</span>, in order to compute the predicted (or expected) value of the outcome variable (height) for a given value of the explanatory variable (nutrition). The invariance property says that if the coefficient estimate <span class="math inline">\(\hat{\theta}\)</span> has the desirable properties of a maximum likelihood estimate, then the prediction <span class="math inline">\(\psi(\hat{\theta})\)</span> inherits those qualities.</p>
+<p>In sum, it is often useful to apply post-estimation transformations to the parameter estimates obtained by fitting a statistical model, in order to obtain more meaningful and interpretable quantities. This kind of <em>post hoc</em> transformation is well-grounded in statistical theory, via the plug-in principle and the invariance property of MLE.</p>
+<p></p>
+</section><section id="sec-framework_three_quantities" class="level3" data-number="3.1.2"><h3 data-number="3.1.2" class="anchored" data-anchor-id="sec-framework_three_quantities">
+<span class="header-section-number">3.1.2</span> Predictions, counterfactual comparisons, and slopes</h3>
+<p>In this book, we will target three broad classes of estimands: predictions, counterfactual comparisons, and slopes. Part II dedicates a full chapter to each of them, with many concrete examples drawing on real-world datasets. The present section foreshadows that in-depth analysis by briefly introducing each quantity.</p>
+<section id="predictions" class="level4 unnumbered"><h4 class="unnumbered anchored" data-anchor-id="predictions">Predictions</h4>
+<p>The first class of transformations to consider is the prediction. </p>
+<blockquote class="blockquote">
+<p><em>A prediction is the expected outcome of a fitted model for a given combination of predictor values.</em></p>
+</blockquote>
+<p>Consider the general setting where we fit a statistical model by minimizing some loss function <span class="math inline">\(\mathcal{L}\)</span>. For a standard linear regression model, <span class="math inline">\(\mathcal{L}\)</span> could represent the sum of squared errors; for a model estimated by maximum likelihood, <span class="math inline">\(\mathcal{L}\)</span> could be the negative log-likelihood. The coefficient estimates that allow us to minimize loss can be written</p>
+<p><span id="eq-loss-function"><span class="math display">\[
+\hat{\beta} = argmin_{\beta} \; \mathcal{L}(Y, X, \mathbf{Z}; \beta),
+\tag{3.1}\]</span></span></p>
+<p>where <span class="math inline">\(\beta\)</span> is a vector of parameters; <span class="math inline">\(Y\)</span> the outcome variable; <span class="math inline">\(X\)</span> a focal predictor which holds particular scientific interest; and <span class="math inline">\(\mathbf{Z}\)</span> a vector of control variables. In <a href="#eq-loss-function" class="quarto-xref">Equation&nbsp;<span>3.1</span></a>, the <span class="math inline">\(argmin\)</span> operator simply means that the estimator is designed to find the value of <span class="math inline">\(\beta\)</span> that minimize <span class="math inline">\(\mathcal{L}\)</span>.</p>
+<p>Once we obtain estimates of the <span class="math inline">\(\beta\)</span> parameters, we can use them to compute predictions for particular values of the predictors <span class="math inline">\(X\)</span> and <span class="math inline">\(\mathbf{Z}\)</span>. To do this, we plug-in the predictors and estimates into an appropriate function <span class="math inline">\(\Phi\)</span>.</p>
+<p><span id="eq-predictions-equation-abstract"><span class="math display">\[
+\hat{Y} = \Phi(X=x, \mathbf{Z}=\mathbf{z}; \hat{\beta}),
+\tag{3.2}\]</span></span></p>
+<p>The choice of <span class="math inline">\(\Phi\)</span>, of course, depends on the model specification. When fitting a model using ordinary least squares, <span class="math inline">\(\Phi\)</span> can be a simple linear combination of coefficients and predictors. When <span class="math inline">\(Y\)</span> is a probability, bounded by 0 and 1, <span class="math inline">\(\Phi\)</span> can be the logistic or normal distribution functions.<a href="#fn4" class="footnote-ref" id="fnref4" role="doc-noteref"><sup>4</sup></a></p>
+<p>To make things more concrete, imagine that we wish to describe children’s heights (<span class="math inline">\(Y\)</span>) as a function of age (<span class="math inline">\(X\)</span>) and caloric intake (<span class="math inline">\(Z\)</span>). The dependent variable is numeric and continuous, so we specify a linear regression model with an intercept and two coefficients. After fitting the model, we obtain the following estimates: the intercept is estimated to be <span class="math inline">\(\hat{\beta}_0=60\)</span>, the coefficient for age is <span class="math inline">\(\hat{\beta}_1=6.5\)</span>, and the coefficient for caloric intake is <span class="math inline">\(\hat{\beta}_2=0.01\)</span>.</p>
+<p>Now, let’s transform these estimates into a prediction. More specifically, let’s use our fitted model to compute the expected height of an 11-year-old child who eats 1800 calories per day. To achieve this, we define <span class="math inline">\(\Phi\)</span> as a linear combination of coefficients and predictors, and we plug-in the child’s personal characteristics and our parameter estimates into <a href="#eq-predictions-equation-abstract" class="quarto-xref">Equation&nbsp;<span>3.2</span></a>.</p>
+<p><span class="math display">\[\begin{align*}
+\hat{Y} &amp;= \Phi(\text{Age}=11, \text{Calories}=1800; \hat{\beta}_0=60, \hat{\beta}_1=6.5, \hat{\beta}_2=0.01) \\
+        &amp;= \hat{\beta}_0 + \hat{\beta}_1 \cdot \text{Age} + \hat{\beta}_2 \cdot \text{Calories} \\
+        &amp;= 60 + 6.5 \cdot 11 + 0.01 \cdot 1800 \\
+        &amp;= 149.5\text{ cm}
+\end{align*}\]</span></p>
+<p>For this specific combination of predictor values, and given the estimated values of the coefficients, our model predicts a height of 149.5cm. This example shows how easy it is to transform abstract-seeming parameters into a concrete, meaningful, and interpretable quantity: the expected height of an 11-year-old who consumes 1800 calories a day.</p>
+<p>Throughout the book, we will perform these operations repeatedly, applying them to more complex models and various <span class="math inline">\(\Phi\)</span> functions. At times, we will generate multiple predictions and aggregate them to obtain an average estimate. In other instances, we will compare counterfactual predictions to estimate treatment effects.</p>
+<p></p>
+</section><section id="counterfactual-comparisons" class="level4 unnumbered"><h4 class="unnumbered anchored" data-anchor-id="counterfactual-comparisons">Counterfactual comparisons</h4>
+<p></p>
+<p>If parameters are a resting stone on the way to prediction, predictions are a springboard to comparison and causal inference. The second class of transformations to consider is thus the counterfactual comparison.</p>
+<blockquote class="blockquote">
+<p><em>A counterfactual comparison is a function of two predictions made with different predictor values.</em></p>
+</blockquote>
+<p>Suppose we want to evaluate the effect of changing the focal predictor <span class="math inline">\(X\)</span> from 0 (control group) to 1 (treatment group) on the predicted outcome <span class="math inline">\(\hat{Y}\)</span>, all else equal. To do this, we compute two predictions: one with <span class="math inline">\(X=0\)</span> and another with <span class="math inline">\(X=1\)</span>, while keeping all control variables at fixed values <span class="math inline">\(\mathbf{Z}=\mathbf{z}\)</span>.</p>
+<p><span class="math display">\[\begin{align*}
+\hat{Y}_{X=1,\mathbf{Z}=\mathbf{z}} = \Phi(X=1, \mathbf{Z}=\mathbf{z}; \hat{\beta}) &amp;&amp; \mbox{Treatment}\\
+\hat{Y}_{X=0,\mathbf{Z}=\mathbf{z}} = \Phi(X=0, \mathbf{Z}=\mathbf{z}; \hat{\beta}) &amp;&amp; \mbox{Control}
+\end{align*}\]</span></p>
+<p>These two <span class="math inline">\(\hat{Y}\)</span> predictions are called “counterfactual,” because they represent the expected outcomes for hypothetical scenarios where the focal predictor <span class="math inline">\(X\)</span> is different from what we factually observe in the data. Here, the key idea is to use a statistical model to extrapolate, to predict what <em>would</em> happen to <span class="math inline">\(Y\)</span> if <span class="math inline">\(X\)</span> took on different values.</p>
+<p>The next step in the analysis is to choose a function to compare the relative size of the two counterfactual predictions. One natural choice is to simply subtract one from the other. This gives us the difference in predicted outcome between the treatment and control groups, for individuals with identical background characteristics <span class="math inline">\(\mathbf{z}\)</span>.</p>
+<p><span class="math display">\[\begin{align*}
+\hat{Y}_{X=1,\mathbf{Z}=\mathbf{z}} - \hat{Y}_{X=0,\mathbf{Z}=\mathbf{z}}
+\end{align*}\]</span></p>
+<p>If <span class="math inline">\(\hat{Y}_{X=1,\mathbf{Z}=\mathbf{z}} &gt; \hat{Y}_{X=0,\mathbf{Z}=\mathbf{z}}\)</span>, our model tells us that being part of the treatment group is associated with higher values of <span class="math inline">\(Y\)</span>, for individuals with background characteristics <span class="math inline">\(\mathbf{Z}=\mathbf{z}\)</span>.</p>
+<p><a href="comparisons.html" class="quarto-xref"><span>Chapter 6</span></a> shows that this is but one example of a versatile strategy, which can be extended in at least three directions. First, depending on the model type, the predicted outcome <span class="math inline">\(\hat{Y}\)</span> can be expressed on a variety of scales. In linear regression, <span class="math inline">\(\hat{Y}\)</span> is a real number. Using a logistic regression, one could predict and compare predicted probabilities. With Poisson models, we could compare expected outcomes expressed as counts.<a href="#fn5" class="footnote-ref" id="fnref5" role="doc-noteref"><sup>5</sup></a></p>
+<p>Second, the analyst can select different counterfactual values of the focal predictor <span class="math inline">\(X\)</span>. In the example above, <span class="math inline">\(X\)</span> was fixed to 0 or 1. In <a href="comparisons.html" class="quarto-xref"><span>Chapter 6</span></a>, we will use different counterfactual values to estimate how the predicted value <span class="math inline">\(\hat{Y}\)</span> reacts when <span class="math inline">\(X\)</span> changes by 1 or more units (e.g., one standard deviation), or from one category to another.</p>
+<p>Third, a counterfactual comparison can be expressed as any function of two predictions. It can be a difference <span class="math inline">\(Y_{X=1,\mathbf{Z}=\mathbf{z}}-Y_{X=0,\mathbf{Z}=\mathbf{z}}\)</span>, a ratio <span class="math inline">\(\frac{Y_{X=1,\mathbf{Z}=\mathbf{z}}}{Y_{X=0,\mathbf{Z}=\mathbf{z}}}\)</span>, the lift <span class="math inline">\(\frac{Y_{X=1,\mathbf{Z}=\mathbf{z}}-Y_{X=0,\mathbf{Z}=\mathbf{z}}}{Y_{X=0,\mathbf{Z}=\mathbf{z}}}\)</span>, or even more complex (and unintelligible) functions like odds ratios.</p>
+<p>Counterfactual comparisons are a fundamental building block for causal inference. Indeed, when conditions for causal identification are satisfied, they will often be interpreted as measures of the effect of <span class="math inline">\(X\)</span> on <span class="math inline">\(Y\)</span>.<a href="#fn6" class="footnote-ref" id="fnref6" role="doc-noteref"><sup>6</sup></a></p>
+<p>That said, it is important to emphasize that counterfactual comparisons need not have a causal interpretation. In some contexts, it is perfectly reasonable to interpret them purely in associational terms, as measures of the statistical relationship between two variables <span class="math inline">\(X\)</span> and <span class="math inline">\(Y\)</span>, holding other variables constant.</p>
+<p>To sum up, counterfactual comparisons are a broad class of estimands designed to measure the association between two variables, or the effect of one variable on another: contrasts, differences, risk ratios, lift, etc. </p>
+</section><section id="slopes" class="level4 unnumbered"><h4 class="unnumbered anchored" data-anchor-id="slopes">Slopes</h4>
+<p></p>
+<p>The third class of transformations to consider is the slope.</p>
+<blockquote class="blockquote">
+<p><em>A slope is the partial derivative of the regression equation with respect to a focal predictor.</em></p>
+</blockquote>
+<p>The slope is the rate at which a model’s predictions change when we modify a focal predictor by a small amount, while keeping other predictors constant. Slopes fall in the same toolbox as counterfactual comparisons; they help us measure the strength of association between two variables, or the effect of one variable on another, <em>ceteris paribus</em>.</p>
+<p>In some disciplines like economics and political science, slopes are known as “marginal effects,” where the word marginal indicates that we are looking at the effect of a very small change in one of the predictors.<a href="#fn7" class="footnote-ref" id="fnref7" role="doc-noteref"><sup>7</sup></a> <a href="slopes.html" class="quarto-xref"><span>Chapter 7</span></a> offers a lot more intuition about the nature of slopes or partial derivatives, and it works through several concrete examples.</p>
+<p></p>
+</section></section></section><section id="sec-framework_grid" class="level2" data-number="3.2"><h2 data-number="3.2" class="anchored" data-anchor-id="sec-framework_grid">
+<span class="header-section-number">3.2</span> Predictors</h2>
+<p></p>
+<p>Predictions, counterfactual comparisons, and slopes are <em>conditional</em> quantities, which means that their values typically depend on all the predictors in a model. Whenever an analyst reports one of these statistics, they must imperatively disclose where it was evaluated in the predictor space. They must answer questions like:</p>
+<blockquote class="blockquote">
+<p><em>Is the prediction, comparison, or slope computed for a 20-year-old student in the treatment group or for a 50-year-old literary critic in the control group?</em></p>
+</blockquote>
+<p>Answers to questions like this one can be expressed in terms of profiles and grids.</p>
+<p>A profile is a specific combination of values for a focal predictor <span class="math inline">\(X\)</span> and a vector of control variables <span class="math inline">\(\mathbf{Z}\)</span>. It is the set of predictor values for one observed or hypothetical individual. Profiles can be observed, synthetic, or partially synthetic. An <em>observed</em> profile is a combination of predictor values that actually appears in the sample. It represents the characteristics of an observed individual or unit in our dataset. A <em>synthetic</em> profile represents a purely hypothetical individual with representative or interesting characteristics, like sample means or modes. A <em>partially synthetic</em> profile combines the two approaches. Here, we take an actual observation from our dataset, and modify a focal predictor to take on some meaningful value.</p>
+<p>For example, imagine that we draw one observation with these characteristics from a dataset: {<em>Age</em>=25, <em>City</em>=Montreal, <em>Group</em>=Control}. We can use this information and a fitted model to compute a prediction for this observed individual. Alternatively, we could modify the <em>Group</em> value to <em>Treatment</em> rather than <em>Control</em>, and compute a prediction for the modified, partially synthetic, profile. Doing so would allow us to answer a counterfactual <em>what if</em> question: What would have happened to a 25 year-old Montrealer, if they had been part of the treatment group instead of the control group. </p>
+<p>A grid is a collection of one or more profiles. For example, it could hold the empirical distribution of predictors, a grid with one row for each of the individuals that we have actually observed. Using this grid, we could compute one prediction (fitted value) for each row of our dataset. Alternatively, we could construct a grid of synthetic profiles, that is, a grid with combinations of predictors that we may not have actually observed, but that hold scientific interest. With such a grid, we could make predictions for a specific type of individual (ex, 13 year-old boy), under different treatment regimes (ex, placebo or treatment).</p>
+<p>Defining the grid of predictors is a crucial step in model interpretation. Unless we specify a grid, we cannot clearly define the quantity of interest—or estimand—that sheds light on a research question <a href="challenge.html#sec-goals_estimand" class="quarto-xref"><span>Section 2.2</span></a>. By defining a grid, the analyst gives an explicit answer to this question: what kinds of people or units do estimates apply to? </p>
+<p>In the rest of this section, we use the <code><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid()</a></code> function from the <code>marginaleffects</code> package to construct and discuss a variety of grids. We will build these grids by reference to a simulated dataset with 10 observations on three variables: numeric, binary and categorical.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist">
+<li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">R</a></li>
+<li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">Python</a></li>
+</ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html">library</a></span><span class="op">(</span><span class="va"><a href="https://marginaleffects.com/">marginaleffects</a></span><span class="op">)</span></span>
+<span><span class="kw"><a href="https://rdrr.io/r/base/library.html">library</a></span><span class="op">(</span><span class="va"><a href="https://vincentarelbundock.github.io/tinytable/">tinytable</a></span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/Random.html">set.seed</a></span><span class="op">(</span><span class="fl">48103</span><span class="op">)</span></span>
+<span><span class="va">N</span> <span class="op">=</span> <span class="fl">10</span></span>
+<span><span class="va">dat</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html">data.frame</a></span><span class="op">(</span></span>
+<span>  Num <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html">rnorm</a></span><span class="op">(</span><span class="va">N</span><span class="op">)</span>,</span>
+<span>  Bin <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/Binomial.html">rbinom</a></span><span class="op">(</span><span class="va">N</span>, size <span class="op">=</span> <span class="fl">1</span>, prob <span class="op">=</span> <span class="fl">0.5</span><span class="op">)</span>,</span>
+<span>  Cat <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/sample.html">sample</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="st">"A"</span>, <span class="st">"B"</span>, <span class="st">"C"</span><span class="op">)</span>, size <span class="op">=</span> <span class="va">N</span>, replace <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<p></p>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> polars <span class="im">as</span> pl</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> marginaleffects <span class="im">import</span> <span class="op">*</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>rng <span class="op">=</span> np.random.default_rng(seed<span class="op">=</span><span class="dv">48103</span>)</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>N <span class="op">=</span> <span class="dv">10</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>dat <span class="op">=</span> pl.DataFrame({</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>  <span class="st">"Num"</span>: rng.normal(loc <span class="op">=</span> <span class="dv">0</span>, scale <span class="op">=</span> <span class="dv">1</span>, size <span class="op">=</span> N),</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>  <span class="st">"Bin"</span>: rng.binomial(n <span class="op">=</span> <span class="dv">1</span>, p <span class="op">=</span> <span class="fl">0.5</span>, size <span class="op">=</span> N),</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>  <span class="st">"Cat"</span>: rng.choice([<span class="st">"A"</span>,<span class="st">"B"</span>,<span class="st">"C"</span>], size <span class="op">=</span> N)</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>})</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<p></p>
+</div>
+</div>
+</div>
+<p>The code examples below rely on the pipe operator <code>|&gt;</code> to send the output of <code><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid()</a></code> to the <code><a href="https://vincentarelbundock.github.io/tinytable/man/tt.html">tt()</a></code> function from the <code>tinytable</code> package. This allows us to display nicely formatted tables for each grid.</p>
+<section id="sec-framework_grid_empirical" class="level3" data-number="3.2.1"><h3 data-number="3.2.1" class="anchored" data-anchor-id="sec-framework_grid_empirical">
+<span class="header-section-number">3.2.1</span> Empirical grid</h3>
+<p></p>
+<p>The first type of grid to consider is most obvious. The empirical distribution is simply the observed dataset. It is a grid composed of all the actually observed profiles in our sample.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist">
+<li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-2-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-1" role="tab" aria-controls="tabset-2-1" aria-selected="true" href="">R</a></li>
+<li class="nav-item" role="presentation"><a class="nav-link" id="tabset-2-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-2" role="tab" aria-controls="tabset-2-2" aria-selected="false" href="">Python</a></li>
+</ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-2-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-2-1-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">dat</span> <span class="op">|&gt;</span> <span class="fu"><a href="https://vincentarelbundock.github.io/tinytable/man/tt.html">tt</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<script src="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.js"></script><script>
+      // Create table-specific functions using external factory
+      const tableFns_njs7oaaw3d3li9l0zc3f = TinyTable.createTableFunctions("tinytable_njs7oaaw3d3li9l0zc3f");
+      // tinytable span after
+      window.addEventListener('load', function () {
+          var cellsToStyle = [
+            // tinytable style arrays after
+          { positions: [ { i: '10', j: 1 }, { i: '10', j: 2 }, { i: '10', j: 3 } ], css_id: 'tinytable_css_49leckp8410bmdtzgd8x',}, 
+          { positions: [ { i: '0', j: 1 }, { i: '0', j: 2 }, { i: '0', j: 3 } ], css_id: 'tinytable_css_7zfqm8yxpaitbtyyoss8',}, 
+          ];
+
+          // Loop over the arrays to style the cells
+          cellsToStyle.forEach(function (group) {
+              group.positions.forEach(function (cell) {
+                  tableFns_njs7oaaw3d3li9l0zc3f.styleCell(cell.i, cell.j, group.css_id);
+              });
+          });
+      });
+    </script><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.css">
+<style>
+    /* tinytable css entries after */
+    #tinytable_njs7oaaw3d3li9l0zc3f td.tinytable_css_49leckp8410bmdtzgd8x, #tinytable_njs7oaaw3d3li9l0zc3f th.tinytable_css_49leckp8410bmdtzgd8x {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 0; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.08em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.1em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    #tinytable_njs7oaaw3d3li9l0zc3f td.tinytable_css_7zfqm8yxpaitbtyyoss8, #tinytable_njs7oaaw3d3li9l0zc3f th.tinytable_css_7zfqm8yxpaitbtyyoss8 {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 1; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.05em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.08em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    </style>
+<div class="container">
+      <table class="tinytable" id="tinytable_njs7oaaw3d3li9l0zc3f" style="width: auto; margin-left: auto; margin-right: auto;" data-quarto-disable-processing="true">
+<thead><tr>
+<th scope="col" data-row="0" data-col="1">Num</th>
+                <th scope="col" data-row="0" data-col="2">Bin</th>
+                <th scope="col" data-row="0" data-col="3">Cat</th>
+              </tr></thead>
+<tbody>
+<tr>
+<td data-row="1" data-col="1">-0.65471</td>
+                  <td data-row="1" data-col="2">0</td>
+                  <td data-row="1" data-col="3">A</td>
+                </tr>
+<tr>
+<td data-row="2" data-col="1">-0.49825</td>
+                  <td data-row="2" data-col="2">1</td>
+                  <td data-row="2" data-col="3">A</td>
+                </tr>
+<tr>
+<td data-row="3" data-col="1">0.33231</td>
+                  <td data-row="3" data-col="2">0</td>
+                  <td data-row="3" data-col="3">B</td>
+                </tr>
+<tr>
+<td data-row="4" data-col="1">1.12147</td>
+                  <td data-row="4" data-col="2">0</td>
+                  <td data-row="4" data-col="3">C</td>
+                </tr>
+<tr>
+<td data-row="5" data-col="1">-0.06395</td>
+                  <td data-row="5" data-col="2">1</td>
+                  <td data-row="5" data-col="3">C</td>
+                </tr>
+<tr>
+<td data-row="6" data-col="1">1.5376</td>
+                  <td data-row="6" data-col="2">1</td>
+                  <td data-row="6" data-col="3">B</td>
+                </tr>
+<tr>
+<td data-row="7" data-col="1">-0.11144</td>
+                  <td data-row="7" data-col="2">1</td>
+                  <td data-row="7" data-col="3">B</td>
+                </tr>
+<tr>
+<td data-row="8" data-col="1">0.24231</td>
+                  <td data-row="8" data-col="2">1</td>
+                  <td data-row="8" data-col="3">C</td>
+                </tr>
+<tr>
+<td data-row="9" data-col="1">-0.16921</td>
+                  <td data-row="9" data-col="2">1</td>
+                  <td data-row="9" data-col="3">B</td>
+                </tr>
+<tr>
+<td data-row="10" data-col="1">0.57632</td>
+                  <td data-row="10" data-col="2">0</td>
+                  <td data-row="10" data-col="3">C</td>
+                </tr>
+</tbody>
+</table>
+</div>
+<!-- hack to avoid NA insertion in last line -->
+</div>
+</div>
+<p></p>
+</div>
+<div id="tabset-2-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-2-2-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>dat</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<style>
+.dataframe > thead > tr,
+.dataframe > tbody > tr {
+  text-align: right;
+  white-space: pre-wrap;
+}
+</style>
+<small>shape: (10, 3)</small>
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th">Num</th>
+<th data-quarto-table-cell-role="th">Bin</th>
+<th data-quarto-table-cell-role="th">Cat</th>
+</tr>
+<tr class="even">
+<td>f64</td>
+<td>i64</td>
+<td>str</td>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>0.689273</td>
+<td>0</td>
+<td>"C"</td>
+</tr>
+<tr class="even">
+<td>0.542308</td>
+<td>0</td>
+<td>"A"</td>
+</tr>
+<tr class="odd">
+<td>0.176669</td>
+<td>1</td>
+<td>"B"</td>
+</tr>
+<tr class="even">
+<td>-0.260732</td>
+<td>0</td>
+<td>"B"</td>
+</tr>
+<tr class="odd">
+<td>-2.0586</td>
+<td>0</td>
+<td>"C"</td>
+</tr>
+<tr class="even">
+<td>-1.220433</td>
+<td>0</td>
+<td>"A"</td>
+</tr>
+<tr class="odd">
+<td>-0.483258</td>
+<td>1</td>
+<td>"A"</td>
+</tr>
+<tr class="even">
+<td>-0.756905</td>
+<td>1</td>
+<td>"A"</td>
+</tr>
+<tr class="odd">
+<td>0.298359</td>
+<td>0</td>
+<td>"B"</td>
+</tr>
+<tr class="even">
+<td>0.579213</td>
+<td>1</td>
+<td>"C"</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<p></p>
+</div>
+</div>
+</div>
+<p>Computing predictions on the empirical distribution is common practice in data analysis, as it yields one fitted value for each observation in the sample. When estimating counterfactual comparisons or slopes, analysts will often start with the empirical grid, manipulate one focal predictor, and see how predicted outcomes are affected.</p>
+<p>Studying an empirical grid makes most sense when the observed sample is representative of the population that the analyst targets for inference. When working with convenience samples with very different characteristics from the population, it may make sense to use one of the grids described below, or to apply weights as described in <a href="mrp.html" class="quarto-xref"><span>Chapter 12</span></a>.</p>
+</section><section id="sec-framework_grid_interesting" class="level3" data-number="3.2.2"><h3 data-number="3.2.2" class="anchored" data-anchor-id="sec-framework_grid_interesting">
+<span class="header-section-number">3.2.2</span> Interesting grid</h3>
+<p></p>
+<p>If the analyst cares about units with specific profiles, they can use the <code><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid()</a></code> function to create customized grids of “interesting” predictor values. This is useful when one wants to compute a prediction or slope for an individual with given characteristics, such as a 50 year-old engineer from Belgium.</p>
+<p>By default, <code><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid()</a></code> fixes all variables to their means or modes, except for those variables that the analyst has explicitly defined.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist">
+<li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-3-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-3-1" role="tab" aria-controls="tabset-3-1" aria-selected="true" href="">R</a></li>
+<li class="nav-item" role="presentation"><a class="nav-link" id="tabset-3-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-3-2" role="tab" aria-controls="tabset-3-2" aria-selected="false" href="">Python</a></li>
+</ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-3-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-3-1-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span>Bin <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">1</span><span class="op">)</span>, newdata <span class="op">=</span> <span class="va">dat</span><span class="op">)</span> <span class="op">|&gt;</span> <span class="fu"><a href="https://vincentarelbundock.github.io/tinytable/man/tt.html">tt</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<script src="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.js"></script><script>
+      // Create table-specific functions using external factory
+      const tableFns_vuktfainheb0olj8yk5y = TinyTable.createTableFunctions("tinytable_vuktfainheb0olj8yk5y");
+      // tinytable span after
+      window.addEventListener('load', function () {
+          var cellsToStyle = [
+            // tinytable style arrays after
+          { positions: [ { i: '2', j: 1 }, { i: '2', j: 2 }, { i: '2', j: 3 }, { i: '2', j: 4 } ], css_id: 'tinytable_css_cv7vber8x5tnycu5um7p',}, 
+          { positions: [ { i: '0', j: 1 }, { i: '0', j: 2 }, { i: '0', j: 3 }, { i: '0', j: 4 } ], css_id: 'tinytable_css_sqnglvpqppnfyyk5uf7x',}, 
+          ];
+
+          // Loop over the arrays to style the cells
+          cellsToStyle.forEach(function (group) {
+              group.positions.forEach(function (cell) {
+                  tableFns_vuktfainheb0olj8yk5y.styleCell(cell.i, cell.j, group.css_id);
+              });
+          });
+      });
+    </script><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.css">
+<style>
+    /* tinytable css entries after */
+    #tinytable_vuktfainheb0olj8yk5y td.tinytable_css_cv7vber8x5tnycu5um7p, #tinytable_vuktfainheb0olj8yk5y th.tinytable_css_cv7vber8x5tnycu5um7p {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 0; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.08em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.1em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    #tinytable_vuktfainheb0olj8yk5y td.tinytable_css_sqnglvpqppnfyyk5uf7x, #tinytable_vuktfainheb0olj8yk5y th.tinytable_css_sqnglvpqppnfyyk5uf7x {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 1; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.05em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.08em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    </style>
+<div class="container">
+      <table class="tinytable" id="tinytable_vuktfainheb0olj8yk5y" style="width: auto; margin-left: auto; margin-right: auto;" data-quarto-disable-processing="true">
+<thead><tr>
+<th scope="col" data-row="0" data-col="1">rowid</th>
+                <th scope="col" data-row="0" data-col="2">Num</th>
+                <th scope="col" data-row="0" data-col="3">Cat</th>
+                <th scope="col" data-row="0" data-col="4">Bin</th>
+              </tr></thead>
+<tbody>
+<tr>
+<td data-row="1" data-col="1">1</td>
+                  <td data-row="1" data-col="2">0.2312</td>
+                  <td data-row="1" data-col="3">B</td>
+                  <td data-row="1" data-col="4">0</td>
+                </tr>
+<tr>
+<td data-row="2" data-col="1">2</td>
+                  <td data-row="2" data-col="2">0.2312</td>
+                  <td data-row="2" data-col="3">B</td>
+                  <td data-row="2" data-col="4">1</td>
+                </tr>
+</tbody>
+</table>
+</div>
+<!-- hack to avoid NA insertion in last line -->
+</div>
+</div>
+<p></p>
+</div>
+<div id="tabset-3-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-3-2-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>datagrid(Bin<span class="op">=</span>[<span class="dv">0</span>,<span class="dv">1</span>], newdata <span class="op">=</span> dat)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<style>
+.dataframe > thead > tr,
+.dataframe > tbody > tr {
+  text-align: right;
+  white-space: pre-wrap;
+}
+</style>
+<small>shape: (2, 3)</small>
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th">Num</th>
+<th data-quarto-table-cell-role="th">Cat</th>
+<th data-quarto-table-cell-role="th">Bin</th>
+</tr>
+<tr class="even">
+<td>f64</td>
+<td>str</td>
+<td>i64</td>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>-0.249411</td>
+<td>"A"</td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td>-0.249411</td>
+<td>"A"</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<p></p>
+</div>
+</div>
+</div>
+<p>Note that the <code>Num</code> variable was fixed to its mean value, and the <code>Cat</code> variable to its mode, because neither variable was specified explicitly by the user.</p>
+<p><code><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid()</a></code> also accepts functions to be applied to the variables in the original dataset. In <code>R</code>, the <code>range</code> function returns a vector of two values: the minimum and the maximum of a variable; the <code>mean</code> function returns a single value; and <code>unique</code> returns a vector of all unique values in a variable. With the following function call, we get a grid with <span class="math inline">\(2\times 1 \times 3=6\)</span> rows.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist">
+<li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-4-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-4-1" role="tab" aria-controls="tabset-4-1" aria-selected="true" href="">R</a></li>
+<li class="nav-item" role="presentation"><a class="nav-link" id="tabset-4-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-4-2" role="tab" aria-controls="tabset-4-2" aria-selected="false" href="">Python</a></li>
+</ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-4-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-4-1-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span>Num <span class="op">=</span> <span class="va">range</span>, Bin <span class="op">=</span> <span class="va">mean</span>, Cat <span class="op">=</span> <span class="va">unique</span>, newdata <span class="op">=</span> <span class="va">dat</span><span class="op">)</span> <span class="op">|&gt;</span> <span class="fu"><a href="https://vincentarelbundock.github.io/tinytable/man/tt.html">tt</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<script src="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.js"></script><script>
+      // Create table-specific functions using external factory
+      const tableFns_bvu2c3z8tgho5rafu6b3 = TinyTable.createTableFunctions("tinytable_bvu2c3z8tgho5rafu6b3");
+      // tinytable span after
+      window.addEventListener('load', function () {
+          var cellsToStyle = [
+            // tinytable style arrays after
+          { positions: [ { i: '6', j: 1 }, { i: '6', j: 2 }, { i: '6', j: 3 }, { i: '6', j: 4 } ], css_id: 'tinytable_css_0oh5uiky78erc4mznole',}, 
+          { positions: [ { i: '0', j: 1 }, { i: '0', j: 2 }, { i: '0', j: 3 }, { i: '0', j: 4 } ], css_id: 'tinytable_css_8tb2cc6hjdesovxoc0bq',}, 
+          ];
+
+          // Loop over the arrays to style the cells
+          cellsToStyle.forEach(function (group) {
+              group.positions.forEach(function (cell) {
+                  tableFns_bvu2c3z8tgho5rafu6b3.styleCell(cell.i, cell.j, group.css_id);
+              });
+          });
+      });
+    </script><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.css">
+<style>
+    /* tinytable css entries after */
+    #tinytable_bvu2c3z8tgho5rafu6b3 td.tinytable_css_0oh5uiky78erc4mznole, #tinytable_bvu2c3z8tgho5rafu6b3 th.tinytable_css_0oh5uiky78erc4mznole {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 0; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.08em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.1em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    #tinytable_bvu2c3z8tgho5rafu6b3 td.tinytable_css_8tb2cc6hjdesovxoc0bq, #tinytable_bvu2c3z8tgho5rafu6b3 th.tinytable_css_8tb2cc6hjdesovxoc0bq {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 1; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.05em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.08em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    </style>
+<div class="container">
+      <table class="tinytable" id="tinytable_bvu2c3z8tgho5rafu6b3" style="width: auto; margin-left: auto; margin-right: auto;" data-quarto-disable-processing="true">
+<thead><tr>
+<th scope="col" data-row="0" data-col="1">rowid</th>
+                <th scope="col" data-row="0" data-col="2">Num</th>
+                <th scope="col" data-row="0" data-col="3">Bin</th>
+                <th scope="col" data-row="0" data-col="4">Cat</th>
+              </tr></thead>
+<tbody>
+<tr>
+<td data-row="1" data-col="1">1</td>
+                  <td data-row="1" data-col="2">-0.6547</td>
+                  <td data-row="1" data-col="3">0.6</td>
+                  <td data-row="1" data-col="4">A</td>
+                </tr>
+<tr>
+<td data-row="2" data-col="1">2</td>
+                  <td data-row="2" data-col="2">-0.6547</td>
+                  <td data-row="2" data-col="3">0.6</td>
+                  <td data-row="2" data-col="4">B</td>
+                </tr>
+<tr>
+<td data-row="3" data-col="1">3</td>
+                  <td data-row="3" data-col="2">-0.6547</td>
+                  <td data-row="3" data-col="3">0.6</td>
+                  <td data-row="3" data-col="4">C</td>
+                </tr>
+<tr>
+<td data-row="4" data-col="1">4</td>
+                  <td data-row="4" data-col="2">1.5376</td>
+                  <td data-row="4" data-col="3">0.6</td>
+                  <td data-row="4" data-col="4">A</td>
+                </tr>
+<tr>
+<td data-row="5" data-col="1">5</td>
+                  <td data-row="5" data-col="2">1.5376</td>
+                  <td data-row="5" data-col="3">0.6</td>
+                  <td data-row="5" data-col="4">B</td>
+                </tr>
+<tr>
+<td data-row="6" data-col="1">6</td>
+                  <td data-row="6" data-col="2">1.5376</td>
+                  <td data-row="6" data-col="3">0.6</td>
+                  <td data-row="6" data-col="4">C</td>
+                </tr>
+</tbody>
+</table>
+</div>
+<!-- hack to avoid NA insertion in last line -->
+</div>
+</div>
+<p></p>
+</div>
+<div id="tabset-4-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-4-2-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>datagrid(</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>  Num<span class="op">=</span>[dat[<span class="st">"Num"</span>].<span class="bu">max</span>(), dat[<span class="st">"Num"</span>].<span class="bu">min</span>()], </span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>  Bin<span class="op">=</span>dat[<span class="st">"Bin"</span>].mean(),</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>  Cat<span class="op">=</span>dat[<span class="st">"Cat"</span>].unique(),</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>  newdata <span class="op">=</span> dat)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<style>
+.dataframe > thead > tr,
+.dataframe > tbody > tr {
+  text-align: right;
+  white-space: pre-wrap;
+}
+</style>
+<small>shape: (6, 3)</small>
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th">Num</th>
+<th data-quarto-table-cell-role="th">Bin</th>
+<th data-quarto-table-cell-role="th">Cat</th>
+</tr>
+<tr class="even">
+<td>f64</td>
+<td>f64</td>
+<td>str</td>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>0.689273</td>
+<td>0.4</td>
+<td>"B"</td>
+</tr>
+<tr class="even">
+<td>0.689273</td>
+<td>0.4</td>
+<td>"C"</td>
+</tr>
+<tr class="odd">
+<td>0.689273</td>
+<td>0.4</td>
+<td>"A"</td>
+</tr>
+<tr class="even">
+<td>-2.0586</td>
+<td>0.4</td>
+<td>"B"</td>
+</tr>
+<tr class="odd">
+<td>-2.0586</td>
+<td>0.4</td>
+<td>"C"</td>
+</tr>
+<tr class="even">
+<td>-2.0586</td>
+<td>0.4</td>
+<td>"A"</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<p></p>
+</div>
+</div>
+</div>
+</section><section id="sec-framework_grid_representative" class="level3" data-number="3.2.3"><h3 data-number="3.2.3" class="anchored" data-anchor-id="sec-framework_grid_representative">
+<span class="header-section-number">3.2.3</span> Representative grid</h3>
+<p></p>
+<p>A representative grid is one where predictors are fixed to representative values, such as means, medians, or modes. This kind of grid is useful when the analyst wants to compute predictions, comparisons, or slopes for a typical or average individual.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist">
+<li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-5-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-5-1" role="tab" aria-controls="tabset-5-1" aria-selected="true" href="">R</a></li>
+<li class="nav-item" role="presentation"><a class="nav-link" id="tabset-5-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-5-2" role="tab" aria-controls="tabset-5-2" aria-selected="false" href="">Python</a></li>
+</ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-5-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-5-1-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span>grid_type <span class="op">=</span> <span class="st">"mean_or_mode"</span>, newdata <span class="op">=</span> <span class="va">dat</span><span class="op">)</span> <span class="op">|&gt;</span> <span class="fu"><a href="https://vincentarelbundock.github.io/tinytable/man/tt.html">tt</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<script src="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.js"></script><script>
+      // Create table-specific functions using external factory
+      const tableFns_q3huauvb4l0gbzvjtzhn = TinyTable.createTableFunctions("tinytable_q3huauvb4l0gbzvjtzhn");
+      // tinytable span after
+      window.addEventListener('load', function () {
+          var cellsToStyle = [
+            // tinytable style arrays after
+          { positions: [ { i: '1', j: 1 }, { i: '1', j: 2 }, { i: '1', j: 3 }, { i: '1', j: 4 } ], css_id: 'tinytable_css_e6qksix3y3h3iu03jmcz',}, 
+          { positions: [ { i: '0', j: 1 }, { i: '0', j: 2 }, { i: '0', j: 3 }, { i: '0', j: 4 } ], css_id: 'tinytable_css_wsp9momb5okm3z0nla85',}, 
+          ];
+
+          // Loop over the arrays to style the cells
+          cellsToStyle.forEach(function (group) {
+              group.positions.forEach(function (cell) {
+                  tableFns_q3huauvb4l0gbzvjtzhn.styleCell(cell.i, cell.j, group.css_id);
+              });
+          });
+      });
+    </script><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.css">
+<style>
+    /* tinytable css entries after */
+    #tinytable_q3huauvb4l0gbzvjtzhn td.tinytable_css_e6qksix3y3h3iu03jmcz, #tinytable_q3huauvb4l0gbzvjtzhn th.tinytable_css_e6qksix3y3h3iu03jmcz {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 0; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.08em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.1em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    #tinytable_q3huauvb4l0gbzvjtzhn td.tinytable_css_wsp9momb5okm3z0nla85, #tinytable_q3huauvb4l0gbzvjtzhn th.tinytable_css_wsp9momb5okm3z0nla85 {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 1; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.05em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.08em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    </style>
+<div class="container">
+      <table class="tinytable" id="tinytable_q3huauvb4l0gbzvjtzhn" style="width: auto; margin-left: auto; margin-right: auto;" data-quarto-disable-processing="true">
+<thead><tr>
+<th scope="col" data-row="0" data-col="1">rowid</th>
+                <th scope="col" data-row="0" data-col="2">Num</th>
+                <th scope="col" data-row="0" data-col="3">Bin</th>
+                <th scope="col" data-row="0" data-col="4">Cat</th>
+              </tr></thead>
+<tbody><tr>
+<td data-row="1" data-col="1">1</td>
+                  <td data-row="1" data-col="2">0.2312</td>
+                  <td data-row="1" data-col="3">1</td>
+                  <td data-row="1" data-col="4">B</td>
+                </tr></tbody>
+</table>
+</div>
+<!-- hack to avoid NA insertion in last line -->
+</div>
+</div>
+<p></p>
+</div>
+<div id="tabset-5-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-5-2-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>datagrid(grid_type <span class="op">=</span> <span class="st">"mean_or_mode"</span>, newdata <span class="op">=</span> dat)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<style>
+.dataframe > thead > tr,
+.dataframe > tbody > tr {
+  text-align: right;
+  white-space: pre-wrap;
+}
+</style>
+<small>shape: (1, 3)</small>
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th">Num</th>
+<th data-quarto-table-cell-role="th">Bin</th>
+<th data-quarto-table-cell-role="th">Cat</th>
+</tr>
+<tr class="even">
+<td>f64</td>
+<td>i64</td>
+<td>str</td>
+</tr>
+</thead>
+<tbody><tr class="odd">
+<td>-0.249411</td>
+<td>0</td>
+<td>"A"</td>
+</tr></tbody>
+</table>
+</div>
+</div>
+</div>
+<p></p>
+</div>
+</div>
+</div>
+<p>In Part II of the book, we will see how representative grids allow us to compute useful quantities such as “fitted value at the median” or “marginal effect at the mean.” In both cases, the quantities of interest are evaluated at a central point in the predictor space.</p>
+<p>Studying representative grids may be useful when looking for a measure of central tendency. It can also be beneficial for computational reasons, because calculating a single statistic for a single profile is cheaper than computing one statistic per row for a large dataset. On the downside, it is important to keep in mind that, in some cases, nobody in the population is exactly average on all dimensions. In that context, the interpretation of quantities computed on representative grids is somewhat ambiguous.</p>
+</section><section id="sec-framework_grid_balanced" class="level3" data-number="3.2.4"><h3 data-number="3.2.4" class="anchored" data-anchor-id="sec-framework_grid_balanced">
+<span class="header-section-number">3.2.4</span> Balanced grid</h3>
+<p></p>
+<p>A balanced grid is a grid built from all unique combinations of categorical variables, and where all numeric variables are held at their means.</p>
+<p>To create a balanced grid, we fix numeric variables at their means and create rows for each combination of values for the categorical variables (i.e., the cartesian product). In the next table, <code>Num</code> is held at its mean, and rows show all combinations of unique <code>Bin</code> and <code>Cat</code>.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist">
+<li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-6-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-6-1" role="tab" aria-controls="tabset-6-1" aria-selected="true" href="">R</a></li>
+<li class="nav-item" role="presentation"><a class="nav-link" id="tabset-6-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-6-2" role="tab" aria-controls="tabset-6-2" aria-selected="false" href="">Python</a></li>
+</ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-6-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-6-1-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span>grid_type <span class="op">=</span> <span class="st">"balanced"</span>, newdata <span class="op">=</span> <span class="va">dat</span><span class="op">)</span> <span class="op">|&gt;</span> <span class="fu"><a href="https://vincentarelbundock.github.io/tinytable/man/tt.html">tt</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<script src="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.js"></script><script>
+      // Create table-specific functions using external factory
+      const tableFns_bv5bqir4424swkagrq8f = TinyTable.createTableFunctions("tinytable_bv5bqir4424swkagrq8f");
+      // tinytable span after
+      window.addEventListener('load', function () {
+          var cellsToStyle = [
+            // tinytable style arrays after
+          { positions: [ { i: '6', j: 1 }, { i: '6', j: 2 }, { i: '6', j: 3 }, { i: '6', j: 4 } ], css_id: 'tinytable_css_sn271wt221o3ehkowfg5',}, 
+          { positions: [ { i: '0', j: 1 }, { i: '0', j: 2 }, { i: '0', j: 3 }, { i: '0', j: 4 } ], css_id: 'tinytable_css_y1v8oaxc78sk2k6w4xyb',}, 
+          ];
+
+          // Loop over the arrays to style the cells
+          cellsToStyle.forEach(function (group) {
+              group.positions.forEach(function (cell) {
+                  tableFns_bv5bqir4424swkagrq8f.styleCell(cell.i, cell.j, group.css_id);
+              });
+          });
+      });
+    </script><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.css">
+<style>
+    /* tinytable css entries after */
+    #tinytable_bv5bqir4424swkagrq8f td.tinytable_css_sn271wt221o3ehkowfg5, #tinytable_bv5bqir4424swkagrq8f th.tinytable_css_sn271wt221o3ehkowfg5 {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 0; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.08em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.1em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    #tinytable_bv5bqir4424swkagrq8f td.tinytable_css_y1v8oaxc78sk2k6w4xyb, #tinytable_bv5bqir4424swkagrq8f th.tinytable_css_y1v8oaxc78sk2k6w4xyb {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 1; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.05em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.08em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    </style>
+<div class="container">
+      <table class="tinytable" id="tinytable_bv5bqir4424swkagrq8f" style="width: auto; margin-left: auto; margin-right: auto;" data-quarto-disable-processing="true">
+<thead><tr>
+<th scope="col" data-row="0" data-col="1">rowid</th>
+                <th scope="col" data-row="0" data-col="2">Num</th>
+                <th scope="col" data-row="0" data-col="3">Bin</th>
+                <th scope="col" data-row="0" data-col="4">Cat</th>
+              </tr></thead>
+<tbody>
+<tr>
+<td data-row="1" data-col="1">1</td>
+                  <td data-row="1" data-col="2">0.2312</td>
+                  <td data-row="1" data-col="3">0</td>
+                  <td data-row="1" data-col="4">A</td>
+                </tr>
+<tr>
+<td data-row="2" data-col="1">2</td>
+                  <td data-row="2" data-col="2">0.2312</td>
+                  <td data-row="2" data-col="3">0</td>
+                  <td data-row="2" data-col="4">B</td>
+                </tr>
+<tr>
+<td data-row="3" data-col="1">3</td>
+                  <td data-row="3" data-col="2">0.2312</td>
+                  <td data-row="3" data-col="3">0</td>
+                  <td data-row="3" data-col="4">C</td>
+                </tr>
+<tr>
+<td data-row="4" data-col="1">4</td>
+                  <td data-row="4" data-col="2">0.2312</td>
+                  <td data-row="4" data-col="3">1</td>
+                  <td data-row="4" data-col="4">A</td>
+                </tr>
+<tr>
+<td data-row="5" data-col="1">5</td>
+                  <td data-row="5" data-col="2">0.2312</td>
+                  <td data-row="5" data-col="3">1</td>
+                  <td data-row="5" data-col="4">B</td>
+                </tr>
+<tr>
+<td data-row="6" data-col="1">6</td>
+                  <td data-row="6" data-col="2">0.2312</td>
+                  <td data-row="6" data-col="3">1</td>
+                  <td data-row="6" data-col="4">C</td>
+                </tr>
+</tbody>
+</table>
+</div>
+<!-- hack to avoid NA insertion in last line -->
+</div>
+</div>
+<p></p>
+</div>
+<div id="tabset-6-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-6-2-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>datagrid(grid_type <span class="op">=</span> <span class="st">"balanced"</span>, newdata <span class="op">=</span> dat)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<style>
+.dataframe > thead > tr,
+.dataframe > tbody > tr {
+  text-align: right;
+  white-space: pre-wrap;
+}
+</style>
+<small>shape: (6, 3)</small>
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th">Num</th>
+<th data-quarto-table-cell-role="th">Bin</th>
+<th data-quarto-table-cell-role="th">Cat</th>
+</tr>
+<tr class="even">
+<td>f64</td>
+<td>i64</td>
+<td>str</td>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>-0.249411</td>
+<td>0</td>
+<td>"A"</td>
+</tr>
+<tr class="even">
+<td>-0.249411</td>
+<td>0</td>
+<td>"B"</td>
+</tr>
+<tr class="odd">
+<td>-0.249411</td>
+<td>0</td>
+<td>"C"</td>
+</tr>
+<tr class="even">
+<td>-0.249411</td>
+<td>1</td>
+<td>"A"</td>
+</tr>
+<tr class="odd">
+<td>-0.249411</td>
+<td>1</td>
+<td>"B"</td>
+</tr>
+<tr class="even">
+<td>-0.249411</td>
+<td>1</td>
+<td>"C"</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<p></p>
+</div>
+</div>
+</div>
+<p>Balanced grids are often used to analyze the results of factorial experiments in convenience samples, where the empirical distribution of predictor values is not representative of the target population. In that context, the analyst may wish to report estimates for each combination of treatments, that is, for each cell in a balanced grid. We will see balanced grids in action in <a href="predictions.html#sec-predictions_aggregation" class="quarto-xref"><span>Section 5.3</span></a>, when computing marginal means.<a href="#fn8" class="footnote-ref" id="fnref8" role="doc-noteref"><sup>8</sup></a></p>
+</section><section id="sec-framework_grid_counterfactual" class="level3" data-number="3.2.5"><h3 data-number="3.2.5" class="anchored" data-anchor-id="sec-framework_grid_counterfactual">
+<span class="header-section-number">3.2.5</span> Counterfactual grid</h3>
+<p></p>
+<p>The last type of grid to consider is counterfactual. Here, we duplicate the entire dataset, creating one copy for every combination of values that the analyst supplies.</p>
+<p>In the example that follows, we specify that <code>Bin</code> must take on values of 0 or 1. Then, we create two copies of the full dataset. In the first copy, <code>Bin</code> is fixed to 0; in the second copy, it is set to 1. All other variables are held at their observed values. Since the original data had 10 rows, the counterfactual datasets has 20 rows.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist">
+<li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-7-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-7-1" role="tab" aria-controls="tabset-7-1" aria-selected="true" href="">R</a></li>
+<li class="nav-item" role="presentation"><a class="nav-link" id="tabset-7-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-7-2" role="tab" aria-controls="tabset-7-2" aria-selected="false" href="">Python</a></li>
+</ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-7-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-7-1-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="va">g</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span></span>
+<span>  Bin <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">1</span><span class="op">)</span>,</span>
+<span>  grid_type <span class="op">=</span> <span class="st">"counterfactual"</span>,</span>
+<span>  newdata <span class="op">=</span> <span class="va">dat</span></span>
+<span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html">nrow</a></span><span class="op">(</span><span class="va">g</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] 20</code></pre>
+</div>
+</div>
+<p></p>
+</div>
+<div id="tabset-7-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-7-2-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>g <span class="op">=</span> datagrid(</span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>  Bin<span class="op">=</span>[<span class="dv">0</span>,<span class="dv">1</span>],</span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>  grid_type <span class="op">=</span> <span class="st">"counterfactual"</span>,</span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>  newdata <span class="op">=</span> dat</span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>g.shape</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>(20, 4)</code></pre>
+</div>
+</div>
+<p></p>
+</div>
+</div>
+</div>
+<p>We can inspect the first three rows of each counterfactual version of the data by filtering on the <code>rowidcf</code> column, which holds row indices. Notice how each of the original rows has an exact duplicate, which differs only in terms of the counterfactual <code>Bin</code> variable.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist">
+<li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-8-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-8-1" role="tab" aria-controls="tabset-8-1" aria-selected="true" href="">R</a></li>
+<li class="nav-item" role="presentation"><a class="nav-link" id="tabset-8-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-8-2" role="tab" aria-controls="tabset-8-2" aria-selected="false" href="">Python</a></li>
+</ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-8-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-8-1-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/subset.html">subset</a></span><span class="op">(</span><span class="va">g</span>, <span class="va">rowidcf</span> <span class="op"><a href="https://rdrr.io/r/base/match.html">%in%</a></span> <span class="fl">1</span><span class="op">:</span><span class="fl">3</span><span class="op">)</span> <span class="op">|&gt;</span> <span class="fu"><a href="https://vincentarelbundock.github.io/tinytable/man/tt.html">tt</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<script src="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.js"></script><script>
+      // Create table-specific functions using external factory
+      const tableFns_ye2swz8sku1opg53hrx9 = TinyTable.createTableFunctions("tinytable_ye2swz8sku1opg53hrx9");
+      // tinytable span after
+      window.addEventListener('load', function () {
+          var cellsToStyle = [
+            // tinytable style arrays after
+          { positions: [ { i: '6', j: 1 }, { i: '6', j: 2 }, { i: '6', j: 3 }, { i: '6', j: 4 }, { i: '6', j: 5 } ], css_id: 'tinytable_css_psd2h2fyaw4qqleissx3',}, 
+          { positions: [ { i: '0', j: 1 }, { i: '0', j: 2 }, { i: '0', j: 3 }, { i: '0', j: 4 }, { i: '0', j: 5 } ], css_id: 'tinytable_css_k26phg4jvl3w4r8h71z3',}, 
+          ];
+
+          // Loop over the arrays to style the cells
+          cellsToStyle.forEach(function (group) {
+              group.positions.forEach(function (cell) {
+                  tableFns_ye2swz8sku1opg53hrx9.styleCell(cell.i, cell.j, group.css_id);
+              });
+          });
+      });
+    </script><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/vincentarelbundock/tinytable@main/inst/tinytable.css">
+<style>
+    /* tinytable css entries after */
+    #tinytable_ye2swz8sku1opg53hrx9 td.tinytable_css_psd2h2fyaw4qqleissx3, #tinytable_ye2swz8sku1opg53hrx9 th.tinytable_css_psd2h2fyaw4qqleissx3 {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 0; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.08em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.1em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    #tinytable_ye2swz8sku1opg53hrx9 td.tinytable_css_k26phg4jvl3w4r8h71z3, #tinytable_ye2swz8sku1opg53hrx9 th.tinytable_css_k26phg4jvl3w4r8h71z3 {  position: relative; --border-bottom: 1; --border-left: 0; --border-right: 0; --border-top: 1; --line-color-bottom: var(--tt-line-color); --line-color-left: var(--tt-line-color); --line-color-right: var(--tt-line-color); --line-color-top: var(--tt-line-color); --line-width-bottom: 0.05em; --line-width-left: 0.1em; --line-width-right: 0.1em; --line-width-top: 0.08em; --line-type-bottom: solid; --line-type-left: solid; --line-type-right: solid; --line-type-top: solid; --trim-bottom-left: 0%; --trim-bottom-right: 0%; --trim-left-bottom: 0%; --trim-left-top: 0%; --trim-right-bottom: 0%; --trim-right-top: 0%; --trim-top-left: 0%; --trim-top-right: 0%;  }
+    </style>
+<div class="container">
+      <table class="tinytable" id="tinytable_ye2swz8sku1opg53hrx9" style="width: auto; margin-left: auto; margin-right: auto;" data-quarto-disable-processing="true">
+<thead><tr>
+<th scope="col" data-row="0" data-col="1">rowid</th>
+                <th scope="col" data-row="0" data-col="2">rowidcf</th>
+                <th scope="col" data-row="0" data-col="3">Num</th>
+                <th scope="col" data-row="0" data-col="4">Cat</th>
+                <th scope="col" data-row="0" data-col="5">Bin</th>
+              </tr></thead>
+<tbody>
+<tr>
+<td data-row="1" data-col="1">1</td>
+                  <td data-row="1" data-col="2">1</td>
+                  <td data-row="1" data-col="3">-0.6547</td>
+                  <td data-row="1" data-col="4">A</td>
+                  <td data-row="1" data-col="5">0</td>
+                </tr>
+<tr>
+<td data-row="2" data-col="1">2</td>
+                  <td data-row="2" data-col="2">2</td>
+                  <td data-row="2" data-col="3">-0.4982</td>
+                  <td data-row="2" data-col="4">A</td>
+                  <td data-row="2" data-col="5">0</td>
+                </tr>
+<tr>
+<td data-row="3" data-col="1">3</td>
+                  <td data-row="3" data-col="2">3</td>
+                  <td data-row="3" data-col="3">0.3323</td>
+                  <td data-row="3" data-col="4">B</td>
+                  <td data-row="3" data-col="5">0</td>
+                </tr>
+<tr>
+<td data-row="4" data-col="1">11</td>
+                  <td data-row="4" data-col="2">1</td>
+                  <td data-row="4" data-col="3">-0.6547</td>
+                  <td data-row="4" data-col="4">A</td>
+                  <td data-row="4" data-col="5">1</td>
+                </tr>
+<tr>
+<td data-row="5" data-col="1">12</td>
+                  <td data-row="5" data-col="2">2</td>
+                  <td data-row="5" data-col="3">-0.4982</td>
+                  <td data-row="5" data-col="4">A</td>
+                  <td data-row="5" data-col="5">1</td>
+                </tr>
+<tr>
+<td data-row="6" data-col="1">13</td>
+                  <td data-row="6" data-col="2">3</td>
+                  <td data-row="6" data-col="3">0.3323</td>
+                  <td data-row="6" data-col="4">B</td>
+                  <td data-row="6" data-col="5">1</td>
+                </tr>
+</tbody>
+</table>
+</div>
+<!-- hack to avoid NA insertion in last line -->
+</div>
+</div>
+<p></p>
+</div>
+<div id="tabset-8-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-8-2-tab">
+<p></p>
+<div class="cell" data-layout-align="center">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>g.<span class="bu">filter</span>(pl.col(<span class="st">"rowidcf"</span>)<span class="op">&lt;</span><span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<style>
+.dataframe > thead > tr,
+.dataframe > tbody > tr {
+  text-align: right;
+  white-space: pre-wrap;
+}
+</style>
+<small>shape: (6, 4)</small>
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th">Num</th>
+<th data-quarto-table-cell-role="th">Cat</th>
+<th data-quarto-table-cell-role="th">rowidcf</th>
+<th data-quarto-table-cell-role="th">Bin</th>
+</tr>
+<tr class="even">
+<td>f64</td>
+<td>str</td>
+<td>i64</td>
+<td>i64</td>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>0.689273</td>
+<td>"C"</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td>0.689273</td>
+<td>"C"</td>
+<td>0</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>0.542308</td>
+<td>"A"</td>
+<td>1</td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td>0.542308</td>
+<td>"A"</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>0.176669</td>
+<td>"B"</td>
+<td>2</td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td>0.176669</td>
+<td>"B"</td>
+<td>2</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<p></p>
+</div>
+</div>
+</div>
+<p>This kind of duplication will be essential in chapters <a href="comparisons.html" class="quarto-xref"><span>6</span></a> and <a href="gcomputation.html" class="quarto-xref"><span>8</span></a>, where we explore counterfactual analysis and causal inference.</p>
+</section></section><section id="sec-framework_aggregation" class="level2" data-number="3.3"><h2 data-number="3.3" class="anchored" data-anchor-id="sec-framework_aggregation">
+<span class="header-section-number">3.3</span> Aggregation</h2>
+<p></p>
+<p>As noted above, predictions, counterfactual comparisons, and slopes are conditional quantities, in the sense that they typically depend on the values of all predictors in a model. When we compute these quantities over a grid of predictor values, we obtain a collection of different point estimates: one for each row of the grid.</p>
+<p>If a grid has many rows, the large number of estimates that we generate can be unwieldy, making it more difficult to extract clear and meaningful insights from our models. To simplify the presentation of results, analysts might want to aggregate unit-level estimates into more macro-level summaries. We can think about several aggregation strategies.</p>
+<ul>
+<li>No aggregation: Unit-level estimates.</li>
+<li>Overall average: Average of unit-level estimates.</li>
+<li>Subgroup averages: Average of unit-level estimates within subgroups of the data.</li>
+<li>Weighted averages: Weighted average of unit-level estimates, where weights could be sampling weights or the inverse probability of treatment assignment.</li>
+</ul>
+<p>Aggregated estimates are very common in all fields of research. In <a href="predictions.html" class="quarto-xref"><span>Chapter 5</span></a>, we will compute average predictions or marginal means. In <a href="comparisons.html" class="quarto-xref"><span>Chapter 6</span></a>, we will compute average counterfactual comparisons. In <a href="gcomputation.html" class="quarto-xref"><span>Chapter 8</span></a>, we will see that aggregating comparisons over different grids allows us to compute quantities such as the Average Treatment Effect (ATE), the Average Treatment effect on the Treated (ATT), or the Average Treatment effect on the Untreated (ATU). In <a href="slopes.html" class="quarto-xref"><span>Chapter 7</span></a>, we will compute average slopes (a.k.a. average marginal effects).</p>
+<p>Aggregated estimates tend to be easier to interpret, and they can often be estimated with greater precision than unit-level quantities. However, they also come with an important downside, since they can mask interesting variation across the sample. For example, imagine that the effect of a treatment is strongly negative for some individuals, but strongly positive for others. In that case, an estimate of the average treatment effect could be close to 0 because positive and negative estimates cancel out. This aggregated quantity would not adequately capture the nature of the data generating process, and it could lead to misleading conclusions.</p>
+<p></p>
+</section><section id="uncertainty" class="level2" data-number="3.4"><h2 data-number="3.4" class="anchored" data-anchor-id="uncertainty">
+<span class="header-section-number">3.4</span> Uncertainty</h2>
+<p>Whenever we report quantities of interest derived from a statistical model, it is essential to provide estimates of our uncertainty. Without standard errors or confidence intervals, readers cannot confidently assess if the reported values or relationships are genuine, or if they could merely be the product of chance.</p>
+<p>The <code>marginaleffects</code> package offers four primary methods for quantifying uncertainty: the delta method (default), bootstrap, simulation-based inference, and conformal prediction. <a href="uncertainty.html" class="quarto-xref"><span>Chapter 14</span></a> is entirely dedicated to uncertainty quantification. It offers intuition, technical details, and hands-on demonstration for all four of the approaches listed above. Here, we survey them briefly.</p>
+<p>The delta method is the default and most common way to compute standard errors for the kinds of quantities considered in this book. It is a statistical technique to approximate the variance of a function of random variables. Since all the quantities of interest described in this book can be seen as transformations of model parameters, the delta method can be used to compute standard errors for predictions, counterfactual comparisons, and slopes. The delta method has many advantages: it is fast, flexible, and it can be paired with robust variance estimates to account for heteroskedasticity, autocorrelation, or clustering. The main disadvantages of the delta method are that it relies on a coarse linear approximation, that it assumes a model’s parameters are asymptotically normal, and that it requires functions of parameters to be continuously differentiable.</p>
+<p>The second strategy for uncertainty quantification is the bootstrap, a resampling-based technique that generates empirical distributions for estimated quantities by repeatedly sampling from the observed data. The bootstrap is an extremely flexible approach, which can be useful when the delta method’s assumptions are not met.</p>
+<p>The third method, simulation-based inference, involves drawing simulated coefficients from an assumed distribution, and then using those simulated values repeatedly to compute quantities of interest. This strategy is particularly effective when working with complex models or when estimating functions of multiple parameters. It also provides an intuitive way to visualize uncertainty through predictive distributions.</p>
+<p>The fourth method, conformal prediction, is a flexible framework for uncertainty quantification that provides valid <em>prediction</em>—rather than <em>confidence</em>—intervals under minimal assumptions. Unlike traditional approaches that rely heavily on model-specific assumptions or asymptotic approximations, conformal prediction uses split sample strategies to construct intervals that are guaranteed to cover a given share of out-of-sample data points. This method is particularly appealing for its simplicity and adaptability to complex models.</p>
+<p>Chapters <a href="predictions.html" class="quarto-xref"><span>5</span></a>, <a href="comparisons.html" class="quarto-xref"><span>6</span></a>, and <a href="slopes.html" class="quarto-xref"><span>7</span></a> show how we can apply these strategies to construct standard errors and confidence intervals around predictions, comparisons, and slopes.</p>
+</section><section id="sec-framework_test" class="level2" data-number="3.5"><h2 data-number="3.5" class="anchored" data-anchor-id="sec-framework_test">
+<span class="header-section-number">3.5</span> Test</h2>
+<p>Once we have computed a quantity of interest and its standard error, we can finally conduct a test to see if our hypothesis or conjecture is correct. This book covers two important testing procedures: null hypothesis and equivalence tests. These procedures are widely used in data analysis, providing powerful tools for making informed decisions based on model outputs.</p>
+<p>Null hypothesis tests allow us to determine if there is sufficient evidence to reject a presumed statement about a quantity of interest. For example, an analyst could check if there is enough evidence to <em>reject</em> statements such as:</p>
+<ul>
+<li>
+<em>Parameter estimates:</em> The difference between the first and second regression coefficients is equal to one.</li>
+<li>
+<em>Predictions:</em> The predicted number of goals in a game is two.</li>
+<li>
+<em>Counterfactual comparison:</em> The effect of a new medication on blood pressure is null.</li>
+<li>
+<em>Slope:</em> The association between education and income is zero.</li>
+</ul>
+<p>Equivalence tests, on the other hand, are used to provide evidence that the difference between an estimate and some reference set is “negligible” or “unimportant.” For instance, we could use an equivalence test to <em>support</em> statements such as:</p>
+<ul>
+<li>
+<em>Parameter estimates</em>: The first regression coefficient is practically equivalent to the second regression coefficient.</li>
+<li>
+<em>Predictions</em>: The predicted probability of scoring a goal is not meaningfully different from 2.</li>
+<li>
+<em>Counterfactual comparisons</em>: The effect of a new medication on blood pressure is essentially the same as the effect of an existing treatment.</li>
+<li>
+<em>Slope</em>: The association between education and income is close to zero.</li>
+</ul>
+<p>In sum, null hypothesis tests allow us to establish a difference, whereas equivalence tests allow us to establish a similarity or practical equivalence.</p>
+<p>The <code>marginaleffects</code> package allows us to compute null hypothesis and equivalence tests on raw parameter estimates, (non-)linear combinations of those parameters, as well as on all the quantities estimated by the package: predictions, counterfactual comparisons, and slopes. <a href="hypothesis.html" class="quarto-xref"><span>Chapter 4</span></a> is entirely dedicated to hypothesis and equivalence testing, and the rest of Part II shows how these tests can be applied to other quantities of interest.</p>
+</section><section id="summary" class="level2" data-number="3.6"><h2 data-number="3.6" class="anchored" data-anchor-id="summary">
+<span class="header-section-number">3.6</span> Summary</h2>
+<p>This chapter was written to address two problems:</p>
+<ol type="a">
+<li>The parameters of a statistical model are often difficult to interpret.</li>
+<li>Analysts often fail to rigorously define the statistical quantities (estimands) and tests that can shed light on their research questions.</li>
+</ol>
+<p>We can solve these problems by transforming parameter estimates into quantities with a straightforward interpretation and a direct link to our research goals. In practice, this requires us to answer five questions:</p>
+<ol type="1">
+<li>
+<em>Quantity:</em> Do we wish to estimate the level of a variable, the association between two (or more) variables, or the effect of a cause?</li>
+<li>
+<em>Predictors:</em> What predictor values are we interested in?</li>
+<li>
+<em>Aggregation:</em> Do we care about unit-level or aggregated estimates?</li>
+<li>
+<em>Uncertainty:</em> How do we quantify uncertainty about our estimates?</li>
+<li>
+<em>Test:</em> Which hypothesis or equivalence tests are relevant?</li>
+</ol>
+<p>The analysis workflow implied by these five questions is extremely flexible; it allows us to define and compute a wide variety of quantities and tests. To see this, we can refer to visual aids adapted from <span class="citation" data-cites="Hei2022">Heiss (<a href="bibliography.html#ref-Hei2022" role="doc-biblioref">2022</a>)</span>.</p>
+<p>The <em>Data</em> in <a href="#fig-dmq" class="quarto-xref">Figure&nbsp;<span>3.1</span></a> represents a dataset with five rows and two variables: a numeric and a categorical one. Each of the light gray cells in the first column corresponds to a value of the numeric variable. The second column of the <em>Data</em> represents a categorical variable, with gray and light gray cells showing distinct categories.</p>
+<div id="fig-dmq" class="quarto-float quarto-figure quarto-figure-center anchored" data-fig-align="center">
+<figure class="quarto-float quarto-float-fig figure"><div aria-describedby="fig-dmq-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="fig/dmq.svg" class="img-fluid quarto-figure quarto-figure-center figure-img" style="width:60.0%">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-dmq-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3.1: Unit-level estimates.
+</figcaption></figure>
+</div>
+<p>Using these two variables, we fit a statistical model. Then, we transform the parameters of that statistical model to compute quantities of interest. These quantities could be predictions or fitted values.<a href="#fn9" class="footnote-ref" id="fnref9" role="doc-noteref"><sup>9</sup></a> They could be counterfactual comparisons, such as risk differences.<a href="#fn10" class="footnote-ref" id="fnref10" role="doc-noteref"><sup>10</sup></a> Or they could be slopes.<a href="#fn11" class="footnote-ref" id="fnref11" role="doc-noteref"><sup>11</sup></a></p>
+<p>All of these quantities are conditional: their values typically depend on all the predictors in the model. Thus, each row of the original dataset is associated to a different estimate of the quantity of interest. We represent unit-level estimates of the quantity of interest as black cells, on the right-hand side of <a href="#fig-dmq" class="quarto-xref">Figure&nbsp;<span>3.1</span></a>.</p>
+<p>Often, the analyst does not wish to compute or report one estimate for every row of the original dataset. Instead, they prefer aggregating estimates across the full dataset. For example, instead of reporting one prediction for each row of the dataset, they could first compute individual fitted values, and then marginalize them to obtain an average predicted outcome.</p>
+<p><a href="#fig-dmqa" class="quarto-xref">Figure&nbsp;<span>3.2</span></a> illustrates this extended workflow. We follow the same process as above, but add an extra aggregation step at the end to convert unit-level estimates into a one-number summary.</p>
+<div id="fig-dmqa" class="quarto-float quarto-figure quarto-figure-center anchored" data-fig-align="center">
+<figure class="quarto-float quarto-float-fig figure"><div aria-describedby="fig-dmqa-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="fig/dmqa.svg" class="img-fluid quarto-figure quarto-figure-center figure-img" style="width:80.0%">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-dmqa-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3.2: Average estimate.
+</figcaption></figure>
+</div>
+<p>Recall that our <em>Data</em> includes a categorical variable, with distinct values illustrated by gray and light gray cells. Instead of aggregating the unit-level estimates across the full dataset, as in <a href="#fig-dmqa" class="quarto-xref">Figure&nbsp;<span>3.2</span></a>, we could compute average estimates in subgroups defined by the categorical variable. On the right side of <a href="#fig-dmqa2" class="quarto-xref">Figure&nbsp;<span>3.3</span></a>, the first black cell represents an average estimate in the gray subgroup. The second black cell represents the average estimate in the light gray subgroup.</p>
+<div id="fig-dmqa2" class="quarto-float quarto-figure quarto-figure-center anchored" data-fig-align="center">
+<figure class="quarto-float quarto-float-fig figure"><div aria-describedby="fig-dmqa2-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="fig/dmqa2.svg" class="img-fluid quarto-figure quarto-figure-center figure-img" style="width:80.0%">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-dmqa2-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3.3: Group-average estimates.
+</figcaption></figure>
+</div>
+<p>So far, we have aggregated unit-level estimates computed on the empirical grid, that is, we have taken averages across the set of 10 units of observation. One alternative approach would be to build a smaller grid of predictors, and to compute estimates directly on that smaller grid. The values in that grid could represent units with particularly interesting features. For example, a medical researcher could be interested in computing estimates for a specific patient profile, between the ages of 18 and 35 with a particular biomarker.<a href="#fn12" class="footnote-ref" id="fnref12" role="doc-noteref"><sup>12</sup></a> Alternatively, the analyst could want to compute an estimate for a typical individual, whose characteristics are exactly average or modal on all dimensions.<a href="#fn13" class="footnote-ref" id="fnref13" role="doc-noteref"><sup>13</sup></a></p>
+<p><a href="#fig-dgmq" class="quarto-xref">Figure&nbsp;<span>3.4</span></a> illustrates this approach. Based on the original data, we create a one-row grid which holds the characteristics of a “typical” or “representative” individual. Then, we use the model to compute an estimate—prediction, comparison, or slope—for that synthetic individual.</p>
+<div id="fig-dgmq" class="quarto-float quarto-figure quarto-figure-center anchored" data-fig-align="center">
+<figure class="quarto-float quarto-float-fig figure"><div aria-describedby="fig-dgmq-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="fig/dgmq.svg" class="img-fluid quarto-figure quarto-figure-center figure-img" style="width:80.0%">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-dgmq-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3.4: Estimates at representative values.
+</figcaption></figure>
+</div>
+<p>The last approach we consider, illustrated by <a href="#fig-dmqa-counter" class="quarto-xref">Figure&nbsp;<span>3.5</span></a>, combines both the grid creation and the aggregation steps. First, we duplicate the entire dataset, and we fix one of the variables at different values in each of the datasets. In <a href="#sec-framework_grid_counterfactual" class="quarto-xref"><span>Section 3.2.5</span></a>, we described this process as creating a counterfactual grid.</p>
+<div id="fig-dmqa-counter" class="quarto-float quarto-figure quarto-figure-center anchored" data-fig-align="center">
+<figure class="quarto-float quarto-float-fig figure"><div aria-describedby="fig-dmqa-counter-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="fig/dmqa_counterfactual.svg" class="img-fluid quarto-figure quarto-figure-center figure-img" style="width:100.0%">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-dmqa-counter-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3.5: Counterfactual average estimates (G-computation).
+</figcaption></figure>
+</div>
+<p>In the top half of the duplicated grid, the categorical variable is set to a single counterfactual value: light gray. In the bottom half of the duplicated grid, the categorical variable is set to a different counterfactual value: gray. Using this grid and the fitted model, we compute estimates for every row. Finally, we marginalize estimates across subgroups defined by the categorical (counterfactual) variable. In <a href="gcomputation.html" class="quarto-xref"><span>Chapter 8</span></a>, we will see that <a href="#fig-dmqa-counter" class="quarto-xref">Figure&nbsp;<span>3.5</span></a> is a visual representation of the G-computation algorithm.</p>
+<p>To sum up, estimands and tests can be defined by focusing on their constituent components: the quantity of interest, predictor grid, aggregation level, uncertainty quantification, and hypothesis testing strategy. Taken together, these components form a flexible framework for data analysis that can be adapted to many scenarios. This conceptual framework is also easy to operationalize via the consistent user interface of the <code>marginaleffects</code> package for <code>R</code> and <code>Python</code>.</p>
+
+
+<div id="refs" class="references csl-bib-body hanging-indent" role="list" style="display: none">
+<div id="ref-AroMil2019" class="csl-entry" role="listitem">
+Aronow, Peter M., and Benjamin T. Miller. 2019. <em>Foundations of Agnostic Statistics</em>. Cambridge University Press. <a href="https://doi.org/10.1017/9781316831762">https://doi.org/10.1017/9781316831762</a>.
+</div>
+<div id="ref-CasBer2024" class="csl-entry" role="listitem">
+Berger, Roger, and George Casella. 2024. <em>Statistical Inference</em>. 2nd ed. CRC Press.
+</div>
+<div id="ref-Hei2022" class="csl-entry" role="listitem">
+Heiss, Andrew. 2022. <em>Marginalia: <span>A</span> Guide to Figuring Out What the Heck Marginal Effects, Marginal Slopes, Average Marginal Effects, Marginal Effects at the Mean, and All These Other Marginal Things Are</em>. <a href="https://doi.org/10.59350/40xaj-4e562">https://doi.org/10.59350/40xaj-4e562</a>.
+</div>
+<div id="ref-emmeans" class="csl-entry" role="listitem">
+Lenth, Russell V. 2024. <em><code>emmeans</code>: Estimated Marginal Means, Aka Least-Squares Means</em>. <a href="https://cran.r-project.org/package=emmeans">https://cran.r-project.org/package=emmeans</a>.
+</div>
+<div id="ref-Was2006" class="csl-entry" role="listitem">
+Wasserman, Larry. 2006. <em>All of Nonparametric Statistics</em>. Springer Texts in Statistics. Springer.
+</div>
+</div>
+</section><section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes"><hr>
+<ol>
+<li id="fn1"><p>A statistical functional is a map from distribution <span class="math inline">\(F\)</span> to a real number or vector.<a href="#fnref1" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn2"><p><span class="math inline">\(\hat{F}_n(x) = \frac{1}{n} \sum_{i=1}^n I(X_i \leq x), \quad \forall x \in \mathbb{R}.\)</span><a href="#fnref2" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn3"><p>See <span class="citation" data-cites="AroMil2019">Aronow and Miller (<a href="bibliography.html#ref-AroMil2019" role="doc-biblioref">2019, sec. 3.3.1</a>)</span> for an informal discussion of those conditions and <span class="citation" data-cites="Was2006">Wasserman (<a href="bibliography.html#ref-Was2006" role="doc-biblioref">2006</a>)</span> for more details.<a href="#fnref3" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn4"><p>The former would match a logit regression and the latter a probit regression.<a href="#fnref4" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn5"><p>In generalized linear models, we could also make predictions on the link scale, rather than the response scale. The <code>marginaleffects</code> package allows both, but it is usually better to use the response scale, because its interpretation is more intuitive.<a href="#fnref5" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn6"><p><a href="challenge.html#sec-challenge_causality" class="quarto-xref"><span>Section 2.1.3</span></a> and <a href="gcomputation.html" class="quarto-xref"><span>Chapter 8</span></a><a href="#fnref6" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn7"><p><a href="challenge.html#sec-goals_estimand" class="quarto-xref"><span>Section 2.2</span></a><a href="#fnref7" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn8"><p>Balanced grids are used by default in the <code>emmeans</code> post-estimation software <span class="citation" data-cites="emmeans">(<a href="bibliography.html#ref-emmeans" role="doc-biblioref">Lenth 2024</a>)</span>.<a href="#fnref8" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn9"><p><a href="predictions.html" class="quarto-xref"><span>Chapter 5</span></a><a href="#fnref9" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn10"><p><a href="comparisons.html" class="quarto-xref"><span>Chapter 6</span></a><a href="#fnref10" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn11"><p><a href="slopes.html" class="quarto-xref"><span>Chapter 7</span></a><a href="#fnref11" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn12"><p><a href="#sec-framework_grid_interesting" class="quarto-xref"><span>Section 3.2.2</span></a><a href="#fnref12" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn13"><p><a href="#sec-framework_grid_representative" class="quarto-xref"><span>Section 3.2.3</span></a><a href="#fnref13" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+</ol></section></main><!-- /main --><script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/marginaleffects\.com");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script><nav class="page-navigation"><div class="nav-page nav-page-previous">
+      <a href="../chapters/challenge.html" class="pagination-link" aria-label="Models and meaning">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Models and meaning</span></span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../chapters/hypothesis.html" class="pagination-link" aria-label="Hypothesis and equivalence tests">
+        <span class="nav-page-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">Hypothesis and equivalence tests</span></span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+
+
+
+</body></html>

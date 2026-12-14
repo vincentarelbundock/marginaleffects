@@ -1,0 +1,2960 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+<meta charset="UTF-8">
+<meta name="generator" content="quarto-1.10.18">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+<title>Slopes (aka Partial derivatives, Marginal Effects, or Trends) – Model to Meaning</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../man/r/hypotheses.html" rel="next">
+<link href="../../man/r/comparisons.html" rel="prev">
+<link href="../../assets/favicon.ico" rel="icon">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-eec68b17241c1efd3eae2de50d816e3e.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-453fb02007eaba8eed002dd1f19ff6d2.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light"><script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script><script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script><script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script><script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+</head>
+<body class="nav-sidebar floating nav-fixed quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top"><nav class="navbar navbar-expand-lg " data-bs-theme="dark"><div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../../assets/marginaleffects_logo.svg" alt="marginaleffects logo" class="navbar-logo light-content"><img src="../../assets/marginaleffects_logo.svg" alt="marginaleffects logo" class="navbar-logo dark-content"></a>
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">Model to Meaning</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+<li class="nav-item">
+    <a class="nav-link active" href="../../bonus/get_started.html" aria-current="page"> 
+<span class="menu-text">Quick start</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-book" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Book</span>
+    </a>
+    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="nav-menu-book">
+<li>
+    <a class="dropdown-item" href="https://www.routledge.com/9781032908724">
+ <span class="dropdown-text">Paper &amp; eBook</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="https://marginaleffects.com/chapters/who.html">
+ <span class="dropdown-text">Web (free)</span></a>
+  </li>  
+    </ul>
+</li>
+  <li class="nav-item">
+    <a class="nav-link" href="https://www.jstatsoft.org/article/view/v111i09"> 
+<span class="menu-text">Article</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../bonus/courses.html"> 
+<span class="menu-text">Courses</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../bonus/help.html"> 
+<span class="menu-text">Help</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/vincentarelbundock/marginaleffects"> <i class="bi bi-github" role="img" aria-label="marginaleffects GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://bsky.app/profile/vincentab.bsky.social"> <i class="bi bi-bluesky" role="img" aria-label="Vincent Arel-Bundock on bluesky">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://fosstodon.org/@vincentab"> <i class="bi bi-mastodon" role="img" aria-label="Vincent Arel-Bundock on mastodon">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://twitter.com/vincentab"> <i class="bi bi-twitter" role="img" aria-label="Vincent Arel-Bundock on twitter">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+</div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+      </div> <!-- /container-fluid -->
+    </nav><nav class="quarto-secondary-nav"><div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../../man/r/predictions.html">Functions (R)</a></li><li class="breadcrumb-item"><a href="../../man/r/slopes.html"><code>slopes</code></a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav></header><!-- content --><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto"><div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Home</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/who.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Who is this book for?</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="false">
+ <span class="menu-text">I: Interpretation</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/challenge.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Models and meaning</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/framework.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Conceptual framework</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="false">
+ <span class="menu-text">II: Quantities and tests</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/hypothesis.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">Hypothesis and equivalence tests</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Predictions</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Counterfactual comparisons</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Slopes</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" role="navigation" aria-expanded="false">
+ <span class="menu-text">III: Case studies</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-3" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/gcomputation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">Causal inference with G-computation</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/experiments.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Experiments</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/interactions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Interactions and polynomials</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/categorical.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">11</span>&nbsp; <span class="chapter-title">Categorical and ordinal outcomes</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/mrp.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">Multilevel regression with poststratification</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/ml.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Machine learning</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/uncertainty.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">14</span>&nbsp; <span class="chapter-title">Uncertainty</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/python.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Appendix II: Python</span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" role="navigation" aria-expanded="false">
+ <span class="menu-text">IV: Case studies (R+Python)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-4" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/get_started.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Quick start</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/plot.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">15</span>&nbsp; <span class="chapter-title">Plots</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/elasticity.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Elasticity</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/interrupted_time_series.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Interrupted Times Series</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" role="navigation" aria-expanded="false">
+ <span class="menu-text">V: Case studies (R)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-5" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/brms.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">Bayes</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/bootstrap.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">19</span>&nbsp; <span class="chapter-title">Bootstrap</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/conjoint.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">20</span>&nbsp; <span class="chapter-title">Conjoint Experiments</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/gam.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">21</span>&nbsp; <span class="chapter-title">GAM</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/grids.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">22</span>&nbsp; <span class="chapter-title">Data grids</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/heterogeneity.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">23</span>&nbsp; <span class="chapter-title">Heterogeneity</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/hypothesis.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">24</span>&nbsp; <span class="chapter-title">Hypothesis Tests</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/ipw.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">25</span>&nbsp; <span class="chapter-title">IPW</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/lme4.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">26</span>&nbsp; <span class="chapter-title">Mixed Effects</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/logit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">27</span>&nbsp; <span class="chapter-title">Logit</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/matching.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">28</span>&nbsp; <span class="chapter-title">Matching</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/mlogit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">29</span>&nbsp; <span class="chapter-title">Multinomial Logit</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/multiple_imputation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">30</span>&nbsp; <span class="chapter-title">Missing Data</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/power.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">31</span>&nbsp; <span class="chapter-title">Power Analysis</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/survival.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">32</span>&nbsp; <span class="chapter-title">Survival Analysis</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/total_marginal_effect.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">33</span>&nbsp; <span class="chapter-title">Total Marginal Effects</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/uncertainty.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">34</span>&nbsp; <span class="chapter-title">Uncertainty</span></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-6" role="navigation" aria-expanded="false">
+ <span class="menu-text">VI: Case studies (Python)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-6" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-6" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/get_started.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Quick start</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/sklearn.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Scikit-learn</span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-7" role="navigation" aria-expanded="false">
+ <span class="menu-text">VII: Miscellaneous</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-7" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-7" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/help.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">35</span>&nbsp; <span class="chapter-title">Help</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/alternative_software.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">36</span>&nbsp; <span class="chapter-title">Alternative Software</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/courses.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">37</span>&nbsp; <span class="chapter-title">Courses</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/extensions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">38</span>&nbsp; <span class="chapter-title">Extensions</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/faq.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">39</span>&nbsp; <span class="chapter-title">FAQ</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/links.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">40</span>&nbsp; <span class="chapter-title">Links</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/meme.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">41</span>&nbsp; <span class="chapter-title">Meme gallery</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/performance.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">42</span>&nbsp; <span class="chapter-title">Performance</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/supported_models.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">43</span>&nbsp; <span class="chapter-title">Supported Models</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/svalues.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">44</span>&nbsp; <span class="chapter-title">S Values</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/tables.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">45</span>&nbsp; <span class="chapter-title">Tables</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/bibliography.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Bibliography</span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-8" role="navigation" aria-expanded="true">
+ <span class="menu-text">Functions (R)</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-8" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-8" class="collapse list-unstyled sidebar-section depth1 show">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/slopes.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text"><code>slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/hypotheses.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>hypotheses</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/inferences.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>inferences</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/datagrid.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>datagrid</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/plot_predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/plot_comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/plot_slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/print.marginaleffects.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>print.marginaleffects</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/get_dataset.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_dataset</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/get_draws.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_draws</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/get_coef.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_coef</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/get_vcov.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_vcov</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/components.marginaleffects.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>components</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/r/prune.marginaleffects.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>prune</code></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-9" role="navigation" aria-expanded="false">
+ <span class="menu-text">Functions (Python)</span></a>
+          <a class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-9" role="navigation" aria-expanded="false" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-9" class="collapse list-unstyled sidebar-section depth1 ">
+<li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/hypotheses.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>hypotheses</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/datagrid.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>datagrid</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/get_dataset.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>get_dataset</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/plot_predictions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_predictions</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/plot_comparisons.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_comparisons</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/plot_slopes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>plot_slopes</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/fit_linearmodels.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>fit_linearmodels</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/fit_sklearn.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>fit_sklearn</code></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../man/python/fit_statsmodels.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><code>fit_statsmodels</code></span></a>
+  </div>
+</li>
+      </ul>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/NEWS_r.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">News (R)</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../bonus/citation.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Citation and License</span></a>
+  </div>
+</li>
+    </ul>
+</div>
+</nav><div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active"><h2 id="toc-title">Table of contents</h2>
+   
+  <ul>
+<li><a href="#description" id="toc-description" class="nav-link active" data-scroll-target="#description">Description</a></li>
+  <li><a href="#usage" id="toc-usage" class="nav-link" data-scroll-target="#usage">Usage</a></li>
+  <li><a href="#arguments" id="toc-arguments" class="nav-link" data-scroll-target="#arguments">Arguments</a></li>
+  <li><a href="#details" id="toc-details" class="nav-link" data-scroll-target="#details">Details</a></li>
+  <li><a href="#value" id="toc-value" class="nav-link" data-scroll-target="#value">Value</a></li>
+  <li><a href="#functions" id="toc-functions" class="nav-link" data-scroll-target="#functions">Functions</a></li>
+  <li><a href="#standard-errors-using-the-delta-method" id="toc-standard-errors-using-the-delta-method" class="nav-link" data-scroll-target="#standard-errors-using-the-delta-method">Standard errors using the delta method</a></li>
+  <li><a href="#model-specific-arguments" id="toc-model-specific-arguments" class="nav-link" data-scroll-target="#model-specific-arguments">Model-Specific Arguments</a></li>
+  <li><a href="#bayesian-posterior-summaries" id="toc-bayesian-posterior-summaries" class="nav-link" data-scroll-target="#bayesian-posterior-summaries">Bayesian posterior summaries</a></li>
+  <li><a href="#equivalence-inferiority-superiority" id="toc-equivalence-inferiority-superiority" class="nav-link" data-scroll-target="#equivalence-inferiority-superiority">Equivalence, Inferiority, Superiority</a></li>
+  <li><a href="#parallel-computation" id="toc-parallel-computation" class="nav-link" data-scroll-target="#parallel-computation">Parallel computation</a></li>
+  <li><a href="#order-of-operations" id="toc-order-of-operations" class="nav-link" data-scroll-target="#order-of-operations">Order of operations</a></li>
+  <li><a href="#global-options" id="toc-global-options" class="nav-link" data-scroll-target="#global-options">Global options</a></li>
+  <li><a href="#types" id="toc-types" class="nav-link" data-scroll-target="#types">Types</a></li>
+  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references">References</a></li>
+  <li><a href="#examples" id="toc-examples" class="nav-link" data-scroll-target="#examples">Examples</a></li>
+  </ul></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../../man/r/predictions.html">Functions (R)</a></li><li class="breadcrumb-item"><a href="../../man/r/slopes.html"><code>slopes</code></a></li></ol></nav><div class="quarto-title">
+<h1 class="title">Slopes (aka Partial derivatives, Marginal Effects, or Trends)</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header><section id="description" class="level3"><h3 class="anchored" data-anchor-id="description">Description</h3>
+<p>Partial derivative of the regression equation with respect to a regressor of interest.</p>
+<ul>
+<li>
+<p><code><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes()</a></code>: unit-level (conditional) estimates.</p>
+</li>
+<li>
+<p><code><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">avg_slopes()</a></code>: average (marginal) estimates.</p>
+</li>
+</ul>
+<p>The <code>newdata</code> argument and the <code><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid()</a></code> function can be used to control where statistics are evaluated in the predictor space: "at observed values", "at the mean", "at representative values", etc.</p>
+<p>See the slopes vignette and package website for worked examples and case studies:</p>
+<ul>
+<li>
+<p><a href="https://marginaleffects.com/chapters/slopes.html">https://marginaleffects.com/chapters/slopes.html</a></p>
+</li>
+<li>
+<p><a href="https://marginaleffects.com/">https://marginaleffects.com/</a></p>
+</li>
+</ul>
+<p>Warning: Slopes and elasticities can only be calculated for continuous numeric variables. The <code><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes()</a></code> functions will automatically revert to <code><a href="https://rdrr.io/pkg/marginaleffects/man/comparisons.html">comparisons()</a></code> for binary or categorical variables.</p>
+</section><section id="usage" class="level3"><h3 class="anchored" data-anchor-id="usage">Usage</h3>
+<pre><code class="language-R">slopes(
+  model,
+  newdata = NULL,
+  variables = NULL,
+  type = NULL,
+  by = FALSE,
+  vcov = TRUE,
+  conf_level = 0.95,
+  slope = "dydx",
+  wts = FALSE,
+  hypothesis = NULL,
+  equivalence = NULL,
+  df = Inf,
+  eps = NULL,
+  numderiv = "fdforward",
+  ...
+)
+
+avg_slopes(
+  model,
+  newdata = NULL,
+  variables = NULL,
+  type = NULL,
+  by = TRUE,
+  vcov = TRUE,
+  conf_level = 0.95,
+  slope = "dydx",
+  wts = FALSE,
+  hypothesis = NULL,
+  equivalence = NULL,
+  df = Inf,
+  eps = NULL,
+  numderiv = "fdforward",
+  ...
+)
+</code></pre>
+</section><section id="arguments" class="level3"><h3 class="anchored" data-anchor-id="arguments">Arguments</h3>
+<table role="presentation">
+<tbody><tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="model">model</code>
+</td>
+<td>
+Model object
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="newdata">newdata</code>
+</td>
+<td>
+<p>Grid of predictor values at which we evaluate the slopes.</p>
+<ul>
+<li>
+<p>Warning: When <code>newdata</code> is <code>NULL</code>, the data is retrieved using <code><a href="https://rdrr.io/pkg/marginaleffects/man/get_modeldata.html">get_modeldata()</a></code>, which may have to extract it from the modeling environment. This can produce unexpected results if the data has been modified, or when called inside <code><a href="https://rdrr.io/r/base/lapply.html">lapply()</a></code>, Shiny apps, or nested functions. To avoid potential issues, consider using <code><a href="https://rdrr.io/pkg/marginaleffects/man/get_modeldata.html">set_modeldata()</a></code> to attach the training data to the model object explicitly.</p>
+</li>
+<li>
+<p><code>NULL</code> (default): Unit-level slopes for each observed value in the dataset (empirical distribution). The dataset is retrieved using <code><a href="https://rdrr.io/pkg/marginaleffects/man/get_modeldata.html">get_modeldata()</a></code>.</p>
+</li>
+<li>
+<p><code><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid()</a></code> call to specify a custom grid of regressors. For example:</p>
+<ul>
+<li>
+<p><code>newdata = datagrid(cyl = c(4, 6))</code>: <code>cyl</code> variable equal to 4 and 6 and other regressors fixed at their means or modes.</p>
+</li>
+<li>
+<p>See the Examples section and the <code><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid()</a></code> documentation.</p>
+</li>
+</ul>
+</li>
+<li>
+<p><code><a href="https://rdrr.io/r/base/subset.html">subset()</a></code> call with a single argument to select a subset of the dataset used to fit the model, ex: <code>newdata = subset(treatment == 1)</code></p>
+</li>
+<li>
+<p><code><a href="https://dplyr.tidyverse.org/reference/filter.html">dplyr::filter()</a></code> call with a single argument to select a subset of the dataset used to fit the model, ex: <code>newdata = filter(treatment == 1)</code></p>
+</li>
+<li>
+<p>string:</p>
+<ul>
+<li>
+<p>"mean": Slopes evaluated when each predictor is held at its mean or mode.</p>
+</li>
+<li>
+<p>"median": Slopes evaluated when each predictor is held at its median or mode.</p>
+</li>
+<li>
+<p>"balanced": Slopes evaluated on a balanced grid with every combination of categories and numeric variables held at their means.</p>
+</li>
+<li>
+<p>"tukey": Slopes evaluated at Tukey’s 5 numbers.</p>
+</li>
+<li>
+<p>"grid": Slopes evaluated on a grid of representative numbers (Tukey’s 5 numbers and unique values of categorical predictors).</p>
+</li>
+</ul>
+</li>
+</ul>
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="variables">variables</code>
+</td>
+<td>
+<p>Focal variables</p>
+<ul>
+<li>
+<p><code>NULL</code>: compute slopes or comparisons for all the variables in the model object (can be slow).</p>
+</li>
+<li>
+<p>Character vector: subset of variables (usually faster).</p>
+</li>
+</ul>
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="type">type</code>
+</td>
+<td>
+string indicates the type (scale) of the predictions used to compute contrasts or slopes. This can differ based on the model type, but will typically be a string such as: "response", "link", "probs", or "zero". When an unsupported string is entered, the model-specific list of acceptable values is returned in an error message. When <code>type</code> is <code>NULL</code>, the first entry in the error message is used by default. See the Type section in the documentation below.
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="by">by</code>
+</td>
+<td>
+<p>Aggregate unit-level estimates (aka, marginalize, average over). Valid inputs:</p>
+<ul>
+<li>
+<p><code>FALSE</code>: return the original unit-level estimates.</p>
+</li>
+<li>
+<p><code>TRUE</code>: aggregate estimates for each term.</p>
+</li>
+<li>
+<p>Character vector of column names in <code>newdata</code> or in the data frame produced by calling the function without the <code>by</code> argument.</p>
+</li>
+<li>
+<p>Data frame with a <code>by</code> column of group labels, and merging columns shared by <code>newdata</code> or the data frame produced by calling the same function without the <code>by</code> argument.</p>
+</li>
+<li>
+<p>See examples below.</p>
+</li>
+<li>
+<p>For more complex aggregations, you can use the <code>FUN</code> argument of the <code><a href="https://rdrr.io/pkg/marginaleffects/man/hypotheses.html">hypotheses()</a></code> function. See that function’s documentation and the Hypothesis Test vignettes on the <code>marginaleffects</code> website.</p>
+</li>
+</ul>
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="vcov">vcov</code>
+</td>
+<td>
+<p>Type of uncertainty estimates to report (e.g., for robust standard errors). Acceptable values:</p>
+<ul>
+<li>
+<p>FALSE: Do not compute standard errors. This can speed up computation considerably.</p>
+</li>
+<li>
+<p>TRUE: Unit-level standard errors using the default <code>vcov(model)</code> variance-covariance matrix.</p>
+</li>
+<li>
+<p>String which indicates the kind of uncertainty estimates to return.</p>
+<ul>
+<li>
+<p>Heteroskedasticity-consistent: <code>“HC”</code>, <code>“HC0”</code>, <code>“HC1”</code>, <code>“HC2”</code>, <code>“HC3”</code>, <code>“HC4”</code>, <code>“HC4m”</code>, <code>“HC5”</code>. See <code><a href="https://rdrr.io/pkg/sandwich/man/vcovHC.html">?sandwich::vcovHC</a></code></p>
+</li>
+<li>
+<p>Heteroskedasticity and autocorrelation consistent: <code>“HAC”</code></p>
+</li>
+<li>
+<p>Unconditional: <code>“unconditional”</code> accounts for sampling variation in the empirical covariate distribution for averaged or aggregated predictions, comparisons, and slopes. Hypotheses applied directly to unit-level effects are rejected. Use <code>vcovUnconditional(cluster = ~cluster)</code> for one-way clustered unconditional inference.</p>
+</li>
+<li>
+<p>Mixed-Models degrees of freedom: "satterthwaite", "kenward-roger"</p>
+</li>
+<li>
+<p>Other: <code>“NeweyWest”</code>, <code>“KernHAC”</code>, <code>“OPG”</code>. See the <code>sandwich</code> package documentation.</p>
+</li>
+<li>
+<p><code>“rsample”</code>, <code>“boot”</code>, <code>“fwb”</code>, or <code>“simulation”</code>: forward the result to <code><a href="https://rdrr.io/pkg/marginaleffects/man/inferences.html">inferences()</a></code> using that method.</p>
+</li>
+</ul>
+</li>
+<li>
+<p>One-sided formula which indicates the name of cluster variables (e.g., <code>~unit_id</code>). This formula is passed to the <code>cluster</code> argument of the <code><a href="https://rdrr.io/pkg/sandwich/man/vcovCL.html">sandwich::vcovCL</a></code> function.</p>
+</li>
+<li>
+<p>Square covariance matrix</p>
+</li>
+<li>
+<p>Function which returns a covariance matrix (e.g., <code>stats::vcov(model)</code>)</p>
+</li>
+</ul>
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="conf_level">conf_level</code>
+</td>
+<td>
+numeric value between 0 and 1. Confidence level to use to build a confidence interval.
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="slope">slope</code>
+</td>
+<td>
+<p>string indicates the type of slope or (semi-)elasticity to compute:</p>
+<ul>
+<li>
+<p>"dydx": dY/dX</p>
+</li>
+<li>
+<p>"eyex": dY/dX * X / Y</p>
+</li>
+<li>
+<p>"eydx": dY/dX / Y</p>
+</li>
+<li>
+<p>"dyex": dY/dX * X</p>
+</li>
+<li>
+<p>Y is the predicted value of the outcome; X is the observed value of the predictor.</p>
+</li>
+</ul>
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="wts">wts</code>
+</td>
+<td>
+<p>logical, string or numeric: weights to use when computing average predictions, contrasts or slopes. These weights only affect the averaging in <code style="white-space: pre;">avg_*()</code> or with the <code>by</code> argument, and not unit-level estimates. See <code><a href="https://rdrr.io/r/stats/weighted.mean.html">?weighted.mean</a></code></p>
+<ul>
+<li>
+<p>string: column name of the weights variable in <code>newdata</code>. When supplying a column name to <code>wts</code>, it is recommended to supply the original data (including the weights variable) explicitly to <code>newdata</code>.</p>
+</li>
+<li>
+<p>numeric: vector of length equal to the number of rows in the original data or in <code>newdata</code> (if supplied).</p>
+</li>
+<li>
+<p>FALSE: Equal weights.</p>
+</li>
+<li>
+<p>TRUE: Extract weights from the fitted object with <code><a href="https://easystats.github.io/insight/reference/find_weights.html">insight::find_weights()</a></code> and use them when taking weighted averages of estimates. Warning: <code>newdata=datagrid()</code> returns a single average weight, which is equivalent to using <code>wts=FALSE</code></p>
+</li>
+</ul>
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="hypothesis">hypothesis</code>
+</td>
+<td>
+<p>specify a hypothesis test or custom contrast using a number , formula, string equation, vector, matrix, or function.</p>
+<ul>
+<li>
+<p>Number: The null hypothesis used in the computation of Z and p (before applying <code>transform</code>).</p>
+</li>
+<li>
+<p>String: Equation to specify linear or non-linear hypothesis tests. Two-tailed tests must include an equal <code>=</code> sign. One-tailed tests must start with <code>&lt;</code> or <code>&gt;</code>. If the terms in <code>coef(object)</code> uniquely identify estimates, they can be used in the formula. Otherwise, use <code>b1</code>, <code>b2</code>, etc. to identify the position of each parameter. The <code style="white-space: pre;">b*</code> wildcard can be used to test hypotheses on all estimates. When the hypothesis string represents a two-sided equation, the <code>estimate</code> column holds the value of the left side minus the right side of the equation. If a named vector is used, the names are used as labels in the output. Examples:</p>
+<ul>
+<li>
+<p><code>hp = drat</code></p>
+</li>
+<li>
+<p><code>hp + drat = 12</code></p>
+</li>
+<li>
+<p><code>b1 + b2 + b3 = 0</code></p>
+</li>
+<li>
+<p><code style="white-space: pre;">b* / b1 = 1</code></p>
+</li>
+<li>
+<p><code style="white-space: pre;">&lt;= 0</code></p>
+</li>
+<li>
+<p><code style="white-space: pre;">&gt;= -3.5</code></p>
+</li>
+<li>
+<p><code>b1 &gt;= 10</code></p>
+</li>
+</ul>
+</li>
+<li>
+<p>Formula: <code>lhs ~ rhs | group</code></p>
+<ul>
+<li>
+<p><code>lhs</code></p>
+<ul>
+<li>
+<p><code>ratio</code> (null = 1)</p>
+</li>
+<li>
+<p><code>difference</code> (null = 0)</p>
+</li>
+<li>
+<p>Leave empty for default value</p>
+</li>
+</ul>
+</li>
+<li>
+<p><code>rhs</code></p>
+<ul>
+<li>
+<p><code>pairwise</code> and <code>revpairwise</code>: pairwise differences between estimates in each row.</p>
+</li>
+<li>
+<p><code>reference</code>: differences between the estimates in each row and the estimate in the first row.</p>
+</li>
+<li>
+<p><code>sequential</code>: difference between an estimate and the estimate in the next row.</p>
+</li>
+<li>
+<p><code>meandev</code>: difference between an estimate and the mean of all estimates.</p>
+</li>
+<li>
+<p><code>meanotherdev</code>: difference between an estimate and the mean of all other estimates, excluding the current one.</p>
+</li>
+<li>
+<p><code>poly</code>: polynomial contrasts, as computed by the <code><a href="https://rdrr.io/r/stats/contrast.html">stats::contr.poly()</a></code> function.</p>
+</li>
+<li>
+<p><code>helmert</code>: Helmert contrasts, as computed by the <code><a href="https://rdrr.io/r/stats/contrast.html">stats::contr.helmert()</a></code> function. Contrast 2nd level to the first, 3rd to the average of the first two, and so on.</p>
+</li>
+<li>
+<p><code>trt_vs_ctrl</code>: difference between the mean of estimates (except the first) and the first estimate.</p>
+</li>
+<li>
+<p><code>I(fun(x))</code>: custom function to manipulate the vector of estimates <code>x</code>. The function <code>fun()</code> can return multiple (potentially named) estimates.</p>
+</li>
+</ul>
+</li>
+<li>
+<p><code>group</code> (optional)</p>
+<ul>
+<li>
+<p>Column name of <code>newdata</code>. Conduct hypothesis tests withing subsets of the data.</p>
+</li>
+</ul>
+</li>
+<li>
+<p>Examples:</p>
+<ul>
+<li>
+<p><code>~ poly</code></p>
+</li>
+<li>
+<p><code>~ sequential | groupid</code></p>
+</li>
+<li>
+<p><code>~ reference</code></p>
+</li>
+<li>
+<p><code>ratio ~ pairwise</code></p>
+</li>
+<li>
+<p><code>difference ~ pairwise | groupid</code></p>
+</li>
+<li>
+<p><code>~ I(x - mean(x)) | groupid</code></p>
+</li>
+<li>
+<p><code style="white-space: pre;">~ I((x) c(a = x[1], b = mean(x[2:3]))) | groupid</code></p>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>
+<p>Matrix or Vector: Each column is a vector of weights. The the output is the dot product between these vectors of weights and the vector of estimates. The matrix can have column names to label the estimates.</p>
+</li>
+<li>
+<p>Function:</p>
+<ul>
+<li>
+<p>Accepts an argument <code>x</code>: object produced by a <code>marginaleffects</code> function or a data frame with column <code>rowid</code> and <code>estimate</code></p>
+</li>
+<li>
+<p>Returns a data frame with columns <code>term</code> and <code>estimate</code> (mandatory) and <code>rowid</code> (optional).</p>
+</li>
+<li>
+<p>The function can also accept optional input arguments: <code>newdata</code>, <code>by</code>, <code>draws</code>.</p>
+</li>
+<li>
+<p>This function approach will not work for Bayesian models or with bootstrapping. In those cases, it is easy to use <code><a href="https://rdrr.io/pkg/marginaleffects/man/get_draws.html">get_draws()</a></code> to extract and manipulate the draws directly.</p>
+</li>
+</ul>
+</li>
+<li>
+<p>See the Examples section below and the vignette: <a href="https://marginaleffects.com/chapters/hypothesis.html">https://marginaleffects.com/chapters/hypothesis.html</a></p>
+</li>
+<li>
+<p>Warning: When calling <code><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">predictions()</a></code> with <code>type=“invlink(link)”</code> (the default in some models), <code>hypothesis</code> is tested and p values are computed on the link scale.</p>
+</li>
+</ul>
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="equivalence">equivalence</code>
+</td>
+<td>
+Numeric vector of length 2: bounds used for the two-one-sided test (TOST) of equivalence, and for the non-inferiority and non-superiority tests. For bayesian models, this report the proportion of posterior draws in the interval and the ROPE. See Details section below.
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="df">df</code>
+</td>
+<td>
+<p>Degrees of freedom used to compute p values and confidence intervals.</p>
+<ul>
+<li>
+<p>A single numeric value between 1 and <code>Inf</code>, or a numeric vector with length equal to the number of rows in the output. When <code>df</code> is <code>Inf</code>, the normal distribution is used. When <code>df</code> is finite, the <code>t</code> distribution is used.</p>
+</li>
+<li>
+<p>"residual": Calls insight::get_df to extract degrees of freedom from the model automatically.</p>
+</li>
+<li>
+<p>"satterthwaite" or "kenward-roger": Use the Satterthwaite or Kenward-Roger approximation to compute degrees of freedom in mixed effects models.</p>
+</li>
+</ul>
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="eps">eps</code>
+</td>
+<td>
+NULL or numeric value which determines the step size to use when calculating numerical derivatives: (f(x+eps)-f(x))/eps. When <code>eps</code> is <code>NULL</code>, the step size is 0.0001 multiplied by the difference between the maximum and minimum values of the variable with respect to which we are taking the derivative. Changing <code>eps</code> may be necessary to avoid numerical problems in certain models.
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="numderiv">numderiv</code>
+</td>
+<td>
+<p>string or list of strings indicating the method to use to for the numeric differentiation used in to compute delta method standard errors.</p>
+<ul>
+<li>
+<p>"fdforward": finite difference method with forward differences (default)</p>
+</li>
+<li>
+<p>"fdcenter": finite difference method with central differences</p>
+</li>
+<li>
+<p>"richardson": Richardson extrapolation method</p>
+</li>
+<li>
+<p>Extra arguments can be specified by passing a list to the <code>numDeriv</code> argument, with the name of the method first and named arguments following, ex: <code>numderiv=list(“fdcenter”, eps = 1e-5)</code>. When an unknown argument is used, <code>marginaleffects</code> prints the list of valid arguments for each method.</p>
+</li>
+</ul>
+</td>
+</tr>
+<tr>
+<td style="white-space: collapse; font-family: monospace; vertical-align: top">
+<code id="...">…</code>
+</td>
+<td>
+Additional arguments are passed to the <code><a href="https://rdrr.io/r/stats/predict.html">predict()</a></code> method supplied by the modeling package.These arguments are particularly useful for mixed-effects or bayesian models (see the online vignettes on the <code>marginaleffects</code> website). Available arguments can vary from model to model, depending on the range of supported arguments by each modeling package. See the "Model-Specific Arguments" section of the <code><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">?slopes</a></code> documentation for a non-exhaustive list of available arguments.
+</td>
+</tr>
+</tbody></table></section><section id="details" class="level3"><h3 class="anchored" data-anchor-id="details">Details</h3>
+<p>A "slope" or "marginal effect" is the partial derivative of the regression equation with respect to a variable in the model. This function uses automatic differentiation to compute slopes for a vast array of models, including non-linear models with transformations (e.g., polynomials). Uncertainty estimates are computed using the delta method.</p>
+<p>Numerical derivatives for the <code>slopes</code> function are calculated using a simple epsilon difference approach: <span class="math inline">\(\partial Y / \partial X = (f(X + \varepsilon/2) - f(X-\varepsilon/2)) / \varepsilon\)</span>, where f is the <code><a href="https://rdrr.io/r/stats/predict.html">predict()</a></code> method associated with the model class, and <span class="math inline">\(\varepsilon\)</span> is determined by the <code>eps</code> argument.</p>
+</section><section id="value" class="level3"><h3 class="anchored" data-anchor-id="value">Value</h3>
+<p>A <code>data.frame</code> with one row per estimate. This data frame is pretty-printed by default, but users can interact with it as a regular data frame, with functions like <code><a href="https://rdrr.io/r/base/nrow.html">nrow()</a></code>, <code><a href="https://rdrr.io/r/utils/head.html">head()</a></code>, <code><a href="https://rdrr.io/r/base/colnames.html">colnames()</a></code>, etc. Values can be extracted using standard <code style="white-space: pre;">[,]</code> or <code>$</code> operators, and manipulated using external packages like <code>dplyr</code> or <code>data.table</code>.</p>
+<p>Columns may include:</p>
+<ul>
+<li>
+<p><code>rowid</code>: row number of the <code>newdata</code> data frame</p>
+</li>
+<li>
+<p><code>group</code>: (optional) value of the grouped outcome (e.g., categorical outcome models)</p>
+</li>
+<li>
+<p><code>term</code>: the focal variable.</p>
+</li>
+<li>
+<p><code>estimate</code>: an estimate of the prediction, counterfactual comparison, or slope.</p>
+</li>
+<li>
+<p><code>std.error</code>: standard errors computed via the delta method.</p>
+</li>
+<li>
+<p><code>p.value</code>: p value associated to the <code>estimate</code> column. The null is determined by the <code>hypothesis</code> argument (0 by default).</p>
+</li>
+<li>
+<p><code>s.value</code>: Shannon information transforms of p values. See the S values vignette at <a href="https://marginaleffects.com">https://marginaleffects.com</a> the marginaleffects website.</p>
+</li>
+<li>
+<p><code>conf.low</code>: lower bound of the confidence (or credible) interval defined by the <code>conf_level</code> argument.</p>
+</li>
+<li>
+<p><code>conf.high</code>: upper bound of the confidence (or credible) interval defined by the <code>conf_level</code> argument.</p>
+</li>
+<li>
+<p><code>predicted_lo</code>: predicted outcome for the "low" value of the focal predictor in a counterfactual comparison.</p>
+</li>
+<li>
+<p><code>predicted_hi</code>: predicted outcome for the "high" value of the focal predictor in a counterfactual comparison.</p>
+</li>
+<li>
+<p><code>p.rope.unconditional</code>: share of posterior draws in the interval specified by the <code>equivalence</code> argument. This is only available for Bayesian models.</p>
+</li>
+<li>
+<p><code>p.rope.conditional</code>: share of posterior draws in the interval specified by the <code>equivalence</code> argument, among draws in the confidence interval. This is only available for Bayesian models.</p>
+</li>
+<li>
+<p><code>rope</code>: share of the posterior draws between <code>conf.low</code> and <code>conf.high</code> that are covered by the interval specified by the <code>equivalence</code> argument.</p>
+</li>
+<li>
+<p><code>statistic.noninf</code>: test statistic for non-inferiority test (when <code>equivalence</code> argument is used).</p>
+</li>
+<li>
+<p><code>statistic.nonsup</code>: test statistic for non-superiority test (when <code>equivalence</code> argument is used).</p>
+</li>
+<li>
+<p><code>p.value.noninf</code>: p-value for non-inferiority test (when <code>equivalence</code> argument is used).</p>
+</li>
+<li>
+<p><code>p.value.nonsup</code>: p-value for non-superiority test (when <code>equivalence</code> argument is used).</p>
+</li>
+<li>
+<p><code>p.value.equiv</code>: p-value for equivalence test using Two One-Sided Tests (TOST) approach (when <code>equivalence</code> argument is used).</p>
+</li>
+</ul>
+<p>See <code><a href="https://rdrr.io/pkg/marginaleffects/man/print.marginaleffects.html">?print.marginaleffects</a></code> for printing options.</p>
+<p>The <code>data.frame</code>s produced by <code>marginaleffects</code> stores an attribute that holds many internal objects, such as the original model, data, and much other information that can be used for post-processing. This information can be inspected using the <code><a href="https://generics.r-lib.org/reference/components.html">components()</a></code> function.</p>
+<p>Warning: The internal attributes retrieved by <code><a href="https://generics.r-lib.org/reference/components.html">components()</a></code> are not considered part of the public API of the package. Their names and contents can change without warning or notice. Users should not rely on them.</p>
+<p>Warning: In some cases, the internal attributes used by <code>marginaleffects()</code> can use up a substantial amount of memory. To clear this data, use the <code><a href="https://generics.r-lib.org/reference/prune.html">prune()</a></code> function or set <code>options(marginaleffects_lean=TRUE)</code>.</p>
+</section><section id="functions" class="level3"><h3 class="anchored" data-anchor-id="functions">Functions</h3>
+<ul>
+<li>
+<p><code><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">avg_slopes()</a></code>: Average slopes</p>
+</li>
+</ul></section><section id="standard-errors-using-the-delta-method" class="level3"><h3 class="anchored" data-anchor-id="standard-errors-using-the-delta-method">Standard errors using the delta method</h3>
+<p>Standard errors for all quantities estimated by <code>marginaleffects</code> can be obtained via the delta method. This requires differentiating a function with respect to the coefficients in the model using a finite difference approach. In some models, the delta method standard errors can be sensitive to various aspects of the numeric differentiation strategy, including the step size. By default, the step size is set to <code>1e-8</code>, or to <code>1e-4</code> times the smallest absolute model coefficient, whichever is largest.</p>
+<p><code>marginaleffects</code> can delegate numeric differentiation to the <code>numDeriv</code> package, which allows more flexibility. To do this, users can pass arguments to the <code><a href="https://rdrr.io/pkg/numDeriv/man/jacobian.html">numDeriv::jacobian</a></code> function through a global option. For example:</p>
+<ul>
+<li>
+<p><code>options(marginaleffects_numDeriv = list(method = “simple”, method.args = list(eps = 1e-6)))</code></p>
+</li>
+<li>
+<p><code>options(marginaleffects_numDeriv = list(method = “Richardson”, method.args = list(eps = 1e-5)))</code></p>
+</li>
+<li>
+<p><code>options(marginaleffects_numDeriv = NULL)</code></p>
+</li>
+</ul>
+<p>See the "Uncertainty" chapter on the <code>marginaleffects</code> website for more details on the computation of standard errors, bootstrapping, and more:</p>
+<p>https://marginaleffects.com/chapters/uncertainty.html</p>
+</section><section id="model-specific-arguments" class="level3"><h3 class="anchored" data-anchor-id="model-specific-arguments">Model-Specific Arguments</h3>
+<p>Some model types allow model-specific arguments to modify the nature of marginal effects, predictions, marginal means, and contrasts. Please report other package-specific <code><a href="https://rdrr.io/r/stats/predict.html">predict()</a></code> arguments on Github so we can add them to the table below.</p>
+<p>https://github.com/vincentarelbundock/marginaleffects/issues</p>
+<table>
+<tbody><tr>
+<td style="text-align: left;">
+Package
+</td>
+<td style="text-align: left;">
+Class
+</td>
+<td style="text-align: left;">
+Argument
+</td>
+<td style="text-align: left;">
+Documentation
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+<code>brms</code>
+</td>
+<td style="text-align: left;">
+<code>brmsfit</code>
+</td>
+<td style="text-align: left;">
+<code>ndraws</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://mc-stan.org/rstantools/reference/posterior_predict.html">brms::posterior_predict()</a></code>
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+</td>
+<td style="text-align: left;">
+</td>
+<td style="text-align: left;">
+<code>re_formula</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://mc-stan.org/rstantools/reference/posterior_predict.html">brms::posterior_predict()</a></code>
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+<code>lme4</code>
+</td>
+<td style="text-align: left;">
+<code>merMod</code>
+</td>
+<td style="text-align: left;">
+<code>re.form</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://rdrr.io/pkg/lme4/man/predict.merMod.html">lme4::predict.merMod()</a></code>
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+</td>
+<td style="text-align: left;">
+</td>
+<td style="text-align: left;">
+<code>allow.new.levels</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://rdrr.io/pkg/lme4/man/predict.merMod.html">lme4::predict.merMod()</a></code>
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+<code>glmmTMB</code>
+</td>
+<td style="text-align: left;">
+<code>glmmTMB</code>
+</td>
+<td style="text-align: left;">
+<code>re.form</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://rdrr.io/pkg/glmmTMB/man/predict.glmmTMB.html">glmmTMB::predict.glmmTMB()</a></code>
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+</td>
+<td style="text-align: left;">
+</td>
+<td style="text-align: left;">
+<code>allow.new.levels</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://rdrr.io/pkg/glmmTMB/man/predict.glmmTMB.html">glmmTMB::predict.glmmTMB()</a></code>
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+</td>
+<td style="text-align: left;">
+</td>
+<td style="text-align: left;">
+<code>zitype</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://rdrr.io/pkg/glmmTMB/man/predict.glmmTMB.html">glmmTMB::predict.glmmTMB()</a></code>
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+<code>mgcv</code>
+</td>
+<td style="text-align: left;">
+<code>bam</code>
+</td>
+<td style="text-align: left;">
+<code>exclude</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://rdrr.io/pkg/mgcv/man/predict.bam.html">mgcv::predict.bam()</a></code>
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+</td>
+<td style="text-align: left;">
+<code>gam</code>
+</td>
+<td style="text-align: left;">
+<code>exclude</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://rdrr.io/pkg/mgcv/man/predict.gam.html">mgcv::predict.gam()</a></code>
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+<code>robustlmm</code>
+</td>
+<td style="text-align: left;">
+<code>rlmerMod</code>
+</td>
+<td style="text-align: left;">
+<code>re.form</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://rdrr.io/pkg/robustlmm/man/predict.rlmerMod.html">robustlmm::predict.rlmerMod()</a></code>
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+</td>
+<td style="text-align: left;">
+</td>
+<td style="text-align: left;">
+<code>allow.new.levels</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://rdrr.io/pkg/robustlmm/man/predict.rlmerMod.html">robustlmm::predict.rlmerMod()</a></code>
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+<code>MCMCglmm</code>
+</td>
+<td style="text-align: left;">
+<code>MCMCglmm</code>
+</td>
+<td style="text-align: left;">
+<code>ndraws</code>
+</td>
+<td style="text-align: left;">
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+<code>sampleSelection</code>
+</td>
+<td style="text-align: left;">
+<code>selection</code>
+</td>
+<td style="text-align: left;">
+<code>part</code>
+</td>
+<td style="text-align: left;">
+<code><a href="https://rdrr.io/pkg/sampleSelection/man/predict.selection.html">sampleSelection::predict.selection()</a></code>
+</td>
+</tr>
+</tbody></table></section><section id="bayesian-posterior-summaries" class="level3"><h3 class="anchored" data-anchor-id="bayesian-posterior-summaries">Bayesian posterior summaries</h3>
+<p>By default, credible intervals in bayesian models are built as equal-tailed intervals. This can be changed to a highest density interval by setting a global option:</p>
+<p><code>options(“marginaleffects_posterior_interval” = “eti”)</code></p>
+<p><code>options(“marginaleffects_posterior_interval” = “hdi”)</code></p>
+<p>By default, the center of the posterior distribution in bayesian models is identified by the median. Users can use a different summary function by setting a global option:</p>
+<p><code>options(“marginaleffects_posterior_center” = “mean”)</code></p>
+<p><code>options(“marginaleffects_posterior_center” = “median”)</code></p>
+<p>When estimates are averaged using the <code>by</code> argument, the <code><a href="https://generics.r-lib.org/reference/tidy.html">tidy()</a></code> function, or the <code><a href="https://rdrr.io/r/base/summary.html">summary()</a></code> function, the posterior distribution is marginalized twice over. First, we take the average <em>across</em> units but <em>within</em> each iteration of the MCMC chain, according to what the user requested in <code>by</code> argument or <code>tidy()/summary()</code> functions. Then, we identify the center of the resulting posterior using the function supplied to the <code>“marginaleffects_posterior_center”</code> option (the median by default).</p>
+</section><section id="equivalence-inferiority-superiority" class="level3"><h3 class="anchored" data-anchor-id="equivalence-inferiority-superiority">Equivalence, Inferiority, Superiority</h3>
+<p><span class="math inline">\(\theta\)</span> is an estimate, <span class="math inline">\(\sigma_\theta\)</span> its estimated standard error, and <span class="math inline">\([a, b]\)</span> are the bounds of the interval supplied to the <code>equivalence</code> argument.</p>
+<p>Non-inferiority:</p>
+<ul>
+<li>
+<p><span class="math inline">\(H_0\)</span>: <span class="math inline">\(\theta \leq a\)</span></p>
+</li>
+<li>
+<p><span class="math inline">\(H_1\)</span>: <span class="math inline">\(\theta &gt; a\)</span></p>
+</li>
+<li>
+<p><span class="math inline">\(t=(\theta - a)/\sigma_\theta\)</span></p>
+</li>
+<li>
+<p>p: Upper-tail probability</p>
+</li>
+</ul>
+<p>Non-superiority:</p>
+<ul>
+<li>
+<p><span class="math inline">\(H_0\)</span>: <span class="math inline">\(\theta \geq b\)</span></p>
+</li>
+<li>
+<p><span class="math inline">\(H_1\)</span>: <span class="math inline">\(\theta &lt; b\)</span></p>
+</li>
+<li>
+<p><span class="math inline">\(t=(\theta - b)/\sigma_\theta\)</span></p>
+</li>
+<li>
+<p>p: Lower-tail probability</p>
+</li>
+</ul>
+<p>Equivalence: Two One-Sided Tests (TOST)</p>
+<ul>
+<li>
+<p>p: Maximum of the non-inferiority and non-superiority p values.</p>
+</li>
+</ul>
+<p>Thanks to Russell V. Lenth for the excellent <code>emmeans</code> package and documentation which inspired this feature.</p>
+</section><section id="parallel-computation" class="level3"><h3 class="anchored" data-anchor-id="parallel-computation">Parallel computation</h3>
+<p>The <code><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes()</a></code> and <code><a href="https://rdrr.io/pkg/marginaleffects/man/comparisons.html">comparisons()</a></code> functions can use parallelism to speed up computation. Operations are parallelized for the computation of standard errors, at the model coefficient level. There is always considerable overhead when using parallel computation, mainly involved in passing the whole dataset to the different processes. Thus, parallel computation is most likely to be useful when the model includes many parameters and the dataset is relatively small.</p>
+<p>Warning: In many cases, parallel processing will not be useful at all.</p>
+<p>To activate parallel computation, users must load the <code>future.apply</code> package, call <code>plan()</code> function, and set a global option.</p>
+<p><code>options(marginaleffects_parallel = TRUE)</code>: parallelize delta method computation of standard errors. <code>options(marginaleffects_parallel_inferences = TRUE)</code>: parallelize <code>“rsample”</code> or <code>“fwb”</code> bootstrap computation in <code><a href="https://rdrr.io/pkg/marginaleffects/man/inferences.html">inferences()</a></code>. <code>options(marginaleffects_parallel_packages = TRUE)</code>: vector of strings with the names of modeling packages used to fit the model, ex: c("survival", "splines")</p>
+<p>For example:</p>
+<div class="sourceCode r">
+<pre>library(future.apply)
+plan("multisession", workers = 4)
+options(marginaleffects_parallel = FALSE)
+options(marginaleffects_parallel_inferences = TRUE)
+options(marginaleffects_parallel_packages = c("survival", "splines"))
+
+slopes(model)
+</pre>
+</div>
+<p>To disable parallelism in <code>marginaleffects</code> altogether, you can set a global option:</p>
+<div class="sourceCode r">
+<pre>options(marginaleffects_parallel = FALSE)
+</pre>
+</div>
+</section><section id="order-of-operations" class="level3"><h3 class="anchored" data-anchor-id="order-of-operations">Order of operations</h3>
+<p>Behind the scenes, the arguments of <code>marginaleffects</code> functions are evaluated in this order:</p>
+<ol>
+<li>
+<p><code>newdata</code></p>
+</li>
+<li>
+<p><code>variables</code></p>
+</li>
+<li>
+<p><code>comparison</code> and <code>slope</code></p>
+</li>
+<li>
+<p><code>by</code></p>
+</li>
+<li>
+<p><code>vcov</code></p>
+</li>
+<li>
+<p><code>hypothesis</code></p>
+</li>
+<li>
+<p><code>transform</code></p>
+</li>
+</ol></section><section id="global-options" class="level3"><h3 class="anchored" data-anchor-id="global-options">Global options</h3>
+<p>The behavior of <code>marginaleffects</code> functions can be modified by setting global options.</p>
+<p>Disable some safety checks and warnings:</p>
+<ul>
+<li>
+<p><code>options(marginaleffects_startup_message = FALSE)</code></p>
+<ul>
+<li>
+<p>Disable the startup message printed on <code><a href="https://marginaleffects.com/">library(marginaleffects)</a></code>.</p>
+</li>
+</ul>
+</li>
+<li>
+<p><code>options(marginaleffects_safe = FALSE)</code></p>
+<ul>
+<li>
+<p>Disable safety checks and warnings.</p>
+</li>
+</ul>
+</li>
+<li>
+<p><code>options(marginaleffects_print_omit = c(“p.value”, “s.value”))</code></p>
+<ul>
+<li>
+<p>Omit some columns from the printed output.</p>
+</li>
+</ul>
+</li>
+</ul>
+<p>Enforce lean return objects, sans information about the original model and data, and other ancillary attributes. Note that this will disable some advanced post-processing features and functions like hypotheses.</p>
+<div class="sourceCode r">
+<pre>options(marginaleffects_lean = TRUE)
+</pre>
+</div>
+<p>Other options:</p>
+<ul>
+<li>
+<p><code>marginaleffects_plot_gray</code>: logical. If <code>TRUE</code>, the default color of the plot is gray. Default is <code>FALSE</code>.</p>
+</li>
+</ul></section><section id="types" class="level3"><h3 class="anchored" data-anchor-id="types">Types</h3>
+<p>The <code>type</code> argument determines the scale of the predictions used to compute quantities of interest with functions from the <code>marginaleffects</code> package. Admissible values for <code>type</code> depend on the model object. When users specify an incorrect value for <code>type</code>, <code>marginaleffects</code> will raise an informative error with a list of valid <code>type</code> values for the specific model object. The first entry in the list in that error message is the default type.</p>
+<p>The <code>invlink(link)</code> is a special type defined by <code>marginaleffects</code>. It is available for some (but not all) models, and only for the <code><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">predictions()</a></code> function. With this link type, we first compute predictions on the link scale, then we use the inverse link function to backtransform the predictions to the response scale. This is useful for models with non-linear link functions as it can ensure that confidence intervals stay within desirable bounds, ex: 0 to 1 for a logit model. Note that an average of estimates with <code>type=“invlink(link)”</code> will not always be equivalent to the average of estimates with <code>type=“response”</code>. This type is default when calling <code><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">predictions()</a></code>. It is available—but not default—when calling <code><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">avg_predictions()</a></code> or <code><a href="https://rdrr.io/pkg/marginaleffects/man/predictions.html">predictions()</a></code> with the <code>by</code> argument.</p>
+<p>Some of the most common <code>type</code> values are:</p>
+<table>
+<tbody><tr>
+<td style="text-align: left;">
+class
+</td>
+<td style="text-align: left;">
+type
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+DirichletRegModel
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+Gam
+</td>
+<td style="text-align: left;">
+invlink(link), response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+Gls
+</td>
+<td style="text-align: left;">
+lp
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+MCMCglmm
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+aft
+</td>
+<td style="text-align: left;">
+surv, haz, cumhaz, density, odds, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+bam
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+bart
+</td>
+<td style="text-align: left;">
+ev, ppd
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+betareg
+</td>
+<td style="text-align: left;">
+response, link, precision, quantile, variance
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+bife
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+bracl
+</td>
+<td style="text-align: left;">
+probs
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+brglmFit
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+brmsfit
+</td>
+<td style="text-align: left;">
+response, link, prediction, average
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+brmultinom
+</td>
+<td style="text-align: left;">
+probs, class
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+clm
+</td>
+<td style="text-align: left;">
+prob, cum.prob, linear.predictor
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+clmm2
+</td>
+<td style="text-align: left;">
+prob
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+clogit
+</td>
+<td style="text-align: left;">
+expected, lp, risk, survival
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+coxph
+</td>
+<td style="text-align: left;">
+survival, expected, lp, risk
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+coxph_weightit
+</td>
+<td style="text-align: left;">
+survival, expected, lp, risk
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+crch
+</td>
+<td style="text-align: left;">
+response, location, scale, density
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+fixest
+</td>
+<td style="text-align: left;">
+invlink(link), response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+flexsurvreg
+</td>
+<td style="text-align: left;">
+survival, response, mean, link, lp, linear, rmst, hazard, cumhaz
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+gam
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+geeglm
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+glimML
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+glm
+</td>
+<td style="text-align: left;">
+invlink(link), response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+glm_weightit
+</td>
+<td style="text-align: left;">
+invlink(link), probs, response, lp, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+glmerMod
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+glmgee
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+glmmPQL
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+glmmTMB
+</td>
+<td style="text-align: left;">
+response, link, conditional, zprob, zlink, disp
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+glmrob
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+glmx
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+gnm
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+hetprob
+</td>
+<td style="text-align: left;">
+pr, xb
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+hurdle
+</td>
+<td style="text-align: left;">
+response, prob, count, zero
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+hxlr
+</td>
+<td style="text-align: left;">
+location, cumprob, scale, density
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+iv_robust
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+ivpml
+</td>
+<td style="text-align: left;">
+pr, xb
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+ivreg
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+lda
+</td>
+<td style="text-align: left;">
+class, posterior
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+lm
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+lm_robust
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+lmerMod
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+lmerModLmerTest
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+lmrob
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+lrm
+</td>
+<td style="text-align: left;">
+fitted, lp, mean
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+mblogit
+</td>
+<td style="text-align: left;">
+response, latent, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+mclogit
+</td>
+<td style="text-align: left;">
+response, latent, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+mhurdle
+</td>
+<td style="text-align: left;">
+E, Ep, p
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+model_fit
+</td>
+<td style="text-align: left;">
+numeric, prob, class
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+multinom
+</td>
+<td style="text-align: left;">
+probs, latent
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+multinom_weightit
+</td>
+<td style="text-align: left;">
+probs, response, mean
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+mvgam
+</td>
+<td style="text-align: left;">
+response, link, expected, detection, latent_N
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+negbin
+</td>
+<td style="text-align: left;">
+invlink(link), response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+nestedLogit
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+ols
+</td>
+<td style="text-align: left;">
+lp
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+oohbchoice
+</td>
+<td style="text-align: left;">
+probability, utility
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+ordinal_weightit
+</td>
+<td style="text-align: left;">
+probs, response, link, lp, mean
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+orm
+</td>
+<td style="text-align: left;">
+fitted, mean, lp
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+polr
+</td>
+<td style="text-align: left;">
+probs
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+rendo.base
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+rlm
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+selection
+</td>
+<td style="text-align: left;">
+response, link, unconditional, conditional
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+speedglm
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+speedlm
+</td>
+<td style="text-align: left;">
+response
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+stanreg
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+survreg
+</td>
+<td style="text-align: left;">
+response, link, quantile
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+svy_vglm
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+svyglm
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+svyolr
+</td>
+<td style="text-align: left;">
+probs
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+tobit
+</td>
+<td style="text-align: left;">
+response, link
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+tobit1
+</td>
+<td style="text-align: left;">
+expvalue, linpred, prob
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+workflow
+</td>
+<td style="text-align: left;">
+numeric, prob, class
+</td>
+</tr>
+<tr>
+<td style="text-align: left;">
+zeroinfl
+</td>
+<td style="text-align: left;">
+response, prob, count, zero
+</td>
+</tr>
+</tbody></table></section><section id="references" class="level3"><h3 class="anchored" data-anchor-id="references">References</h3>
+<ul>
+<li>
+<p>Arel-Bundock V, Greifer N, Heiss A (2024). “How to Interpret Statistical Models Using marginaleffects for R and Python.” <em>Journal of Statistical Software</em>, <em>111</em>(9), 1-32. doi:10.18637/jss.v111.i09 <a href="https://doi.org/10.18637/jss.v111.i09">doi:10.18637/jss.v111.i09</a></p>
+</li>
+<li>
+<p>Arel-Bundock (2026). "Model to Meaning: How to interpret statistical models in R and Python." CRC Press. https://routledge.com/9781032908724</p>
+</li>
+<li>
+<p>Greenland S. 2019. "Valid P-Values Behave Exactly as They Should: Some Misleading Criticisms of P-Values and Their Resolution With S-Values." The American Statistician. 73(S1): 106–114.</p>
+</li>
+<li>
+<p>Cole, Stephen R, Jessie K Edwards, and Sander Greenland. 2020. "Surprise!" American Journal of Epidemiology 190 (2): 191–93. <a href="https://doi.org/10.1093/aje/kwaa136">doi:10.1093/aje/kwaa136</a></p>
+</li>
+<li>
+<p>Hansen SN, Overgaard M (2025). “Variance Estimation for Average Treatment Effects Estimated by G-Computation.” <em>Metrika</em>, <em>88</em>(4), 419–443. <a href="https://doi.org/10.1007/s00184-024-00962-4">doi:10.1007/s00184-024-00962-4</a></p>
+</li>
+</ul></section><section id="examples" class="level3"><h3 class="anchored" data-anchor-id="examples">Examples</h3>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html">library</a></span><span class="op">(</span><span class="st"><a href="https://marginaleffects.com/">"marginaleffects"</a></span><span class="op">)</span></span>
+<span></span>
+<span></span>
+<span><span class="kw"><a href="https://rdrr.io/r/base/library.html">library</a></span><span class="op">(</span><span class="st"><a href="https://marginaleffects.com/">"marginaleffects"</a></span><span class="op">)</span></span>
+<span><span class="co"># Unit-level (conditional) Marginal Effects</span></span>
+<span><span class="va">mod</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/glm.html">glm</a></span><span class="op">(</span><span class="va">am</span> <span class="op">~</span> <span class="va">hp</span> <span class="op">*</span> <span class="va">wt</span>, data <span class="op">=</span> <span class="va">mtcars</span>, family <span class="op">=</span> <span class="va">binomial</span><span class="op">)</span></span>
+<span><span class="va">mfx</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes</a></span><span class="op">(</span><span class="va">mod</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/head.html">head</a></span><span class="op">(</span><span class="va">mfx</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Estimate Std. Error     z Pr(&gt;|z|)   S     2.5 %   97.5 %
+ 0.006989   0.005850 1.195    0.232 2.1 -0.004476 0.018454
+ 0.016403   0.012294 1.334    0.182 2.5 -0.007692 0.040499
+ 0.002832   0.003769 0.751    0.453 1.1 -0.004556 0.010220
+ 0.001934   0.002441 0.792    0.428 1.2 -0.002850 0.006717
+ 0.002991   0.003212 0.931    0.352 1.5 -0.003304 0.009287
+ 0.000148   0.000321 0.459    0.646 0.6 -0.000482 0.000777
+
+Term: hp
+Type: response
+Comparison: dY/dX</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="co"># Average Marginal Effect (AME)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">avg_slopes</a></span><span class="op">(</span><span class="va">mod</span>, by <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Term Estimate Std. Error     z Pr(&gt;|z|)   S    2.5 %   97.5 %
+   hp  0.00265     0.0021  1.26  0.20722 2.3 -0.00147  0.00678
+   wt -0.43571     0.1434 -3.04  0.00238 8.7 -0.71678 -0.15463
+
+Type: response
+Comparison: dY/dX</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="co"># Marginal Effect at the Mean (MEM)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes</a></span><span class="op">(</span><span class="va">mod</span>, newdata <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Term Estimate Std. Error     z Pr(&gt;|z|)   S    2.5 % 97.5 %
+   hp   0.0086     0.0083  1.04    0.300 1.7 -0.00767 0.0249
+   wt  -1.7652     1.5717 -1.12    0.261 1.9 -4.84567 1.3152
+
+Type: response
+Comparison: dY/dX</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="co"># Marginal Effect at User-Specified Values</span></span>
+<span><span class="co"># Variables not explicitly included in `datagrid()` are held at their means</span></span>
+<span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes</a></span><span class="op">(</span><span class="va">mod</span>, newdata <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span>hp <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="fl">100</span>, <span class="fl">110</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Term  hp Estimate Std. Error      z Pr(&gt;|z|)   S    2.5 %  97.5 %
+   hp 100  0.00117     0.0017  0.684    0.494 1.0 -0.00217 0.00451
+   hp 110  0.00189     0.0024  0.788    0.431 1.2 -0.00282 0.00660
+   wt 100 -0.19499     0.2993 -0.651    0.515 1.0 -0.78161 0.39163
+   wt 110 -0.33208     0.4296 -0.773    0.439 1.2 -1.17399 0.50983
+
+Type: response
+Comparison: dY/dX</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="co"># Group-Average Marginal Effects (G-AME)</span></span>
+<span><span class="co"># Calculate marginal effects for each observation, and then take the average</span></span>
+<span><span class="co"># marginal effect within each subset of observations with different observed</span></span>
+<span><span class="co"># values for the `cyl` variable:</span></span>
+<span><span class="va">mod2</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/lm.html">lm</a></span><span class="op">(</span><span class="va">mpg</span> <span class="op">~</span> <span class="va">hp</span> <span class="op">*</span> <span class="va">cyl</span>, data <span class="op">=</span> <span class="va">mtcars</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">avg_slopes</a></span><span class="op">(</span><span class="va">mod2</span>, variables <span class="op">=</span> <span class="st">"hp"</span>, by <span class="op">=</span> <span class="st">"cyl"</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ cyl Estimate Std. Error      z Pr(&gt;|z|)   S   2.5 %  97.5 %
+   4  -0.0917     0.0353 -2.596  0.00942 6.7 -0.1610 -0.0225
+   6  -0.0523     0.0204 -2.561  0.01044 6.6 -0.0923 -0.0123
+   8  -0.0128     0.0143 -0.891  0.37280 1.4 -0.0409  0.0153
+
+Term: hp
+Type: response
+Comparison: dY/dX</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="co"># Marginal Effects at User-Specified Values (counterfactual)</span></span>
+<span><span class="co"># Variables not explicitly included in `datagrid()` are held at their</span></span>
+<span><span class="co"># original values, and the whole dataset is duplicated once for each</span></span>
+<span><span class="co"># combination of the values in `datagrid()`</span></span>
+<span><span class="va">mfx</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes</a></span><span class="op">(</span><span class="va">mod</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/datagrid.html">datagrid</a></span><span class="op">(</span></span>
+<span>        hp <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="fl">100</span>, <span class="fl">110</span><span class="op">)</span>,</span>
+<span>        grid_type <span class="op">=</span> <span class="st">"counterfactual"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/head.html">head</a></span><span class="op">(</span><span class="va">mfx</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+  hp Estimate Std. Error     z Pr(&gt;|z|)   S     2.5 %   97.5 %
+ 100 0.012042   0.009945 1.211    0.226 2.1 -0.007450 0.031535
+ 100 0.014156   0.010510 1.347    0.178 2.5 -0.006443 0.034754
+ 100 0.001566   0.002198 0.713    0.476 1.1 -0.002741 0.005873
+ 100 0.001190   0.001731 0.687    0.492 1.0 -0.002203 0.004582
+ 100 0.000145   0.000320 0.454    0.650 0.6 -0.000482 0.000773
+ 100 0.000120   0.000273 0.440    0.660 0.6 -0.000415 0.000655
+
+Term: hp
+Type: response
+Comparison: dY/dX</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="co"># Heteroskedasticity robust standard errors</span></span>
+<span><span class="va">mfx</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes</a></span><span class="op">(</span><span class="va">mod</span>, vcov <span class="op">=</span> <span class="fu">sandwich</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/sandwich/man/vcovHC.html">vcovHC</a></span><span class="op">(</span><span class="va">mod</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/head.html">head</a></span><span class="op">(</span><span class="va">mfx</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Estimate Std. Error     z Pr(&gt;|z|)   S     2.5 %   97.5 %
+ 0.006989   0.009048 0.772    0.440 1.2 -0.010744 0.024723
+ 0.016403   0.012424 1.320    0.187 2.4 -0.007948 0.040755
+ 0.002832   0.004879 0.580    0.562 0.8 -0.006732 0.012395
+ 0.001934   0.002034 0.951    0.342 1.5 -0.002053 0.005920
+ 0.002991   0.002927 1.022    0.307 1.7 -0.002745 0.008728
+ 0.000148   0.000234 0.629    0.529 0.9 -0.000312 0.000607
+
+Term: hp
+Type: response
+Comparison: dY/dX</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="co"># hypothesis test: is the `hp` marginal effect at the mean equal to the `drat` marginal effect</span></span>
+<span><span class="va">mod</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/lm.html">lm</a></span><span class="op">(</span><span class="va">mpg</span> <span class="op">~</span> <span class="va">wt</span> <span class="op">+</span> <span class="va">drat</span>, data <span class="op">=</span> <span class="va">mtcars</span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes</a></span><span class="op">(</span></span>
+<span>    <span class="va">mod</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="st">"mean"</span>,</span>
+<span>    hypothesis <span class="op">=</span> <span class="st">"wt = drat"</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Hypothesis Estimate Std. Error     z Pr(&gt;|z|)    S 2.5 % 97.5 %
+    wt=drat    -6.23       1.05 -5.92   &lt;0.001 28.2 -8.29  -4.16
+
+Type: response</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="co"># same hypothesis test using row indices</span></span>
+<span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes</a></span><span class="op">(</span></span>
+<span>    <span class="va">mod</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="st">"mean"</span>,</span>
+<span>    hypothesis <span class="op">=</span> <span class="st">"b1 - b2 = 0"</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Hypothesis Estimate Std. Error    z Pr(&gt;|z|)    S 2.5 % 97.5 %
+    b1-b2=0     6.23       1.05 5.92   &lt;0.001 28.2  4.16   8.29
+
+Type: response</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="co"># same hypothesis test using numeric vector of weights</span></span>
+<span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes</a></span><span class="op">(</span></span>
+<span>    <span class="va">mod</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="st">"mean"</span>,</span>
+<span>    hypothesis <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="op">-</span><span class="fl">1</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+ Estimate Std. Error    z Pr(&gt;|z|)    S 2.5 % 97.5 %
+     6.23       1.05 5.92   &lt;0.001 28.2  4.16   8.29
+
+Term: custom
+Type: response</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="downlit sourceCode r code-with-copy"><code class="sourceCode R"><span><span class="co"># two custom contrasts using a matrix of weights</span></span>
+<span><span class="va">lc</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html">matrix</a></span><span class="op">(</span></span>
+<span>    <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span></span>
+<span>        <span class="fl">1</span>, <span class="op">-</span><span class="fl">1</span>,</span>
+<span>        <span class="fl">2</span>, <span class="fl">3</span><span class="op">)</span>,</span>
+<span>    ncol <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/colnames.html">colnames</a></span><span class="op">(</span><span class="va">lc</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html">c</a></span><span class="op">(</span><span class="st">"Contrast A"</span>, <span class="st">"Contrast B"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/pkg/marginaleffects/man/slopes.html">slopes</a></span><span class="op">(</span></span>
+<span>    <span class="va">mod</span>,</span>
+<span>    newdata <span class="op">=</span> <span class="st">"mean"</span>,</span>
+<span>    hypothesis <span class="op">=</span> <span class="va">lc</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+       Term Estimate Std. Error     z Pr(&gt;|z|)    S  2.5 % 97.5 %
+ Contrast A     6.23       1.05  5.92   &lt;0.001 28.2   4.16   8.29
+ Contrast B   -11.46       4.92 -2.33   0.0197  5.7 -21.10  -1.83
+
+Type: response</code></pre>
+</div>
+</div>
+
+
+</section></main><!-- /main --><script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/marginaleffects\.com");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script><nav class="page-navigation"><div class="nav-page nav-page-previous">
+      <a href="../../man/r/comparisons.html" class="pagination-link" aria-label="`comparisons`">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><code>comparisons</code></span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../../man/r/hypotheses.html" class="pagination-link" aria-label="`hypotheses`">
+        <span class="nav-page-text"><code>hypotheses</code></span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+
+
+
+</body></html>
