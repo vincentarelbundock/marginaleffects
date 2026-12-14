@@ -186,6 +186,12 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         newdata <- data.table::copy(newdata)
     }
 
+    if ("marginaleffects_wts_internal" %in% mfx@variable_names_predictors) {
+        stop_sprintf(
+            "The predictor `marginaleffects_wts_internal` is reserved for averaging weights. Rename the predictor and refit the model."
+        )
+    }
+
     # Add weights column if needed
     newdata <- add_wts_column(wts, newdata, model)
 
@@ -218,6 +224,9 @@ add_wts_column <- function(wts, newdata, model) {
     # multivariate outcomes and the like. We need to track which row matches
     # which.
     if (isFALSE(wts)) {
+        if ("marginaleffects_wts_internal" %in% colnames(newdata)) {
+            newdata[["marginaleffects_wts_internal"]] <- NULL
+        }
         return(newdata)
     }
 
