@@ -186,6 +186,18 @@ inferences <- function(
         )
     )
 
+    if (is.null(estimator) && inherits(mfx@model, "sdmTMB") && method %in% c("boot", "rsample", "fwb")) {
+        if (sdmTMB_has_weights(mfx@model)) {
+            stop_sprintf('`inferences(method = "%s")` does not support `sdmTMB` models fitted with `weights`.', method)
+        }
+        if (!sdmTMB_no_spatial(mfx@model)) {
+            warn_once(
+                "Row or weight bootstraps can give misleading intervals for models with spatial or spatiotemporal fields. Validate the resampling design before interpreting the results.",
+                "marginaleffects_warning_sdmTMB_bootstrap"
+            )
+        }
+    }
+
     # the bootstrap resamples the fitted rows, unless the user supplies data
     modeldata_rows <- FALSE
     if (is.null(data_train)) {

@@ -118,15 +118,28 @@ sdmTMB_check_vcov_se <- function(model) {
     families <- sdmTMB_families(model)
     if (any(grepl("_mix$", families))) {
         stop_sprintf(
-            'Standard errors are unavailable for the `%s` family, because its predictions depend on mixture parameters that `vcov()` does not cover. Set `vcov = FALSE`, or use `vcov = "boot"`.',
-            families[grepl("_mix$", families)][1]
+            'Standard errors are unavailable for the `%s` family, because its predictions depend on mixture parameters that `vcov()` does not cover. Use %s.',
+            families[grepl("_mix$", families)][1],
+            sdmTMB_vcov_alternatives(model)
         )
     }
     if (isTRUE(model$reml)) {
-        stop_sprintf('Standard errors are unavailable for `sdmTMB` models fitted with `reml = TRUE`, because `vcov()` has no fixed-effect block. Set `vcov = FALSE`, use `vcov = "boot"`, or refit with `reml = FALSE`.')
+        stop_sprintf(
+            'Standard errors are unavailable for `sdmTMB` models fitted with `reml = TRUE`, because `vcov()` has no fixed-effect block. Use %s. You can also refit with `reml = FALSE`.',
+            sdmTMB_vcov_alternatives(model)
+        )
+    }
+    if (sum(colnames(model$sd_report$cov.fixed) == "b_j", na.rm = TRUE) != length(model$parlist$b_j)) {
+        stop_sprintf(
+            'Standard errors are unavailable because the `sdmTMB` covariance matrix does not cover all fixed-effect coefficients. This can happen when coefficients are profiled or mapped. Use %s.',
+            sdmTMB_vcov_alternatives(model)
+        )
     }
     if (isTRUE(model$threshold_function > 0)) {
-        stop_sprintf('Standard errors are unavailable for `sdmTMB` models with `breakpt()` or `logistic()` terms, because `coef()` includes threshold parameters that `vcov()` omits. Set `vcov = FALSE`, or use `vcov = "boot"`.')
+        stop_sprintf(
+            'Standard errors are unavailable for `sdmTMB` models with `breakpt()` or `logistic()` terms, because `coef()` includes threshold parameters that `vcov()` omits. Use %s.',
+            sdmTMB_vcov_alternatives(model)
+        )
     }
     if (isFALSE(model$pos_def_hessian)) {
         warn_once(
@@ -140,6 +153,18 @@ sdmTMB_check_vcov_se <- function(model) {
 
 sdmTMB_no_spatial <- function(model) {
     isTRUE(as.logical(model$tmb_data$no_spatial))
+}
+
+sdmTMB_has_weights <- function(model) {
+    any(model$tmb_data$weights_i != 1)
+}
+
+sdmTMB_vcov_alternatives <- function(model) {
+    if (sdmTMB_no_spatial(model) && !sdmTMB_has_weights(model)) {
+        '`vcov = FALSE` or `vcov = "boot"`'
+    } else {
+        '`vcov = FALSE`'
+    }
 }
 
 
@@ -264,8 +289,9 @@ get_predict.sdmTMB <- function(
     response_only <- intersect(families, c("truncated_nbinom1", "truncated_nbinom2", "ordbeta"))
     if (type == "response" && length(response_only) > 0 && isTRUE(attr(model, "marginaleffects_sdmTMB_se"))) {
         stop_sprintf(
-            'Standard errors on the response scale are unavailable for the `%s` family, because its mean depends on parameters that `vcov()` does not cover. Use `type = "link"`, `vcov = FALSE`, or `vcov = "boot"`.',
-            response_only[1]
+            'Standard errors on the response scale are unavailable for the `%s` family, because its mean depends on parameters that `vcov()` does not cover. Use `type = "link"` for link-scale errors or use %s.',
+            response_only[1],
+            sdmTMB_vcov_alternatives(model)
         )
     }
 
