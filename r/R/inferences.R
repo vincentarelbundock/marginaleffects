@@ -186,16 +186,11 @@ inferences <- function(
         )
     )
 
-    if (is.null(estimator) && inherits(mfx@model, "sdmTMB") && method %in% c("boot", "rsample", "fwb")) {
-        if (sdmTMB_has_weights(mfx@model)) {
-            stop_sprintf('`inferences(method = "%s")` does not support `sdmTMB` models fitted with `weights`.', method)
-        }
-        if (!sdmTMB_no_spatial(mfx@model)) {
-            warn_once(
-                "Row or weight bootstraps can give misleading intervals for models with spatial or spatiotemporal fields. Validate the resampling design before interpreting the results.",
-                "marginaleffects_warning_sdmTMB_bootstrap"
-            )
-        }
+    if (
+        is.null(estimator) && inherits(mfx@model, "sdmTMB") &&
+        method %in% c("boot", "rsample", "fwb") && sdmTMB_has_weights(mfx@model)
+    ) {
+        stop_sprintf('`inferences(method = "%s")` does not support `sdmTMB` models fitted with `weights`.', method)
     }
 
     # the bootstrap resamples the fitted rows, unless the user supplies data
@@ -224,6 +219,9 @@ inferences <- function(
 
     if (coxph_has_sparse_frailty(mfx@model)) {
         stop_sprintf("Sparse frailty models support point estimates only.")
+    }
+    if (inherits(mfx@model, "sdmTMB")) {
+        sdmTMB_check_inferences(mfx@model, method)
     }
 
     if (inherits(mfx@model, c("Learner", "model_fit", "workflow"))) {

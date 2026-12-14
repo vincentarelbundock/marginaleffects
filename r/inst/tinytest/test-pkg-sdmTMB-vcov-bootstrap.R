@@ -41,9 +41,9 @@ fit <- sdmTMB::sdmTMB(
     spatial = "on"
 )
 out <- avg_predictions(fit, vcov = FALSE)
-old_options <- options(marginaleffects_safe = TRUE, marginaleffects_warning_sdmTMB_bootstrap = TRUE)
+old_options <- options(marginaleffects_safe = TRUE)
 expect_warning(
     inferences(out, method = "boot", R = 6),
-    pattern = "spatial or spatiotemporal fields"
+    pattern = "spatial or spatiotemporal random fields"
 )
 options(old_options)
