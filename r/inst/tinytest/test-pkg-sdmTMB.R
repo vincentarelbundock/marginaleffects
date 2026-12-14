@@ -416,3 +416,122 @@ m_bp <- sdmTMB::sdmTMB(
     spatial = "off"
 )
 expect_error(predictions(m_bp, newdata = dat[1:2, ]), pattern = "breakpt")
+
+
+# Regression tests from the review of #1801 -----------------------------------
+collect_warnings <- function(expr) {
+    out <- character()
+    withCallingHandlers(expr, warning = function(w) {
+        out <<- c(out, conditionMessage(w))
+        invokeRestart("muffleWarning")
+    })
+    out
+}
+
+set.seed(48103)
+dg <- data.frame(x = 1:60, g = factor(rep(1:10, each = 6)), o = 0)
+dg$y <- 2 + dg$x * 0.1 + rep(rnorm(10), each = 6) + rnorm(60)
+m_ns <- sdmTMB::sdmTMB(y ~ x, data = dg, spatial = "off")
+
+# simulation-based inference cannot bypass the guards
+p <- predictions(m_mix, newdata = pos[1:2, ], type = "link", vcov = FALSE)
+expect_error(inferences(p, method = "simulation", R = 20), pattern = "mixture")
+p <- predictions(m_tnb, newdata = cnt[1:3, ], vcov = FALSE)
+expect_error(inferences(p, method = "simulation", R = 20), pattern = "truncated_nbinom2")
+p <- predictions(m_tnb, newdata = cnt[1:3, ], type = "link", vcov = FALSE)
+expect_false(anyNA(inferences(p, method = "simulation", R = 20)$conf.low))
+
+# the bootstrap is suggested only for models without random fields
+expect_error(predictions(m_mix, newdata = pos[1:2, ]), pattern = "bootstrap")
+msg <- tryCatch(predictions(m_reml, newdata = dat[1:2, ]), error = conditionMessage)
+expect_false(grepl("bootstrap", msg))
+
+# resampling warns when the model has random fields
+op <- options(marginaleffects_safe = TRUE)
+w <- collect_warnings(inferences(avg_predictions(m1, type = "link", vcov = FALSE), method = "boot", R = 2))
+expect_true(any(grepl("random fields", w)))
+w <- collect_warnings(inferences(avg_predictions(m_ns, vcov = FALSE), method = "boot", R = 2))
+expect_false(any(grepl("random fields", w)))
+options(op)
+
+# models without spatial fields refit and predict without coordinates
+b <- inferences(avg_predictions(m_ns, vcov = FALSE), method = "boot", R = 5)
+expect_false(anyNA(b$conf.low))
+p <- suppressWarnings(predictions(m_ns, newdata = dg[1:2, c("x", "y")], re_form = "all"))
+expect_equivalent(p$estimate, predict(m_ns, newdata = dg[1:2, ], re_form = NULL)$est)
+
+# weights: fwb refuses them, and refits explain why
+dg$w <- rep(c(1, 10), each = 30)
+m_w <- sdmTMB::sdmTMB(y ~ x, data = dg, spatial = "off", weights = dg$w)
+expect_error(inferences(predictions(m_w, newdata = dg[1, ], vcov = FALSE), method = "fwb", R = 5), pattern = "weights")
+expect_error(inferences(avg_predictions(m_w, vcov = FALSE), method = "boot", R = 5), pattern = "weights")
+
+# barrier meshes cannot be rebuilt on new rows
+m_bar <- m1
+m_bar$spde$spde_barrier <- list()
+expect_error(marginaleffects:::refit(avg_predictions(m_bar, vcov = FALSE), data = dat), pattern = "barrier")
+
+# offsets: a zero training offset, and a column name held in a variable
+m_o0 <- sdmTMB::sdmTMB(y ~ x, data = dg, spatial = "off", offset = "o")
+nd <- transform(dg[1:3, ], o = 1:3)
+expect_equivalent(predictions(m_o0, newdata = nd)$estimate, predict(m_o0, newdata = nd, offset = nd$o)$est)
+dg$o2 <- seq(0, 1, length.out = 60)^2
+off_col <- "o2"
+m_ov <- sdmTMB::sdmTMB(y ~ x, data = dg, spatial = "off", offset = off_col)
+nd <- transform(dg[1:3, ], o2 = 1:3)
+expect_equivalent(predictions(m_ov, newdata = nd)$estimate, predict(m_ov, newdata = nd, offset = nd$o2)$est)
+
+# IID random intercepts, and typed `NA`
+m_iid <- sdmTMB::sdmTMB(y ~ x + (1 | g), data = dg, spatial = "off")
+p_in <- predictions(m_iid, newdata = dg[1:3, ], re_form_iid = "all", vcov = FALSE)
+expect_equivalent(p_in$estimate, predict(m_iid, newdata = dg[1:3, ], re_form_iid = NULL)$est)
+p_out <- predictions(m_iid, newdata = dg[1:3, ], re_form_iid = NA_real_)
+expect_equivalent(p_out$estimate, predict(m_iid, newdata = dg[1:3, ], re_form_iid = NA)$est)
+expect_true(max(abs(p_in$estimate - p_out$estimate)) > 0.1)
+
+# time: `extra_time` values are valid, fractional labels are not
+dg$t <- rep(c(1L, 3L), 30)
+m_xt <- suppressWarnings(sdmTMB::sdmTMB(
+    y ~ x + t,
+    data = dg,
+    time = "t",
+    spatial = "off",
+    spatiotemporal = "off",
+    extra_time = 2L
+))
+nd <- transform(dg[1:3, ], t = 2L)
+expect_equivalent(predictions(m_xt, newdata = nd)$estimate, predict(m_xt, newdata = nd, re_form = NA)$est)
+expect_error(predictions(m_xt, newdata = transform(dg[1:3, ], t = c("1.9", "3.1", "1.1"))), pattern = "time variable")
+
+# a time column of another class when time is not a predictor
+nd <- datagrid(fyear = "2011", model = m4)
+p_chr <- predictions(m4, newdata = transform(nd, year = "2011"), type = "link")
+p_int <- predictions(m4, newdata = transform(nd, year = 2011L), type = "link")
+expect_equivalent(p_chr$estimate, p_int$estimate)
+
+# the TMB backend
+m_tmb <- sdmTMB::sdmTMB(
+    density ~ depth_scaled + fsex,
+    data = dat,
+    mesh = mesh,
+    family = sdmTMB::tweedie(link = "log"),
+    spatial = "on",
+    control = sdmTMB::sdmTMBcontrol(backend = "tmb")
+)
+p <- predictions(m_tmb, newdata = dat[1:3, ], type = "link")
+ref <- predict(m_tmb, newdata = dat[1:3, ], re_form = NA, se_fit = TRUE)
+expect_equivalent(p$estimate, ref$est, tolerance = 1e-5)
+expect_equivalent(p$std.error, ref$est_se, tolerance = 1e-3)
+
+# `time_varying` coefficients
+m_tv <- sdmTMB::sdmTMB(
+    density ~ 1,
+    time_varying = ~ 0 + depth_scaled,
+    data = dat_st,
+    mesh = mesh_st,
+    time = "year",
+    family = sdmTMB::tweedie(link = "log"),
+    spatial = "off",
+    spatiotemporal = "off"
+)
+expect_error(predictions(m_tv), pattern = "time_varying")
