@@ -1,6 +1,12 @@
 inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", mfx = NULL, ...) {
     insight::check_if_installed("fwb", minimum_version = "0.5.0")
 
+    # `stats::weights()` returns `NULL` for sdmTMB, so the refits would drop
+    # the model weights.
+    if (inherits(mfx@model, "sdmTMB") && any(mfx@model$tmb_data$weights_i != 1)) {
+        stop_sprintf('`inferences(method = "fwb")` does not support `sdmTMB` models fitted with `weights`.')
+    }
+
     out <- x
     expected <- estimate_row_keys(x)
     call_mfx <- mfx@call

@@ -38,18 +38,8 @@ sanitize_model_specific.sdmTMB <- function(model, vcov = TRUE, ...) {
     # Standard errors from `coef()` and `vcov()`: the delta method and
     # simulation. The bootstrap refits the model instead.
     se_from_vcov <- !isFALSE(vcov) && !isTRUE(checkmate::check_choice(vcov, c("rsample", "boot", "fwb")))
-    families <- sdmTMB_families(model)
-    if (se_from_vcov && any(grepl("_mix$", families))) {
-        stop_sprintf(
-            'Standard errors are unavailable for the `%s` family, because its predictions depend on mixture parameters that `vcov()` does not cover. Set `vcov = FALSE`, or use `vcov = "boot"`.',
-            families[grepl("_mix$", families)][1]
-        )
-    }
-    if (se_from_vcov && isTRUE(model$reml)) {
-        stop_sprintf('Standard errors are unavailable for `sdmTMB` models fitted with `reml = TRUE`, because `vcov()` has no fixed-effect block. Set `vcov = FALSE`, use `vcov = "boot"`, or refit with `reml = FALSE`.')
-    }
-    if (se_from_vcov && isTRUE(model$threshold_function > 0)) {
-        stop_sprintf('Standard errors are unavailable for `sdmTMB` models with `breakpt()` or `logistic()` terms, because `coef()` includes threshold parameters that `vcov()` omits. Set `vcov = FALSE`, or use `vcov = "boot"`.')
+    if (se_from_vcov) {
+        sdmTMB_check_vcov_se(model)
     }
 
     # `NULL` cannot travel through `...` because `utils::modifyList()` drops it,
@@ -109,11 +99,47 @@ sanitize_model_specific.sdmTMB <- function(model, vcov = TRUE, ...) {
 # projection matrix belongs to the rows of the original data, so the mesh is
 # rebuilt on the new rows from the same triangulation.
 update_sdmTMB_data <- function(model, data) {
-    if (is.null(model$spde$mesh)) {
+    if ("spde_barrier" %in% names(model$spde)) {
+        stop_sprintf("Refitting `sdmTMB` models with a barrier mesh is not supported, because the rebuilt mesh would lose the barrier.")
+    }
+    # Without spatial fields, sdmTMB uses a placeholder mesh and no coordinates.
+    if (is.null(model$spde$mesh) || sdmTMB_no_spatial(model)) {
         return(stats::update(model, data = data))
     }
     mesh <- sdmTMB::make_mesh(data, xy_cols = model$spde$xy_cols, mesh = model$spde$mesh)
     stats::update(model, data = data, mesh = mesh)
+}
+
+
+# Models whose standard errors cannot come from `coef()` and `vcov()`. Called
+# by the sanitizer and by `set_coef()`, because `inferences(method =
+# "simulation")` re-evaluates the call with `vcov = FALSE`.
+sdmTMB_check_vcov_se <- function(model) {
+    families <- sdmTMB_families(model)
+    if (any(grepl("_mix$", families))) {
+        stop_sprintf(
+            'Standard errors are unavailable for the `%s` family, because its predictions depend on mixture parameters that `vcov()` does not cover. Set `vcov = FALSE`, or use `vcov = "boot"`.',
+            families[grepl("_mix$", families)][1]
+        )
+    }
+    if (isTRUE(model$reml)) {
+        stop_sprintf('Standard errors are unavailable for `sdmTMB` models fitted with `reml = TRUE`, because `vcov()` has no fixed-effect block. Set `vcov = FALSE`, use `vcov = "boot"`, or refit with `reml = FALSE`.')
+    }
+    if (isTRUE(model$threshold_function > 0)) {
+        stop_sprintf('Standard errors are unavailable for `sdmTMB` models with `breakpt()` or `logistic()` terms, because `coef()` includes threshold parameters that `vcov()` omits. Set `vcov = FALSE`, or use `vcov = "boot"`.')
+    }
+    if (isFALSE(model$pos_def_hessian)) {
+        warn_once(
+            "The Hessian of this `sdmTMB` model is not positive definite, so its `vcov()` is unreliable and the standard errors may be wrong. Check the model fit, for example with `sdmTMB::sanity()`.",
+            "marginaleffects_warning_sdmTMB_pdhess"
+        )
+    }
+    invisible(TRUE)
+}
+
+
+sdmTMB_no_spatial <- function(model) {
+    isTRUE(as.logical(model$tmb_data$no_spatial))
 }
 
 
@@ -125,6 +151,18 @@ sdmTMB_has_offset <- function(model) {
 # The column name given as `offset = "<column name>"`, or `NULL`.
 sdmTMB_offset_column <- function(model) {
     off <- model$call$offset
+    if (is.name(off)) {
+        # `offset = z` with `z <- "<column name>"`: accept it only if the
+        # column holds the fitted offset.
+        env <- tryCatch(environment(model$formula[[1]]), error = function(e) NULL)
+        off <- tryCatch(eval(off, envir = env), error = function(e) NULL)
+        if (!(is.character(off) && length(off) == 1 && off %in% colnames(model$data))) {
+            return(NULL)
+        }
+        if (!isTRUE(all.equal(as.numeric(model$data[[off]]), as.numeric(model$offset), check.attributes = FALSE))) {
+            return(NULL)
+        }
+    }
     if (is.character(off) && length(off) == 1 && off %in% colnames(model$data)) {
         return(off)
     }
@@ -160,7 +198,11 @@ sdmTMB_time_class <- function(x, fitted) {
         x <- as.character(x)
     }
     if (is.character(x) && is.numeric(fitted)) {
-        x <- if (is.integer(fitted)) as.integer(x) else as.numeric(x)
+        x <- suppressWarnings(as.numeric(x))
+        # Fractional values stay numeric, so they fail the check of fitted times.
+        if (is.integer(fitted) && all(is.na(x) | x == round(x))) {
+            x <- as.integer(x)
+        }
     }
     x
 }
@@ -170,6 +212,9 @@ sdmTMB_time_class <- function(x, fitted) {
 #' @rdname set_coef
 #' @export
 set_coef.sdmTMB <- function(model, coefs, ...) {
+    # Only the delta method and simulation call `set_coef()`.
+    sdmTMB_check_vcov_se(model)
+    attr(model, "marginaleffects_sdmTMB_se") <- TRUE
     # `predict()` reads the fixed effects (`b_j`) from the saved parameter list
     # and from the parameter vectors of the fit, and `coef()` reads them from
     # `sd_report`. Update all of them. Random effects stay at their estimates.
@@ -181,9 +226,13 @@ set_coef.sdmTMB <- function(model, coefs, ...) {
     }
     set_b_j <- function(par) {
         idx <- which(names(par) == "b_j")
-        if (length(idx) == length(coefs)) {
-            par[idx] <- coefs
+        if (length(idx) == 0) {
+            return(par)
         }
+        if (length(idx) != length(coefs)) {
+            stop_sprintf("Unable to align the coefficients of this `sdmTMB` model.")
+        }
+        par[idx] <- coefs
         return(par)
     }
     model$last.par.best <- set_b_j(model$last.par.best)
@@ -224,6 +273,9 @@ get_predict.sdmTMB <- function(
     # travel through `...`.
     if (identical(re_form, "all")) re_form <- NULL
     if (identical(re_form_iid, "all")) re_form_iid <- NULL
+    # `predict.sdmTMB()` tests `identical(x, NA)`, so typed `NA` fail there.
+    if (!is.null(re_form) && sdmTMB_re_excluded(re_form)) re_form <- NA
+    if (!is.null(re_form_iid) && sdmTMB_re_excluded(re_form_iid)) re_form_iid <- NA
     fields <- is.null(re_form) || !sdmTMB_re_excluded(re_form)
 
     # `predict()` requires fitted values of the time column, even when the
@@ -235,6 +287,11 @@ get_predict.sdmTMB <- function(
     tm <- model$time
     if (is.character(tm) && length(tm) == 1 && tm != "_sdmTMB_time" && tm %in% colnames(model$data)) {
         fitted_times <- unique(model$data[[tm]])
+        # `extra_time` values are valid times for `predict()`.
+        valid_times <- unique(c(fitted_times, model$time_lu$time_from_data))
+        if (tm %in% colnames(newdata)) {
+            newdata[[tm]] <- sdmTMB_time_class(newdata[[tm]], model$data[[tm]])
+        }
         if (!fields && !tm %in% all.vars(model$formula[[1]])) {
             if (!tm %in% colnames(newdata) || !all(newdata[[tm]] %in% fitted_times)) {
                 newdata[[tm]] <- fitted_times[1]
@@ -245,8 +302,7 @@ get_predict.sdmTMB <- function(
                 tm
             )
         } else {
-            newdata[[tm]] <- sdmTMB_time_class(newdata[[tm]], model$data[[tm]])
-            if (!all(newdata[[tm]] %in% fitted_times)) {
+            if (!all(newdata[[tm]] %in% valid_times)) {
                 stop_sprintf(
                     "`%s` is the time variable of this `sdmTMB` model, and `predict.sdmTMB()` only accepts the time values of the fitted data. Other values are needed for slopes, for numeric comparisons and for grids at the mean of `%s`. Exclude `%s` with the `variables` argument, supply `newdata` with fitted times, or fit the time as a factor.",
                     tm, tm, tm
@@ -259,7 +315,7 @@ get_predict.sdmTMB <- function(
     # which `datagrid()` leaves out. The coordinates are needed when the random
     # fields are included.
     xy <- model$spde$xy_cols
-    if (fields && length(xy) > 0 && !all(xy %in% colnames(newdata))) {
+    if (fields && !sdmTMB_no_spatial(model) && length(xy) > 0 && !all(xy %in% colnames(newdata))) {
         stop_sprintf(
             '`re_form = "all"` includes the random fields, which need the coordinate columns %s in `newdata`.',
             toString(sprintf("`%s`", xy))
@@ -269,7 +325,7 @@ get_predict.sdmTMB <- function(
     # the fixed-effect prediction of the supported families, so any fitted
     # value fills a missing column. Spatially varying coefficients need the
     # actual values when the random fields are included.
-    svc <- intersect(c(model$spatial_varying, all.vars(model$call$spatial_varying)), colnames(model$data))
+    svc <- intersect(c(model$spatial_varying, all.vars(model$spatial_varying_formula)), colnames(model$data))
     if (fields && length(svc) > 0 && !all(svc %in% colnames(newdata))) {
         stop_sprintf(
             '`re_form = "all"` includes the spatially varying coefficients, which need the columns %s in `newdata`.',
@@ -289,13 +345,11 @@ get_predict.sdmTMB <- function(
     # `offset = "<column name>"`. Otherwise, the offset is held at its mean,
     # as `datagrid()` does for `offset()` terms in other models.
     offset <- NULL
-    if (sdmTMB_has_offset(model)) {
-        off <- sdmTMB_offset_column(model)
-        if (!is.null(off) && off %in% colnames(newdata)) {
-            offset <- newdata[[off]]
-        } else {
-            offset <- rep(mean(model$offset), nrow(newdata))
-        }
+    off <- sdmTMB_offset_column(model)
+    if (!is.null(off) && off %in% colnames(newdata)) {
+        offset <- newdata[[off]]
+    } else if (sdmTMB_has_offset(model)) {
+        offset <- rep(mean(model$offset), nrow(newdata))
     }
 
     pred <- function(nd) {
