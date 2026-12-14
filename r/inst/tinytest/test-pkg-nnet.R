@@ -306,3 +306,25 @@ if (requiet("sandwich") && utils::packageVersion("sandwich") >= "3.1.2") {
 lat <- predictions(mod_two, type = "latent", newdata = head(mtcars, 2))
 expect_equivalent(lat$estimate[lat$group == "TRUE"], predict(mod_glm, head(mtcars, 2)) / 2, tolerance = 1e-5)
 expect_equivalent(lat$estimate[lat$group == "FALSE"], -predict(mod_glm, head(mtcars, 2)) / 2, tolerance = 1e-5)
+
+
+# `vcov.multinom()` inverts the Hessian with `MASS::ginv()`, whose relative
+# tolerance drops directions when predictors are on very different scales
+# (e.g., income in dollars). The covariance matrix is then singular, and every
+# standard error is too small, without warning.
+set.seed(42)
+dat_scale <- data.frame(y = factor(sample(1:3, 300, TRUE)), x = rnorm(300), z = rnorm(300))
+dat_scale$income <- 1e4 * dat_scale$x
+mod_scale <- nnet::multinom(y ~ income + z, data = dat_scale, trace = FALSE, reltol = 1e-13, maxit = 500)
+old <- options(marginaleffects_safe = TRUE)
+expect_warning(avg_predictions(mod_scale), pattern = "singular")
+# without the warning at a scale `vcov()` handles
+dat_scale$income <- 1e3 * dat_scale$x
+mod_scale <- nnet::multinom(y ~ income + z, data = dat_scale, trace = FALSE, reltol = 1e-13, maxit = 500)
+expect_silent(avg_predictions(mod_scale))
+# a user-supplied matrix is not checked
+mod_scale <- nnet::multinom(y ~ income + z, data = transform(dat_scale, income = 1e4 * x), trace = FALSE)
+V <- diag(6)
+dimnames(V) <- list(names(get_coef(mod_scale)), names(get_coef(mod_scale)))
+expect_silent(avg_predictions(mod_scale, vcov = V))
+options(old)

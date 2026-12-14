@@ -1013,13 +1013,7 @@ check_unconditional_multinom_bread <- function(model, bread) {
     if (!identical(class(model)[1], "multinom")) {
         return(invisible(TRUE))
     }
-    d <- sqrt(abs(diag(bread)))
-    if (!all(is.finite(d)) || any(d <= 0)) {
-        rank_ok <- FALSE
-    } else {
-        rank_ok <- qr(bread / tcrossprod(d), tol = 1e-8)$rank == ncol(bread)
-    }
-    if (!rank_ok) {
+    if (multinom_vcov_is_singular(bread)) {
         stop_sprintf(paste0(
             "`vcov = \"unconditional\"`: the covariance matrix of this `nnet::multinom()` ",
             "model is singular, which usually means that predictors are on very different ",
