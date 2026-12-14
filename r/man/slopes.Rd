@@ -556,6 +556,7 @@ Some of the most common \code{type} values are:\tabular{ll}{
    polr \tab probs \cr
    rendo.base \tab response, link \cr
    rlm \tab response \cr
+   sdmTMB \tab response, link \cr
    selection \tab response, link, unconditional, conditional \cr
    speedglm \tab response, link \cr
    speedlm \tab response \cr

@@ -694,9 +694,7 @@ https://github.com/vincentarelbundock/marginaleffects/issues
 
 </table>
 
-For <code>sdmTMB</code> models, <code>re_form</code> and <code>re_form_iid</code> accept
-<code>NA</code> or <code>~0</code>, which exclude the random effects (default), and
-<code>&quot;all&quot;</code>, which includes them.
+For <code>sdmTMB</code> models, <code>re_form</code> and <code>re_form_iid</code> accept <code>NA</code> or <code>~0</code>, which exclude the random effects (default), and <code>"all"</code>, which includes them.
 
 
 
@@ -1163,6 +1161,10 @@ Some of the most common <code>type</code> values are:
 <tr>
  <td style="text-align: left;">
    rlm </td><td style="text-align: left;"> response </td>
+</tr>
+<tr>
+ <td style="text-align: left;">
+   sdmTMB </td><td style="text-align: left;"> response, link </td>
 </tr>
 <tr>
  <td style="text-align: left;">
