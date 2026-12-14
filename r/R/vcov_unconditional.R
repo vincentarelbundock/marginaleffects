@@ -1033,7 +1033,13 @@ transform_function <- function(transform) {
 # transform's jacobian is diagonal: scale each row of J by g'(estimate).
 # When the derivative is not finite, block covariance-based inference rather
 # than return wrong or NaN standard errors.
-update_jacobian_transform <- function(mfx, estimate, transform) {
+#
+# `elementwise = TRUE` skips the check that the transform is elementwise. It
+# is for the model's own inverse link (predictions() on the link scale), which
+# is elementwise by construction: the check calls the transform about
+# 4 * log2(n) times on all n estimates, which dominated unit-level
+# predictions() on large data.
+update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FALSE) {
     transform <- transform_function(transform)
     J <- mfx@jacobian
     if (is.null(transform) || is.null(J) || is.null(estimate)) {
@@ -1071,9 +1077,13 @@ update_jacobian_transform <- function(mfx, estimate, transform) {
     g0 <- g(estimate)
     n <- length(estimate)
     shift <- h * (1 + abs(sin(seq_len(n))))
-    splits <- lapply(seq_len(ceiling(log2(max(n, 1)))), function(digit) {
-        bitwAnd(seq_len(n) - 1L, bitwShiftL(1L, digit - 1L)) > 0L
-    })
+    splits <- if (isTRUE(elementwise)) {
+        list()
+    } else {
+        lapply(seq_len(ceiling(log2(max(n, 1)))), function(digit) {
+            bitwAnd(seq_len(n) - 1L, bitwShiftL(1L, digit - 1L)) > 0L
+        })
+    }
     splits <- c(splits, lapply(splits, `!`))
     for (moved in splits) {
         up <- down <- estimate
