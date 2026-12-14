@@ -104,10 +104,14 @@ update_sdmTMB_data <- function(model, data) {
     }
     # Without spatial fields, sdmTMB uses a placeholder mesh and no coordinates.
     if (is.null(model$spde$mesh) || sdmTMB_no_spatial(model)) {
-        return(stats::update(model, data = data))
+        call <- stats::update(model, data = data, evaluate = FALSE)
+    } else {
+        mesh <- sdmTMB::make_mesh(data, xy_cols = model$spde$xy_cols, mesh = model$spde$mesh)
+        call <- stats::update(model, data = data, mesh = mesh, evaluate = FALSE)
     }
-    mesh <- sdmTMB::make_mesh(data, xy_cols = model$spde$xy_cols, mesh = model$spde$mesh)
-    stats::update(model, data = data, mesh = mesh)
+    # Model arguments such as the family can be local to the fitting function.
+    env <- environment(model$formula[[1]]) %||% parent.frame()
+    eval(call, envir = env)
 }
 
 
@@ -394,7 +398,7 @@ get_predict.sdmTMB <- function(
     # missing values, so `poly()` and `scale()` fail on a grid with one value.
     # The prediction itself uses the fitted transformation, so appending the
     # fitted rows and dropping their predictions gives the right values.
-    if (inherits(Yhat, "error") && !fields) {
+    if (inherits(Yhat, "error") && sdmTMB_transform_error(Yhat, model, newdata)) {
         pad <- model$data[, intersect(colnames(model$data), colnames(newdata)), drop = FALSE]
         nd <- data.table::rbindlist(list(newdata, pad), use.names = TRUE, fill = TRUE)
         nd <- as.data.frame(nd)
@@ -409,4 +413,21 @@ get_predict.sdmTMB <- function(
     out <- data.table(estimate = as.vector(Yhat[["est"]]))
     out <- add_rowid(out, newdata)
     return(out)
+}
+
+
+sdmTMB_transform_error <- function(error, model, newdata) {
+    msg <- conditionMessage(error)
+    if (identical(msg, gettext("'degree' must be less than number of unique points", domain = "R-stats"))) {
+        call <- conditionCall(error)
+        return(is.call(call) && identical(rlang::call_name(call), "poly"))
+    }
+    if (!startsWith(msg, "Missing covariate values are not supported in prediction.")) {
+        return(FALSE)
+    }
+    # A constant scale() input produces missing values even with complete data.
+    formulas <- c(model$formula, list(model$spatial_varying_formula, model$time_varying, model$dispformula))
+    has_scale <- any(vapply(formulas, function(f) "scale" %in% all.names(f), logical(1)))
+    predictors <- intersect(names(newdata), unlist(lapply(formulas, all.vars)))
+    has_scale && !anyNA(newdata[predictors])
 }
