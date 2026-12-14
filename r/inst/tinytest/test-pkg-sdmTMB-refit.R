@@ -47,4 +47,38 @@ if (requiet("boot")) {
     boot <- inferences(mfx, method = "boot", R = 8)
     expect_equivalent(boot$estimate, mfx$estimate)
     expect_true(all(is.finite(c(boot$conf.low, boot$conf.high))))
+    if (requiet("fwb")) {
+        set.seed(48113)
+        weighted_boot <- inferences(mfx, method = "fwb", R = 8)
+        expect_equivalent(weighted_boot$estimate, mfx$estimate)
+        expect_true(all(is.finite(c(weighted_boot$conf.low, weighted_boot$conf.high))))
+    }
+}
+
+# CV+ refits preserve the formula environment in each training fold.
+if (requiet("rsample")) {
+    set.seed(1769)
+    d <- data.frame(x = seq(-2, 3, length.out = 65))
+    d$y <- 1 + 0.6 * d$x + stats::rnorm(nrow(d), sd = 0.4)
+    train <- d[1:55, , drop = FALSE]
+    test <- d[56:65, , drop = FALSE]
+    make_fit <- function(data) {
+        form <- y ~ x
+        fam <- gaussian()
+        sdmTMB::sdmTMB(form, family = fam, data = data, spatial = "off")
+    }
+    scoped <- make_fit(train)
+    direct <- sdmTMB::sdmTMB(y ~ x, family = gaussian(), data = train, spatial = "off")
+    cv <- function(fit) {
+        set.seed(2119)
+        p <- predictions(fit, newdata = test, vcov = FALSE, conf_level = 0.8)
+        inferences(p, method = "conformal_cv+", R = 3, data_train = train)
+    }
+    actual <- cv(scoped)
+    expected <- cv(direct)
+    expect_equivalent(
+        actual[, c("estimate", "pred.low", "pred.high")],
+        expected[, c("estimate", "pred.low", "pred.high")]
+    )
+    expect_true(all(is.finite(c(actual$pred.low, actual$pred.high))))
 }

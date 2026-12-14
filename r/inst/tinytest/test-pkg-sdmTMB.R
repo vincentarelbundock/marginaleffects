@@ -218,7 +218,7 @@ expect_equivalent(p$std.error, ref$est_se, tolerance = 1e-3)
 
 # a numeric time predictor: fitted years work, other values give a clear error
 m6 <- sdmTMB::sdmTMB(
-    density ~ year + depth_scaled,
+    density ~ I(year - 2012) + depth_scaled,
     data = dat_st,
     mesh = mesh_st,
     time = "year",
@@ -226,8 +226,11 @@ m6 <- sdmTMB::sdmTMB(
     spatial = "on",
     spatiotemporal = "iid"
 )
-p <- predictions(m6, newdata = datagrid(year = c(2011, 2013), model = m6), type = "link")
-expect_false(anyNA(p$estimate))
+nd <- datagrid(year = c(2011, 2013), model = m6)
+p <- predictions(m6, newdata = nd, type = "link")
+ref <- predict(m6, newdata = nd, re_form = NA, se_fit = TRUE)
+expect_equivalent(p$estimate, ref$est, tolerance = 1e-5)
+expect_equivalent(p$std.error, ref$est_se, tolerance = 1e-3)
 expect_error(avg_slopes(m6, variables = "year"), pattern = "time variable")
 
 
