@@ -218,6 +218,9 @@ add_wts_column <- function(wts, newdata, model) {
     # multivariate outcomes and the like. We need to track which row matches
     # which.
     if (isFALSE(wts)) {
+        if ("marginaleffects_wts_internal" %in% colnames(newdata)) {
+            newdata[["marginaleffects_wts_internal"]] <- NULL
+        }
         return(newdata)
     }
 
