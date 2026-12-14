@@ -53,7 +53,9 @@ separately and does not determine these covariance multipliers.
 Unconditional variance is available for effects evaluated over original
 model-data rows, subsets of those rows, or counterfactual grids built on
 either. Each evaluation row must correspond to a row of the model data,
-through \code{rowid}/\code{rowidcf} or because its values match a model-data row. For
+either because it was derived from the model data, as with
+\code{newdata = subset(...)}, \code{filter(...)}, or \code{datagrid(model = model)}, or
+because its values match exactly one model-data row. For
 example, \code{newdata = subset(treat == 1)} targets the treated units, as for the
 average treatment effect in the treated. The
 effect must be averaged or aggregated with \verb{avg_*()} or \code{by}, or it must be a
@@ -83,13 +85,21 @@ Propensity-score-weighted models fitted by
 \code{WeightIt::multinom_weightit()}, or \code{WeightIt::ordinal_weightit()} are
 supported because their \code{estfun()} and \code{bread()} methods already account for
 estimation of the weights; \code{coxph_weightit} models are not supported.
+The correction follows the variance chosen when the model was fitted: it is
+included with WeightIt's default \code{vcov = "asympt"}, and the weights are
+treated as fixed with \code{vcov = "HC0"}, which is the default when \code{weights}
+are supplied directly. A \code{cluster} given to the WeightIt fitting function
+is not read from the model; supply it again with
+\code{vcovUnconditional(cluster = )}.
 Multinomial and ordinal models fitted by \code{nnet::multinom()} and
 \code{MASS::polr()} are also supported, with one standard error per outcome
 level. Some of their options give scores or a bread which do not describe
-the estimator which was fitted, and raise an error: \code{multinom()} with
-\code{decay}, with \code{summ}, with an offset, with non-default \code{contrasts}, with
-\code{na.action = na.exclude}, or with \code{weights} unless \code{model = TRUE}, and \code{polr()}
-with weights which do not sum to the number of observations.
+the estimator which was fitted, and raise an error: \code{multinom()} with a
+matrix response, \code{decay}, \code{summ}, an offset, non-default \code{contrasts}, or
+\code{na.action = na.exclude}, and \code{polr()} with \code{method = "loglog"} or
+\code{model = FALSE}. Weights are sampling or balancing weights: each row of the
+model data is a unit, rows with zero weight included, so the standard errors
+do not depend on the scale of the weights.
 For multiple-imputation objects, unconditional variance is estimated in each
 completed dataset and the results are pooled using Rubin's rules. Prediction
 methods that return posterior draws, censored and survival models such as

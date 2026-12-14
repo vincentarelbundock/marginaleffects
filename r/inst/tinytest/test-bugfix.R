@@ -1047,31 +1047,6 @@ if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") 
 }
 
 
-# The row numbers which trace a `subset()` or `filter()` call back to the model
-# data were a temporary column of the data the call was evaluated on. A
-# predicate over every column, such as `if_all(everything(), ...)`, tested that
-# column too and selected other rows, with or without `vcov`. PR #1793.
-if (requiet("dplyr")) {
-    set.seed(1)
-    dat_all <- data.frame(y = rnorm(100, 50), x = rnorm(100, 50))
-    mod_all <- lm(y ~ x, data = dat_all)
-    p <- predictions(mod_all, newdata = filter(if_all(everything(), ~ .x > 10)), vcov = FALSE)
-    expect_equal(nrow(p), 100)
-    p <- predictions(mod_all, newdata = filter(if_all(where(is.numeric), ~ .x > 10)), vcov = FALSE)
-    expect_equal(nrow(p), 100)
-    p <- avg_predictions(mod_all, newdata = filter(if_all(everything(), ~ .x > 10)), vcov = "unconditional")
-    ref <- avg_predictions(mod_all, vcov = "unconditional")
-    expect_equivalent(p$estimate, ref$estimate, tolerance = 1e-10)
-    expect_equivalent(p$std.error, ref$std.error, tolerance = 1e-10)
-
-    # A predicate which does not test every column still records the rows.
-    att_filter <- avg_comparisons(mod_dup, variables = "hp", newdata = filter(am == 1), vcov = "unconditional")
-    expect_equivalent(att_filter$estimate, att$estimate, tolerance = 1e-10)
-    expect_equivalent(att_filter$std.error, att$std.error, tolerance = 1e-10)
-    expect_equal(length(marginaleffects:::modeldata_rowid_col(attr(att_filter, "marginaleffects")@newdata)), 1L)
-}
-
-
 # Issue #1803: refit() attached rows excluded from estimation (subset, NA)
 m <- lm(mpg ~ wt, mtcars, subset = cyl == 4)
 x <- avg_predictions(m)
@@ -2291,3 +2266,80 @@ if (requiet("dplyr")) {
         expect_equivalent(att$std.error, ref$std.error, tolerance = 1e-10)
     }
 }
+
+
+# Rows of the model data which tie on every column were treated as
+# interchangeable when matched by value, even when fitting weights supplied
+# outside the data made them contribute differently to the fit, and when a
+# user-built `newdata` repeated a row more often than the model data held
+# copies of it. Both are ambiguous, and now raise an error. A grid which
+# repeats every row once per counterfactual value is not. PR #1793.
+dat_tie <- data.frame(y = c(10, 20, 40, 11, 20, 40), x = c(4, 5, 6, 7, 5, 6))
+mod_tie <- lm(y ~ x, data = dat_tie, weights = c(1, 9, 25, 2, 1, 1))
+expect_error(
+    avg_predictions(mod_tie, newdata = dat_tie[c(1, 4, 5, 6), ], vcov = "unconditional"),
+    pattern = "identify a unique row")
+mod_tie <- lm(y ~ x, data = dat_tie)
+expect_error(
+    avg_predictions(mod_tie, newdata = dat_tie[c(1:6, 2), ], vcov = "unconditional"),
+    pattern = "identify a unique row")
+p <- avg_predictions(mod_tie, newdata = dat_tie[c(1, 4, 5, 6), ], vcov = "unconditional")
+ref <- avg_predictions(mod_tie, newdata = subset(seq_len(nrow(dat_tie)) %in% c(1, 4, 5, 6)), vcov = "unconditional")
+expect_equivalent(p$std.error, ref$std.error, tolerance = 1e-10)
+p <- avg_predictions(mod_tie, variables = list(x = c(4, 5)), newdata = dat_tie, vcov = "unconditional")
+ref <- avg_predictions(mod_tie, variables = list(x = c(4, 5)), vcov = "unconditional")
+expect_equivalent(p$std.error, ref$std.error, tolerance = 1e-10)
+
+
+# A model fitted on every row of the data in another order, as with
+# `subset = n:1`, gave unconditional standard errors which paired the scores,
+# in fitted order, with the model data, in the original order. PR #1793.
+set.seed(75)
+dat_perm <- data.frame(x = rnorm(60), z = rbinom(60, 1, 0.5))
+dat_perm$y <- rnorm(60, dat_perm$x)
+dat_perm$g <- rbinom(60, 1, 0.5)
+ref <- avg_predictions(lm(y ~ x + z, data = dat_perm), by = "g", vcov = "unconditional")
+p <- avg_predictions(lm(y ~ x + z, data = dat_perm, subset = 60:1), by = "g", vcov = "unconditional")
+expect_equivalent(p$estimate, ref$estimate, tolerance = 1e-10)
+expect_equivalent(p$std.error, ref$std.error, tolerance = 1e-10)
+
+
+# `inferences(method = "fwb")` on unit-level `predictions(variables = )` failed:
+# the stored `newdata` already holds one copy of each row per value, and the
+# replayed call expanded it again. With `wts`, the replay expected one weight
+# per expanded row. PR #1793.
+if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") {
+    mod_cf <- lm(mpg ~ am + hp, data = mtcars)
+    p <- predictions(mod_cf, variables = list(am = 0:1), vcov = FALSE)
+    x <- suppressWarnings(inferences(p, method = "fwb", R = 5))
+    expect_equal(nrow(x), 64)
+    expect_equivalent(x$estimate, p$estimate)
+    p <- predictions(mod_cf, variables = list(am = 0:1), newdata = mtcars[1:4, ], wts = 1:4, vcov = FALSE)
+    x <- suppressWarnings(inferences(p, method = "fwb", R = 5))
+    expect_equal(nrow(x), 8)
+
+    # same draws as a bootstrap which reweights the averaging
+    stat <- function(data, w) {
+        fit <- lm(mpg ~ am + hp, data = data, weights = w)
+        nd <- data[1:4, ]
+        ww <- w[1:4] * 1:4
+        sapply(0:1, function(v) {
+            nd$am <- v
+            sum(ww * predict(fit, nd)) / sum(ww)
+        })
+    }
+    set.seed(48103)
+    ref <- fwb::fwb(mtcars, stat, R = 20, verbose = FALSE)
+    set.seed(48103)
+    x <- suppressWarnings(inferences(
+        avg_predictions(mod_cf, variables = list(am = 0:1), newdata = mtcars[1:4, ], wts = 1:4, by = "am"),
+        method = "fwb", R = 20))
+    expect_equivalent(attr(x, "marginaleffects")@draws, t(ref$t))
+}
+
+
+# `unpad_newdata()` drops the rows `pad()` added, which have negative `rowid`.
+nd <- data.frame(rowid = c(1, 2, -1, -2), x = 1:4)
+expect_equal(marginaleffects:::unpad_newdata(nd)$x, 1:2)
+expect_equal(marginaleffects:::unpad_newdata(nd[1:2, ])$x, 1:2)
+expect_equal(marginaleffects:::unpad_newdata(data.frame(x = 1:2))$x, 1:2)

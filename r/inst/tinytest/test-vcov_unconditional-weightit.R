@@ -208,3 +208,15 @@ if (requiet("survival")) {
         avg_comparisons(mod_cox, variables = "treat", vcov = vcovUnconditional()),
         pattern = "censored or survival")
 }
+
+
+# A `cluster` given to the WeightIt fitting function is not read by
+# `vcov = "unconditional"`: it must be supplied again, rather than ignored.
+w_cl <- WeightIt::weightit(treat ~ age + educ + married, data = dat)
+mod_cl <- WeightIt::glm_weightit(re78pos ~ treat + age, family = binomial,
+    data = dat, weightit = w_cl, cluster = ~married)
+expect_error(
+    avg_comparisons(mod_cl, variables = "treat", vcov = "unconditional"),
+    pattern = "vcovUnconditional\\(cluster = ~married\\)")
+expect_true(is.finite(
+    avg_comparisons(mod_cl, variables = "treat", vcov = vcovUnconditional(cluster = ~married))$std.error))
