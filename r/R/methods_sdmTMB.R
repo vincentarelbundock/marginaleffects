@@ -104,14 +104,23 @@ update_sdmTMB_data <- function(model, data) {
     }
     # Without spatial fields, sdmTMB uses a placeholder mesh and no coordinates.
     if (is.null(model$spde$mesh) || sdmTMB_no_spatial(model)) {
-        call <- stats::update(model, data = data, evaluate = FALSE)
+        call <- sdmTMB_update_call(model, data = data)
     } else {
         mesh <- sdmTMB::make_mesh(data, xy_cols = model$spde$xy_cols, mesh = model$spde$mesh)
-        call <- stats::update(model, data = data, mesh = mesh, evaluate = FALSE)
+        call <- sdmTMB_update_call(model, data = data, mesh = mesh)
     }
     # Model arguments such as the family can be local to the fitting function.
     env <- environment(model$formula[[1]]) %||% parent.frame()
     eval(call, envir = env)
+}
+
+sdmTMB_update_call <- function(model, ...) {
+    call <- stats::update(model, ..., evaluate = FALSE)
+    # A reused formula may carry an outer environment without the fitting
+    # function's formula and family bindings.
+    call[["formula"]] <- model$formula[[1]]
+    call[["family"]] <- model$family
+    call
 }
 
 
@@ -160,7 +169,7 @@ sdmTMB_no_spatial <- function(model) {
 }
 
 sdmTMB_has_weights <- function(model) {
-    any(model$tmb_data$weights_i != 1)
+    !is.null(model$call$weights) || any(model$tmb_data$weights_i != 1)
 }
 
 sdmTMB_vcov_alternatives <- function(model) {

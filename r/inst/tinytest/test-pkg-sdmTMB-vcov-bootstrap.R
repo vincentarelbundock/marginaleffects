@@ -23,13 +23,15 @@ for (control in controls) {
     expect_equivalent(out$estimate, predict(fit, newdata = grid, re_form = NA)$est)
 }
 
-fit <- sdmTMB::sdmTMB(y ~ x, data = dat, spatial = "off", weights = rep(c(1, 2), length.out = nrow(dat)))
-out <- avg_predictions(fit, vcov = FALSE)
-for (method in c("boot", "rsample", "fwb")) {
-    expect_error(
-        inferences(out, method = method, R = 6),
-        pattern = "does not support `sdmTMB` models fitted with `weights`"
-    )
+for (w in list(rep(c(1, 2), length.out = nrow(dat)), rep(1, nrow(dat)))) {
+    fit <- sdmTMB::sdmTMB(y ~ x, data = dat, spatial = "off", weights = w)
+    out <- avg_predictions(fit, vcov = FALSE)
+    for (method in c("boot", "rsample", "fwb")) {
+        expect_error(
+            inferences(out, method = method, R = 6),
+            pattern = "does not support `sdmTMB` models fitted with `weights`"
+        )
+    }
 }
 
 fit <- sdmTMB::sdmTMB(

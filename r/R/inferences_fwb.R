@@ -50,7 +50,11 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
         # Update the model's call and evaluate on `modeldata` (the rows the
         # weights correspond to; NA rows already dropped), in the formula
         # environment so function-local data and variables resolve.
-        call_mod <- insight::get_call(mfx@model)
+        call_mod <- if (inherits(mfx@model, "sdmTMB")) {
+            sdmTMB_update_call(mfx@model)
+        } else {
+            insight::get_call(mfx@model)
+        }
         if (subset_already_applied(call_mod, mfx@model, modeldata)) {
             call_mod[["subset"]] <- NULL
         }

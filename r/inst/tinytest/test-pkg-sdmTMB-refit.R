@@ -53,6 +53,20 @@ if (requiet("boot")) {
         expect_equivalent(weighted_boot$estimate, mfx$estimate)
         expect_true(all(is.finite(c(weighted_boot$conf.low, weighted_boot$conf.high))))
     }
+
+    make_fit <- function(data, form) {
+        fam <- binomial()
+        sdmTMB::sdmTMB(form, data = data, family = fam, spatial = "off")
+    }
+    fit <- set_modeldata(make_fit(dat, present ~ depth_scaled), dat)
+    mfx <- avg_predictions(fit, type = "link", vcov = FALSE)
+    methods <- c("boot", if (requiet("fwb")) "fwb")
+    for (method in methods) {
+        set.seed(48113)
+        boot <- inferences(mfx, method = method, R = 8)
+        expect_equivalent(boot$estimate, mfx$estimate)
+        expect_true(all(is.finite(c(boot$conf.low, boot$conf.high))))
+    }
 }
 
 # CV+ refits preserve the formula environment in each training fold.
