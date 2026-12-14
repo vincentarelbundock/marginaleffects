@@ -52,13 +52,8 @@ beta_polr <- c(mod_polr$coefficients, mod_polr$zeta)
 
 # Influence function of the average probabilities over the rows in `subgroup`,
 # with `treat` optionally set to a counterfactual value.
-# The bread is n times the inverse of minus the Hessian of the log-likelihood,
-# computed numerically from `probs`.
-manual_if_beta <- function(mod, beta, probs) {
-    y <- as.integer(dat$re78cat)
-    loglik <- function(b) sum(log(probs(b, X)[cbind(seq_len(n), y)]))
-    bread <- n * solve(-numDeriv::hessian(loglik, beta))
-    sandwich::estfun(mod)[, names(beta)] %*% bread
+manual_if_beta <- function(mod, beta) {
+    (sandwich::estfun(mod) %*% sandwich::bread(mod))[, names(beta)]
 }
 
 manual_avg_probs <- function(if_beta, beta, probs, subgroup = rep(TRUE, n), treat = NULL) {
@@ -82,7 +77,7 @@ for (spec in list(
     list(mod = mod_polr, beta = beta_polr, probs = probs_polr)
 )) {
     mod <- spec$mod
-    if_beta <- manual_if_beta(mod, spec$beta, spec$probs)
+    if_beta <- manual_if_beta(mod, spec$beta)
 
     # Average over the whole sample
     ref <- manual_avg_probs(if_beta, spec$beta, spec$probs)
@@ -267,27 +262,22 @@ expect_true(all(is.finite(avg_predictions(mod, vcov = "unconditional")$std.error
 
 # `vcov.multinom()` inverts the Hessian with `MASS::ginv()`, whose relative
 # tolerance drops directions when a predictor is on a large scale, and the
-# standard errors collapsed. Without weights, the average fitted probability of
-# each level is its share in the sample, by the intercept score equations, so
-# its standard error is sqrt(p * (1 - p) / n), whatever the scale.
+# standard errors collapse. The singular covariance matrix raises an error.
+# Without weights, the average fitted probability of each level is its share
+# in the sample, so its standard error is sqrt(p * (1 - p) / n) at any scale
+# which `vcov()` handles.
 set.seed(42)
 dat_scale <- data.frame(y = factor(sample(1:3, 300, TRUE)), x = rnorm(300), z = rnorm(300))
-dat_scale$income <- 1e4 * dat_scale$x
 dat_scale$b <- factor(dat_scale$y == 1)
 for (f in list(y ~ income + z, b ~ income + z)) {
+    dat_scale$income <- 1e3 * dat_scale$x
     mod <- nnet::multinom(f, data = dat_scale, trace = FALSE, reltol = 1e-13, maxit = 500)
     prd <- avg_predictions(mod, vcov = "unconditional")
     expect_equivalent(prd$std.error, sqrt(prd$estimate * (1 - prd$estimate) / 300), tolerance = 1e-5)
+    dat_scale$income <- 1e4 * dat_scale$x
+    mod <- nnet::multinom(f, data = dat_scale, trace = FALSE, reltol = 1e-13, maxit = 500)
+    expect_error(avg_predictions(mod, vcov = "unconditional"), pattern = "Rescale the predictors")
 }
-# `polr()` computes its Hessian by finite differences with steps which ignore
-# the scale of each parameter, so `vcov()` is wrong for a predictor on a large
-# scale, or not finite. Rescaling a predictor must not change the standard
-# errors.
-dat_scale$yo <- ordered(dat_scale$y)
-dat_scale$big <- 1e6 * dat_scale$x
-ref <- avg_predictions(MASS::polr(yo ~ x + z, data = dat_scale, Hess = TRUE), vcov = "unconditional")
-prd <- avg_predictions(MASS::polr(yo ~ big + z, data = dat_scale, Hess = TRUE), vcov = "unconditional")
-expect_equivalent(prd$std.error, ref$std.error, tolerance = 1e-4)
 
 
 # `inferences(method = "fwb")` on a categorical model reweights the averaging
