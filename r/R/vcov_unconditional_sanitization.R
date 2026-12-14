@@ -171,8 +171,9 @@ validate_unconditional_categorical_fit <- function(model) {
 
     if (identical(class(model)[1], "multinom")) {
         # The scores and the Hessian are those of the unpenalized likelihood.
+        # `decay = TRUE` is stored as a logical, so compare its numeric value.
         decay <- model[["decay"]]
-        if (is.numeric(decay) && any(decay != 0)) {
+        if (!is.null(decay) && isTRUE(any(as.numeric(decay) != 0))) {
             stop_fit(
                 "`nnet::multinom()` models fitted with a `decay` penalty",
                 "the scores and Hessian behind the standard errors ignore the penalty. Use a bootstrap method instead."
@@ -201,11 +202,50 @@ validate_unconditional_categorical_fit <- function(model) {
         # `sandwich::estfun()` reads the weights from the model frame, but
         # `model.frame.multinom()` rebuilds a frame which was not stored
         # without them, and the scores come out unweighted.
+        # nnet keeps logical weights as they were supplied.
         wts <- model[["weights"]]
-        if (is.numeric(wts) && any(wts != 1) && is.null(model[["model"]])) {
+        if (!is.null(wts) && isTRUE(any(as.numeric(wts) != 1)) && is.null(model[["model"]])) {
             stop_fit(
                 "`nnet::multinom()` models fitted with `weights`, unless the model frame is stored",
                 "otherwise the scores ignore the weights. Refit with `model = TRUE`."
+            )
+        }
+
+        # `predict.multinom()` drops the offset from the inputs when `newdata`
+        # is supplied, so the predictions themselves are wrong.
+        if (model_has_effective_offset(model)) {
+            stop_fit(
+                "`nnet::multinom()` models with an offset",
+                "`predict.multinom()` ignores the offset when `newdata` is supplied."
+            )
+        }
+
+        # `sandwich::estfun()` rebuilds the design with the default
+        # contrasts, but labels its columns with the fitted coefficients, so
+        # non-default contrasts give scores in the wrong basis.
+        x_fit <- tryCatch(
+            stats::model.matrix(
+                stats::terms(model),
+                stats::model.frame(model),
+                contrasts.arg = model[["contrasts"]]
+            ),
+            error = function(e) NULL
+        )
+        x_sw <- tryCatch(stats::model.matrix(model), error = function(e) NULL)
+        if (!is.null(x_fit) && !is.null(x_sw) &&
+            !isTRUE(all.equal(unname(x_fit), unname(x_sw), check.attributes = FALSE))) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with non-default `contrasts`",
+                "the scores are computed with the default contrasts. Refit with the default contrasts."
+            )
+        }
+
+        # With `na.exclude`, `residuals()` is padded with `NA` for the dropped
+        # rows, and the scores no longer line up with the design.
+        if (inherits(model[["na.action"]], "exclude")) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with `na.action = na.exclude`",
+                "the scores are misaligned with the rows used in the fit. Refit with `na.action = na.omit`."
             )
         }
     }

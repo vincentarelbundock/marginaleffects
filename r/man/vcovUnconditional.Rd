@@ -87,7 +87,8 @@ Multinomial and ordinal models fitted by \code{nnet::multinom()} and
 \code{MASS::polr()} are also supported, with one standard error per outcome
 level. Some of their options give scores or a bread which do not describe
 the estimator which was fitted, and raise an error: \code{multinom()} with
-\code{decay}, with \code{summ}, or with \code{weights} unless \code{model = TRUE}, and \code{polr()}
+\code{decay}, with \code{summ}, with an offset, with non-default \code{contrasts}, with
+\code{na.action = na.exclude}, or with \code{weights} unless \code{model = TRUE}, and \code{polr()}
 with weights which do not sum to the number of observations.
 For multiple-imputation objects, unconditional variance is estimated in each
 completed dataset and the results are pooled using Rubin's rules. Prediction

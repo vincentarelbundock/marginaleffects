@@ -99,7 +99,8 @@
 #' `MASS::polr()` are also supported, with one standard error per outcome
 #' level. Some of their options give scores or a bread which do not describe
 #' the estimator which was fitted, and raise an error: `multinom()` with
-#' `decay`, with `summ`, or with `weights` unless `model = TRUE`, and `polr()`
+#' `decay`, with `summ`, with an offset, with non-default `contrasts`, with
+#' `na.action = na.exclude`, or with `weights` unless `model = TRUE`, and `polr()`
 #' with weights which do not sum to the number of observations.
 #' For multiple-imputation objects, unconditional variance is estimated in each
 #' completed dataset and the results are pooled using Rubin's rules. Prediction

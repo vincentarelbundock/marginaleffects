@@ -171,19 +171,23 @@ p <- predictions(fit_multinom, newdata = datagrid(x = unique), type = "latent")
 expect_inherits(p, "predictions")
 
 
-# Issue #1803: binary latent predictions and slopes collapsed to zero. The
-# output is one row per observation, for the second level, as with
-# `type = "probs"`.
+# Issue #1803: binary latent predictions and slopes collapsed to zero
 mod <- nnet::multinom(factor(am) ~ wt, data = mtcars, trace = FALSE)
 nd <- mtcars[1:3, ]
 eta <- unname(qlogis(predict(mod, nd, type = "probs")) / 2)
 p <- predictions(mod, newdata = nd, type = "latent")
-expect_equal(as.character(p$group), rep("1", 3))
-expect_equivalent(p$estimate, eta, tolerance = 1e-6)
+expect_equal(as.character(p$group), rep(c("0", "1"), each = 3))
+expect_equivalent(p$estimate[p$group == "0"], -eta, tolerance = 1e-6)
+expect_equivalent(p$estimate[p$group == "1"], eta, tolerance = 1e-6)
+expect_equivalent(
+    p$estimate[p$group == "0"] + p$estimate[p$group == "1"],
+    rep(0, 3),
+    tolerance = 1e-8
+)
 s <- avg_slopes(mod, type = "latent")
 b <- unname(coef(mod)["wt"])
-expect_equal(as.character(s$group), "1")
-expect_equivalent(s$estimate, b / 2, tolerance = 1e-4)
+expect_equivalent(s$estimate[s$group == "0"], -b / 2, tolerance = 1e-4)
+expect_equivalent(s$estimate[s$group == "1"], b / 2, tolerance = 1e-4)
 
 
 # Issue #482: sum of predicted probabilities
@@ -290,11 +294,15 @@ expect_equivalent(cmp_two$std.error, cmp_glm$std.error, tolerance = 1e-5)
 prd_vcov <- avg_predictions(mod_two, vcov = vcov(mod_two))
 expect_true(is.finite(prd_vcov$std.error))
 
-unc_two <- avg_comparisons(mod_two, variables = "am", vcov = vcovUnconditional())
-unc_glm <- avg_comparisons(mod_glm, variables = "am", vcov = vcovUnconditional())
-expect_equivalent(unc_two$std.error, unc_glm$std.error, tolerance = 1e-5)
+# `sandwich::estfun()` gained its `nnet::multinom()` method in 3.1-2.
+if (requiet("sandwich") && utils::packageVersion("sandwich") >= "3.1.2") {
+    unc_two <- avg_comparisons(mod_two, variables = "am", vcov = vcovUnconditional())
+    unc_glm <- avg_comparisons(mod_glm, variables = "am", vcov = vcovUnconditional())
+    expect_equivalent(unc_two$std.error, unc_glm$std.error, tolerance = 1e-5)
+}
 
-# The latent scale is the second level's centered log probability, half the
-# log odds, not 0.
+# The latent scale is each level's centered log probability: plus or minus
+# half the log odds, not 0.
 lat <- predictions(mod_two, type = "latent", newdata = head(mtcars, 2))
-expect_equivalent(lat$estimate, predict(mod_glm, head(mtcars, 2)) / 2, tolerance = 1e-5)
+expect_equivalent(lat$estimate[lat$group == "TRUE"], predict(mod_glm, head(mtcars, 2)) / 2, tolerance = 1e-5)
+expect_equivalent(lat$estimate[lat$group == "FALSE"], -predict(mod_glm, head(mtcars, 2)) / 2, tolerance = 1e-5)

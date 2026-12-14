@@ -114,10 +114,15 @@ get_predict.multinom <- function(
             log_mu <- log(mu)
             return(sweep(log_mu, 1, STATS = rowMeans(log_mu), FUN = "-"))
         }
-        # With two levels, `pred` holds only the second level's probability;
-        # its centered log probability is half the log odds.
-        if (ncol(pred) == 1L) {
-            pred <- (log(pred) - log1p(-pred)) / 2
+        # Issue #1803: with two levels, predict() returns only P(level 2), and
+        # centering a single log probability gives 0. Rebuild both levels:
+        # log(p_k) - mean(log(1 - p), log(p)) = -/+ qlogis(p) / 2. nnet
+        # saturates probabilities at 0 or 1 for linear predictors beyond about
+        # +/-30, where this returns +/-Inf.
+        if (ncol(pred) == 1L && length(model$lev) == 2L) {
+            eta <- stats::qlogis(pred[, 1L]) / 2
+            pred <- cbind(-eta, eta)
+            colnames(pred) <- model$lev
         } else {
             pred <- inverse_softMax(pred)
         }

@@ -85,7 +85,7 @@ f_ord <- re78ord ~ treat * (age + educ)
 
 # Without a `weightit` object, they reduce to `nnet::multinom()` and
 # `MASS::polr()`. `polr()` stops its optimizer earlier than `WeightIt`.
-if (requiet("nnet") && requiet("MASS")) {
+if (requiet("nnet") && requiet("MASS") && utils::packageVersion("sandwich") >= "3.1.2") {
     for (spec in list(
         list(
             w = WeightIt::multinom_weightit(f_cat, data = dat),

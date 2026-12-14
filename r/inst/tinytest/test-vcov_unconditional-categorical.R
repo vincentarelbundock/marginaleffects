@@ -6,6 +6,11 @@ if (!requiet("nnet") || !requiet("MASS") || !requiet("sandwich") ||
     exit_file("nnet, MASS, sandwich, numDeriv, or cobalt not installed")
 }
 
+# `sandwich::estfun()` gained its `nnet::multinom()` method in 3.1-2.
+if (utils::packageVersion("sandwich") < "3.1.2") {
+    exit_file("sandwich >= 3.1-2 required")
+}
+
 # Multinomial and ordinal models return one block of predictions per outcome
 # level. Each level's unconditional standard error must include its own
 # empirical-distribution term. The references below compute the probabilities
@@ -177,3 +182,32 @@ void <- capture.output(mod <- nnet::multinom(y ~ x, data = sim, summ = 1, trace 
 expect_error(avg_predictions(mod, vcov = "unconditional"), pattern = "summ")
 mod <- suppressWarnings(MASS::polr(yo ~ x, data = sim, weights = w10, Hess = TRUE))
 expect_error(avg_predictions(mod, vcov = "unconditional"), pattern = "weights")
+
+
+# `multinom()` fits whose `sandwich` scores do not describe the fitted
+# estimator are rejected: logical weights or `decay`, offsets, non-default
+# contrasts, and `na.exclude`.
+set.seed(10)
+dat_bad <- data.frame(
+    y = factor(sample(1:3, 150, TRUE)),
+    x = rnorm(150),
+    z = factor(sample(letters[1:3], 150, TRUE)),
+    keep = rep(c(TRUE, FALSE, FALSE), 50))
+dat_bad$b <- factor(dat_bad$y == 1)
+dat_bad$x_na <- replace(dat_bad$x, 2:11, NA)
+mod_wts <- nnet::multinom(b ~ x, data = dat_bad, weights = keep, trace = FALSE)
+mod_decay <- nnet::multinom(y ~ x, data = dat_bad, decay = TRUE, trace = FALSE)
+mod_offset <- nnet::multinom(b ~ x + offset(x), data = dat_bad, trace = FALSE)
+mod_contr <- nnet::multinom(y ~ x + z, data = dat_bad, contrasts = list(z = "contr.sum"), trace = FALSE)
+mod_exclude <- nnet::multinom(y ~ x_na, data = dat_bad, na.action = na.exclude, trace = FALSE)
+expect_error(avg_predictions(mod_wts, vcov = "unconditional"), pattern = "weights")
+expect_error(avg_predictions(mod_decay, vcov = "unconditional"), pattern = "decay")
+expect_error(avg_predictions(mod_offset, vcov = "unconditional"), pattern = "offset")
+expect_error(avg_predictions(mod_contr, vcov = "unconditional"), pattern = "contrasts")
+expect_error(avg_predictions(mod_exclude, vcov = "unconditional"), pattern = "na.exclude")
+
+# Default contrasts and `na.omit` are accepted.
+mod_contr <- nnet::multinom(y ~ x + z, data = dat_bad, trace = FALSE)
+mod_omit <- nnet::multinom(y ~ x_na, data = dat_bad, trace = FALSE)
+expect_true(all(is.finite(avg_predictions(mod_contr, vcov = "unconditional")$std.error)))
+expect_true(all(is.finite(avg_predictions(mod_omit, vcov = "unconditional")$std.error)))
