@@ -213,6 +213,9 @@ inferences <- function(
     if (coxph_has_sparse_frailty(mfx@model)) {
         stop_sprintf("Sparse frailty models support point estimates only.")
     }
+    if (inherits(mfx@model, "sdmTMB")) {
+        sdmTMB_check_inferences(mfx@model, method)
+    }
 
     if (inherits(mfx@model, c("Learner", "model_fit", "workflow"))) {
         if (method == "simulation") {
