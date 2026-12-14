@@ -897,9 +897,16 @@ get_unconditional_beta_dot <- function(model) {
         # misspecification. Supporting that case would require an empirical
         # Jacobian of the actual GLM score equations, including offsets, prior
         # weights, and dispersion conventions.
+        # `multinom` and `polr` breads are recomputed below, so a failure of
+        # `sandwich::bread()` (e.g., a Hessian which is not finite) is not
+        # fatal for them.
+        own_bread <- isTRUE(class(model)[1] %in% c("multinom", "polr"))
         bread <- tryCatch(
             sandwich::bread(model),
             error = function(e) {
+                if (own_bread) {
+                    return(NULL)
+                }
                 msg <- paste0(
                     "`vcov = \"unconditional\"` requires a ",
                     "`sandwich::bread()` method for models of class \"%s\". ",
@@ -919,6 +926,14 @@ get_unconditional_beta_dot <- function(model) {
         bread <- rescale_unconditional_bread(model, bread, n_rows = nrow(scores))
         if (identical(class(model)[1], "multinom")) {
             bread <- get_unconditional_multinom_bread(model, scores) %||% bread
+        } else if (identical(class(model)[1], "polr")) {
+            bread <- get_unconditional_polr_bread(model, scores) %||% bread
+        }
+        if (is.null(bread)) {
+            stop_sprintf(
+                "`vcov = \"unconditional\"` could not compute a bread matrix for this `%s` model: its Hessian is not finite or cannot be inverted.",
+                class(model)[1]
+            )
         }
     }
 
@@ -997,6 +1012,9 @@ get_unconditional_beta_dot <- function(model) {
 # errors which depend on the scale of the weights. Rescale both to n_rows.
 # WeightIt's and `multinom`'s breads already count every row.
 rescale_unconditional_bread <- function(model, bread, n_rows) {
+    if (is.null(bread)) {
+        return(NULL)
+    }
     cls <- class(model)[1]
     n_bread <- if (cls %in% c("lm", "glm")) {
         model[["rank"]] + model[["df.residual"]]
@@ -1047,6 +1065,15 @@ get_unconditional_multinom_bread <- function(model, scores) {
             H[ib, ia] <- t(block)
         }
     }
+    invert_unconditional_hessian(H, n = nrow(X), names = colnames(scores))
+}
+
+
+# n times the inverse of the information matrix `H` (minus the Hessian of the
+# log-likelihood), after equilibrating `H` to a unit diagonal so that
+# parameters on very different scales do not make it look singular. NULL when
+# `H` cannot be inverted.
+invert_unconditional_hessian <- function(H, n, names) {
     d <- sqrt(diag(H))
     if (!all(is.finite(d)) || any(d <= 0)) {
         return(NULL)
@@ -1055,9 +1082,89 @@ get_unconditional_multinom_bread <- function(model, scores) {
     if (is.null(inv)) {
         return(NULL)
     }
-    out <- nrow(X) * inv / tcrossprod(d)
-    dimnames(out) <- list(colnames(scores), colnames(scores))
+    out <- n * inv / tcrossprod(d)
+    dimnames(out) <- list(names, names)
     out
+}
+
+
+# `sandwich::bread()` for `MASS::polr()` is n times `vcov()`, from the Hessian
+# `optim()` computes by finite differences with steps that ignore the scale of
+# each parameter. With a predictor on a large scale, `vcov()` is wrong, or not
+# finite. Compute the Hessian of the cumulative-link log-likelihood
+# analytically instead. With u = zeta_y - eta and l = zeta_{y-1} - eta, the
+# probability of the observed level is F(u) - F(l), and both are linear in
+# the parameters (the coefficients, then the cutpoints, as in
+# `sandwich::estfun()`). Return NULL, and keep `sandwich`'s bread, when this
+# fails.
+get_unconditional_polr_bread <- function(model, scores) {
+    link <- switch(model[["method"]],
+        logistic = list(
+            p = stats::plogis,
+            d = stats::dlogis,
+            dd = function(z) stats::dlogis(z) * (1 - 2 * stats::plogis(z))),
+        probit = list(
+            p = stats::pnorm,
+            d = stats::dnorm,
+            dd = function(z) -z * stats::dnorm(z)),
+        cloglog = list(
+            p = function(z) -expm1(-exp(z)),
+            d = function(z) exp(z - exp(z)),
+            dd = function(z) exp(z - exp(z)) * (1 - exp(z))),
+        cauchit = list(
+            p = stats::pcauchy,
+            d = stats::dcauchy,
+            dd = function(z) -2 * z / (pi * (1 + z^2)^2)),
+        NULL)
+    mf <- tryCatch(stats::model.frame(model), error = function(e) NULL)
+    X <- tryCatch(stats::model.matrix(model), error = function(e) NULL)
+    zeta <- model[["zeta"]]
+    if (is.null(link) || is.null(mf) || is.null(X) || is.null(zeta)) {
+        return(NULL)
+    }
+    X <- X[, colnames(X) != "(Intercept)", drop = FALSE]
+    y <- as.integer(stats::model.response(mf))
+    beta <- model[["coefficients"]]
+    n <- nrow(X)
+    k <- ncol(X)
+    m <- length(zeta)
+    if (length(y) != n || nrow(scores) != n || ncol(scores) != k + m || length(beta) != k) {
+        return(NULL)
+    }
+    w <- stats::model.weights(mf)
+    w <- if (is.null(w)) rep(1, n) else as.numeric(w)
+    eta <- if (k > 0L) drop(X %*% beta) else rep(0, n)
+
+    # Rows of du/dtheta and dl/dtheta; zero at the open ends, where F is
+    # constant.
+    U <- L <- matrix(0, n, k + m)
+    upper <- y <= m
+    lower <- y > 1L
+    if (k > 0L) {
+        U[upper, seq_len(k)] <- -X[upper, , drop = FALSE]
+        L[lower, seq_len(k)] <- -X[lower, , drop = FALSE]
+    }
+    U[cbind(which(upper), k + y[upper])] <- 1
+    L[cbind(which(lower), k + y[lower] - 1L)] <- 1
+    u <- l <- rep(0, n)
+    u[upper] <- zeta[y[upper]] - eta[upper]
+    l[lower] <- zeta[y[lower] - 1L] - eta[lower]
+    Fu <- ifelse(upper, link$p(u), 1)
+    Fl <- ifelse(lower, link$p(l), 0)
+    fu <- ifelse(upper, link$d(u), 0)
+    fl <- ifelse(lower, link$d(l), 0)
+    ddu <- ifelse(upper, link$dd(u), 0)
+    ddl <- ifelse(lower, link$dd(l), 0)
+    prob <- Fu - Fl
+    if (!all(is.finite(prob)) || any(prob <= 0)) {
+        return(NULL)
+    }
+    # d2 log p = (f'(u) U U' - f'(l) L L') / p - g g', with g = (f(u) U - f(l) L) / p
+    G <- (U * fu - L * fl) / prob
+    H <- crossprod(G * w, G) -
+        crossprod(U * (w * ddu / prob), U) +
+        crossprod(L * (w * ddl / prob), L)
+    invert_unconditional_hessian(H, n = n, names = colnames(scores))
 }
 
 

@@ -57,6 +57,7 @@ exclude = [
     "test-pkg-mvgam*",
     "test-pkg-ordinal*",
     "test-transform_pre*",
+    "test-vcov_unconditional-refit*",
 ]
 
 [filter.groups.expensive]
@@ -73,4 +74,5 @@ include = [
     "test-pkg-mvgam*",
     "test-pkg-ordinal*",
     "test-transform_pre*",
+    "test-vcov_unconditional-refit*",
 ]

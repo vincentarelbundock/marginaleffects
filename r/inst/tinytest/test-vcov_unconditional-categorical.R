@@ -52,8 +52,16 @@ beta_polr <- c(mod_polr$coefficients, mod_polr$zeta)
 
 # Influence function of the average probabilities over the rows in `subgroup`,
 # with `treat` optionally set to a counterfactual value.
-manual_avg_probs <- function(mod, beta, probs, subgroup = rep(TRUE, n), treat = NULL) {
-    if_beta <- (sandwich::estfun(mod) %*% sandwich::bread(mod))[, names(beta)]
+# The bread is n times the inverse of minus the Hessian of the log-likelihood,
+# computed numerically from `probs`.
+manual_if_beta <- function(mod, beta, probs) {
+    y <- as.integer(dat$re78cat)
+    loglik <- function(b) sum(log(probs(b, X)[cbind(seq_len(n), y)]))
+    bread <- n * solve(-numDeriv::hessian(loglik, beta))
+    sandwich::estfun(mod)[, names(beta)] %*% bread
+}
+
+manual_avg_probs <- function(if_beta, beta, probs, subgroup = rep(TRUE, n), treat = NULL) {
     d <- dat
     if (!is.null(treat)) {
         d$treat <- treat
@@ -74,24 +82,25 @@ for (spec in list(
     list(mod = mod_polr, beta = beta_polr, probs = probs_polr)
 )) {
     mod <- spec$mod
+    if_beta <- manual_if_beta(mod, spec$beta, spec$probs)
 
     # Average over the whole sample
-    ref <- manual_avg_probs(mod, spec$beta, spec$probs)
+    ref <- manual_avg_probs(if_beta, spec$beta, spec$probs)
     prd <- avg_predictions(mod, vcov = vcovUnconditional())
     expect_equivalent(prd$estimate, ref$estimate, tolerance = 1e-8)
     expect_equivalent(prd$std.error, ref$std.error, tolerance = 1e-6)
 
     # Average comparison: the difference of two counterfactual averages, whose
     # influence function is the difference of theirs.
-    ref_1 <- manual_avg_probs(mod, spec$beta, spec$probs, treat = 1)
-    ref_0 <- manual_avg_probs(mod, spec$beta, spec$probs, treat = 0)
+    ref_1 <- manual_avg_probs(if_beta, spec$beta, spec$probs, treat = 1)
+    ref_0 <- manual_avg_probs(if_beta, spec$beta, spec$probs, treat = 0)
     cmp <- avg_comparisons(mod, variables = "treat", vcov = vcovUnconditional())
     expect_equivalent(cmp$estimate, ref_1$estimate - ref_0$estimate, tolerance = 1e-8)
     expect_equivalent(cmp$std.error, sqrt(colSums((ref_1$phi - ref_0$phi)^2)) / n, tolerance = 1e-6)
 
     # Counterfactual grid built on a subset of the model data
     treated <- dat$treat == 1
-    ref <- manual_avg_probs(mod, spec$beta, spec$probs, subgroup = treated, treat = 0)
+    ref <- manual_avg_probs(if_beta, spec$beta, spec$probs, subgroup = treated, treat = 0)
     prd <- avg_predictions(mod, variables = list(treat = 0),
         newdata = subset(treat == 1), vcov = vcovUnconditional())
     expect_equivalent(prd$estimate, ref$estimate, tolerance = 1e-8)
@@ -116,12 +125,9 @@ for (spec in list(
 }
 
 
-# Independent check: refits under random weights -----------------------------
-# The references above take their scores and bread from `sandwich`, as the
-# package does, so they cannot tell when these do not describe the model which
-# was fitted. Here each model is refit under random exponential weights. The
-# standard deviation of the reweighted average probabilities estimates the
-# unconditional standard error, and shares no code or formula with the package.
+# Simulated data for the weight and option checks below. Refits under random
+# weights, which check the scores and bread independently, are in
+# test-vcov_unconditional-refit.R.
 set.seed(2024)
 n_sim <- 300
 sim <- data.frame(x = rnorm(n_sim), w = runif(n_sim, 0.25, 4))
@@ -131,35 +137,11 @@ sim$yo <- factor(sim$y, ordered = TRUE)
 sim$wn <- sim$w * n_sim / sum(sim$w) # the same weights, summing to the number of rows
 sim$w10 <- 10 * sim$w
 
-refit_se <- function(fit, w, R = 500) {
-    est <- replicate(R, {
-        g <- stats::rexp(n_sim)
-        d <- sim
-        d$wb <- w * g
-        p <- stats::predict(suppressWarnings(fit(d)), newdata = sim, type = "probs")
-        colSums(p * g) / sum(g)
-    })
-    apply(est, 1, stats::sd)
-}
-refit_multinom <- function(d) nnet::multinom(y ~ x, data = d, weights = wb, trace = FALSE)
-refit_polr <- function(d) MASS::polr(yo ~ x, data = d, weights = wb)
-
 sim_multinom <- nnet::multinom(y ~ x, data = sim, trace = FALSE, reltol = 1e-12, maxit = 1000)
 sim_multinom_w <- nnet::multinom(y ~ x, data = sim, weights = w, model = TRUE,
     trace = FALSE, reltol = 1e-12, maxit = 1000)
 sim_polr <- MASS::polr(yo ~ x, data = sim, Hess = TRUE)
 sim_polr_w <- suppressWarnings(MASS::polr(yo ~ x, data = sim, weights = wn, Hess = TRUE))
-
-for (spec in list(
-    list(mod = sim_multinom, fit = refit_multinom, w = rep(1, n_sim)),
-    list(mod = sim_multinom_w, fit = refit_multinom, w = sim$w),
-    list(mod = sim_polr, fit = refit_polr, w = rep(1, n_sim)),
-    list(mod = sim_polr_w, fit = refit_polr, w = sim$wn)
-)) {
-    ref <- refit_se(spec$fit, spec$w)
-    prd <- avg_predictions(spec$mod, vcov = "unconditional")
-    expect_equivalent(prd$std.error, ref, tolerance = 0.15)
-}
 
 # Standard errors do not depend on the scale of the weights, or on whether the
 # model frame is stored.
@@ -297,6 +279,15 @@ for (f in list(y ~ income + z, b ~ income + z)) {
     prd <- avg_predictions(mod, vcov = "unconditional")
     expect_equivalent(prd$std.error, sqrt(prd$estimate * (1 - prd$estimate) / 300), tolerance = 1e-5)
 }
+# `polr()` computes its Hessian by finite differences with steps which ignore
+# the scale of each parameter, so `vcov()` is wrong for a predictor on a large
+# scale, or not finite. Rescaling a predictor must not change the standard
+# errors.
+dat_scale$yo <- ordered(dat_scale$y)
+dat_scale$big <- 1e6 * dat_scale$x
+ref <- avg_predictions(MASS::polr(yo ~ x + z, data = dat_scale, Hess = TRUE), vcov = "unconditional")
+prd <- avg_predictions(MASS::polr(yo ~ big + z, data = dat_scale, Hess = TRUE), vcov = "unconditional")
+expect_equivalent(prd$std.error, ref$std.error, tolerance = 1e-4)
 
 
 # `inferences(method = "fwb")` on a categorical model reweights the averaging
