@@ -186,13 +186,6 @@ inferences <- function(
         )
     )
 
-    if (
-        is.null(estimator) && inherits(mfx@model, "sdmTMB") &&
-        method %in% c("boot", "rsample", "fwb") && sdmTMB_has_weights(mfx@model)
-    ) {
-        stop_sprintf('`inferences(method = "%s")` does not support `sdmTMB` models fitted with `weights`.', method)
-    }
-
     # the bootstrap resamples the fitted rows, unless the user supplies data
     modeldata_rows <- FALSE
     if (is.null(data_train)) {
@@ -217,20 +210,8 @@ inferences <- function(
         }
     }
 
-    if (coxph_has_sparse_frailty(mfx@model)) {
-        stop_sprintf("Sparse frailty models support point estimates only.")
-    }
-    if (inherits(mfx@model, "sdmTMB")) {
-        sdmTMB_check_inferences(mfx@model, method)
-    }
-
-    if (inherits(mfx@model, c("Learner", "model_fit", "workflow"))) {
-        if (method == "simulation") {
-            msg <- "Simulation-based inference is not supported for this class."
-            stop_sprintf(msg)
-        }
-        checkmate::assert_data_frame(data_train, null.ok = FALSE)
-    }
+    # model-specific checks: `sanity_inferences_model()` methods
+    sanity_inferences_model(mfx@model, method = method, data_train = data_train, estimator = estimator)
 
     # Issue #1501: `newdata` should only use the pre-evaluated `newdata` instead of bootstrapping datagrid()
     mfx <- attr(x, "marginaleffects")

@@ -97,10 +97,15 @@ sanitize_model_specific.sdmTMB <- function(model, vcov = TRUE, ...) {
 
 # Refit on new rows. `update.sdmTMB()` reuses the fitted mesh, whose
 # projection matrix belongs to the rows of the original data, so the mesh is
-# rebuilt on the new rows from the same triangulation.
-update_sdmTMB_data <- function(model, data) {
+# rebuilt on the new rows from the same triangulation. With the random weights
+# of `inferences(method = "fwb")`, `data` holds the rows of the fitted data,
+# so the fitted mesh is kept.
+refit_model.sdmTMB <- function(model, data, mfx, data_is_modeldata = FALSE, weights = NULL, ...) {
     if ("spde_barrier" %in% names(model$spde)) {
         stop_sprintf("Refitting `sdmTMB` models with a barrier mesh is not supported, because the rebuilt mesh would lose the barrier.")
+    }
+    if (!is.null(weights)) {
+        return(refit_model_weights(model, data = data, weights = weights, call_model = sdmTMB_update_call(model)))
     }
     # Without spatial fields, sdmTMB uses a placeholder mesh and no coordinates.
     if (is.null(model$spde$mesh) || sdmTMB_no_spatial(model)) {
@@ -185,8 +190,12 @@ sdmTMB_boot_hint <- function(model) {
 }
 
 
-# Called by `inferences()`.
-sdmTMB_check_inferences <- function(model, method) {
+sanity_inferences_model.sdmTMB <- function(model, method, data_train = NULL, estimator = NULL, ...) {
+    # `stats::weights()` returns `NULL` for sdmTMB, and `sdmTMB()` takes the
+    # weights as a vector, which cannot follow resampled rows.
+    if (is.null(estimator) && method %in% c("boot", "rsample", "fwb") && sdmTMB_has_weights(model)) {
+        stop_sprintf('`inferences(method = "%s")` does not support `sdmTMB` models fitted with `weights`.', method)
+    }
     resampling <- c("boot", "rsample", "fwb", "conformal_split", "conformal_cv+", "conformal_quantile", "conformal_full")
     if (method %in% resampling && !sdmTMB_no_spatial(model)) {
         warn_sprintf(
