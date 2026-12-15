@@ -55,22 +55,39 @@ estimate_request <- function(
         }
     }
 
-    spec <- compile_estimand(.kind, variables, cross)
-    link_to_response <- !paired && identical(mfx@type, "invlink(link)")
-    built <- run_estimation_plan(mfx, by, vcov, dots, spec,
-        type = if (link_to_response) "link" else mfx@type,
-        numderiv = if (paired) numderiv)
-    format_estimation_result(by, df, vcov, transform, equivalence, ...,
-        .result = built, .kind = .kind, .link_to_response = link_to_response)
+    # Freeze normalized inputs before grid expansion. Keep the original
+    # context for model adapters and the public object's metadata.
+    link <- !paired && identical(mfx@type, "invlink(link)")
+    request <- list(
+        context = mfx, spec = compile_estimand(.kind, variables, cross),
+        by = by, vcov = vcov, dots = dots, numderiv = if (paired) numderiv,
+        type = if (link) "link" else mfx@type, inverse_link = link,
+        unconditional = unconditional
+    )
+    result <- run_estimation_plan(request)
+    format_estimation_result(df, transform, equivalence, ...,
+        .request = request, .result = result)
 }
 
 
 format_estimation_result <- function(
-    by, df, vcov, transform, equivalence, ..., .result, .kind, .link_to_response,
+    df, transform, equivalence, ..., .request, .result,
     conf_int = TRUE, pre_transform = NULL, drop_group = !paired) {
-    paired <- identical(.kind, "comparisons")
-    unconditional <- inherits(vcov, "marginaleffects_vcov_unconditional")
-    mfx <- .result$mfx
+    kind <- .request$spec$kind
+    paired <- identical(kind, "comparisons")
+    unconditional <- .request$unconditional
+    by <- .request$by
+    vcov <- .request$vcov
+
+    # Only reporting needs the fitted model and computed quantities together.
+    mfx <- .request$context
+    mfx@newdata <- .result$newdata
+    mfx@variable_names_by <- .result$variable_names_by
+    mfx@draws <- .result$draws
+    mfx@vcov_model <- .result$vcov_model
+    mfx@vcov_type <- .result$vcov_type
+    mfx@jacobian <- .result$jacobian
+    mfx@jacobian_method <- .result$jacobian_method
     out <- .result$estimates
     if (paired) {
         out <- merge_original_data(out, .result$source, by = by,
@@ -90,7 +107,7 @@ format_estimation_result <- function(
         out <- data.table::data.table(out)
         data.table::setDT(mfx@newdata)
         out <- merge_original_data(out, mfx@newdata, by = by)
-        if (.link_to_response) {
+        if (.request$inverse_link) {
             pre_transform <- tryCatch(insight::link_inverse(mfx@model), error = function(e) identity)
         }
         conf_int <- (!isFALSE(vcov) || unconditional) &&
@@ -99,24 +116,26 @@ format_estimation_result <- function(
 
     finalize_estimates(
         out = out, mfx = mfx, by = by, transform = transform,
-        equivalence = equivalence, class_name = .kind, drop_group = drop_group,
+        equivalence = equivalence, class_name = kind, drop_group = drop_group,
         conf_int = conf_int, pre_transform = pre_transform, ..., .plan = .result$plan
     )
 }
 
 
-run_estimation_plan <- function(
-    mfx, by, vcov, dots, spec, type, numderiv) {
+run_estimation_plan <- function(request) {
+    spec <- request$spec
+    mfx <- request$context
+    type <- request$type
+    vcov <- request$vcov
+    dots <- request$dots
     paired <- identical(spec$kind, "comparisons")
     evaluation <- spec$grid(mfx, spec, vcov)
-    mfx <- evaluation$mfx
-    built <- build_estimation_plan(mfx, type, spec, evaluation$grids, by, mfx@hypothesis,
-        utils::modifyList(list(), dots))
+    if (!paired) mfx@newdata <- evaluation$grids$newdata
+    built <- build_estimation_plan(request, mfx, evaluation$grids)
 
     # Comparisons need the covariance before constructing their grids.
     # Predictions defer it until the model has produced the point estimates.
-    if (!paired && !isFALSE(vcov) &&
-        !inherits(vcov, "marginaleffects_vcov_unconditional")) {
+    if (!paired && !isFALSE(vcov) && !request$unconditional) {
         mfx@vcov_type <- get_vcov_label(vcov)
         mfx@vcov_model <- do_call(get_vcov, c(list(mfx@model, vcov = vcov, type = type), dots))
     }
@@ -128,8 +147,9 @@ run_estimation_plan <- function(
         vcov = vcov,
         dots = dots,
         contrast_data = if (paired) evaluation$grids,
-        numderiv = numderiv
+        numderiv = request$numderiv
     )
+    result$newdata <- mfx@newdata
     result$source <- evaluation$source
     result$plan <- built$plan
     result
@@ -186,11 +206,16 @@ compile_estimand <- function(kind, variables, cross = FALSE) {
 comparison_grids <- function(mfx, spec, vcov) {
     grids <- get_comparisons_data(mfx, spec$variables, spec$cross,
         inherits(vcov, "marginaleffects_vcov_unconditional"))
-    list(mfx = mfx, source = grids$original, grids = grids)
+    list(source = grids$original, grids = grids)
 }
 
 
-build_estimation_plan <- function(mfx, type, spec, grids, by, hypothesis, dots) {
+build_estimation_plan <- function(request, mfx, grids) {
+    spec <- request$spec
+    type <- request$type
+    by <- request$by
+    hypothesis <- mfx@hypothesis
+    dots <- utils::modifyList(list(), request$dots)
     # Keep model-specific arguments separate from the internal specification.
     model <- dots[["model_perturbed"]] %||% mfx@model
     verbose <- dots[["verbose"]] %||% TRUE
@@ -207,8 +232,11 @@ build_estimation_plan <- function(mfx, type, spec, grids, by, hypothesis, dots) 
         need_y = need_y
     )
 
+    # Extension methods can inspect the original prediction context on
+    # both the first call and replay. Paired adapters take only their grids.
+    if (!is.null(grids$newdata)) plan$predict_args$mfx <- mfx
     frames <- predict_inputs(model, plan_grids(plan, initial = TRUE), type, dots,
-        mfx = grids$mfx)
+        mfx = plan$predict_args$mfx)
     # Capture diagnostics before padding, joins or grouping.
     plan$baseline <- lapply(frames, `[[`, "estimate")
     plan$n_pred <- length(plan$baseline[[1L]])

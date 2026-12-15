@@ -597,6 +597,23 @@ compute_plan_jacobian <- function(
 }
 
 
+# Keep the inference payload independent of the model and evaluation grids.
+# A supplied result (draws or model-specific standard errors) retains any
+# existing covariance and derivative metadata.
+plan_inference_result <- function(estimates, mfx) {
+    if (is.null(mfx)) return(list(estimates = estimates))
+    list(
+        estimates = estimates,
+        variable_names_by = mfx@variable_names_by,
+        draws = mfx@draws,
+        vcov_model = mfx@vcov_model,
+        vcov_type = mfx@vcov_type,
+        jacobian = mfx@jacobian,
+        jacobian_method = mfx@jacobian_method
+    )
+}
+
+
 plan_std_error <- function(
     built,
     mfx,
@@ -618,7 +635,7 @@ plan_std_error <- function(
     }
 
     if (inherits(vcov, "marginaleffects_vcov_unconditional")) {
-        return(plan_unconditional_se(
+        result <- plan_unconditional_se(
             built = built,
             mfx = mfx,
             estimates = estimates,
@@ -628,12 +645,13 @@ plan_std_error <- function(
             variables = variables,
             numderiv = numderiv,
             unconditional = vcov
-        ))
+        )
+        return(plan_inference_result(result$estimates, result$mfx))
     }
 
-    if ("std.error" %in% colnames(estimates) ||
-        (!is.null(mfx) && !is.null(mfx@draws))) {
-        return(list(mfx = mfx, estimates = estimates))
+    result <- plan_inference_result(estimates, mfx)
+    if ("std.error" %in% colnames(estimates) || !is.null(result$draws)) {
+        return(result)
     }
 
     plan <- built$plan
@@ -643,7 +661,7 @@ plan_std_error <- function(
     }
 
     if (!isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
-        return(list(mfx = mfx, estimates = estimates))
+        return(result)
     }
 
     jac <- compute_plan_jacobian(
@@ -675,13 +693,13 @@ plan_std_error <- function(
     # Provenance records what actually produced the stored matrix, not which
     # options were set: a custom jacobian function which returned NULL fell
     # back to numerical differentiation and must say so.
-    mfx@jacobian_method <- jac$method %||% "numeric"
+    result$jacobian_method <- jac$method %||% "numeric"
 
     # A custom Jacobian is honored, not silently recycled or dropped: if its
     # row count does not match the estimates it claims to differentiate, the
     # standard errors it implies are meaningless.
     if (
-        identical(mfx@jacobian_method, "custom") &&
+        identical(result$jacobian_method, "custom") &&
             (!is.numeric(se) || length(se) != nrow(estimates))
     ) {
         stop_sprintf(
@@ -695,11 +713,11 @@ plan_std_error <- function(
     # estimates must not be assigned, because data.table recycling would
     # silently repeat a scalar across every row.
     if (is.numeric(se) && length(se) == nrow(estimates)) {
-        mfx@jacobian <- jac$jacobian
-        estimates[["std.error"]] <- as.vector(se)
+        result$jacobian <- jac$jacobian
+        result$estimates[["std.error"]] <- as.vector(se)
     }
 
-    list(mfx = mfx, estimates = estimates)
+    result
 }
 
 

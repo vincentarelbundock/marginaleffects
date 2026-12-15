@@ -1,39 +1,40 @@
 prediction_grids <- function(mfx, spec, vcov) {
+    newdata <- mfx@newdata
     if (!is.null(spec$variables)) {
         # Issue #1803: the expansion overwrites the focal variables, after
         # which rows of a user-built `newdata` can become ambiguous (e.g., a
         # treated and an untreated unit with the same covariates). Identify
         # the model-data rows first, while the focal values are observed.
         col <- modeldata_rowid_col(mfx@modeldata)
-        if (length(col) == 1 && !col %in% colnames(mfx@newdata)) {
+        if (length(col) == 1 && !col %in% colnames(newdata)) {
             ids <- modeldata_row_index(
-                mfx@newdata,
+                newdata,
                 mfx@modeldata,
                 overwritten = mfx@variable_names_datagrid)
             if (!is.null(ids)) {
-                mfx@newdata[[col]] <- ids
+                newdata[[col]] <- ids
             }
         }
         args <- list(
             model = mfx@model,
-            newdata = mfx@newdata,
+            newdata = newdata,
             grid_type = "counterfactual",
             marginaleffects_internal = mfx
         )
         for (v in spec$variables) {
             args[[v$name]] <- v$value
         }
-        mfx@newdata <- do.call("datagrid", args)
+        newdata <- do.call("datagrid", args)
     }
 
-    if (!"rowid" %in% colnames(mfx@newdata)) {
-        mfx@newdata[["rowid"]] <- seq_len(nrow(mfx@newdata))
+    if (!"rowid" %in% colnames(newdata)) {
+        newdata[["rowid"]] <- seq_len(nrow(newdata))
     }
 
-    source <- mfx@newdata
-    mfx@newdata <- pad(mfx@model, source)
-    if (!isFALSE(vcov)) mfx@newdata <- add_model_matrix_attribute(mfx)
-    list(mfx = mfx, source = source, grids = list(newdata = mfx@newdata, mfx = mfx))
+    source <- newdata
+    newdata <- pad(mfx@model, source)
+    if (!isFALSE(vcov)) newdata <- add_model_matrix_attribute_data(mfx, newdata)
+    list(source = source, grids = list(newdata = newdata))
 }
 
 
