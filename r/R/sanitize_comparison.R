@@ -6,7 +6,7 @@ wmean <- function(x, w) {
 # to decide which predictions and arguments to supply. Nonlinear comparisons
 # operate on group means, whereas the others average the unit comparisons.
 comparison_spec <- function(fun, label, nonlinear = FALSE, avg_label = label,
-                            avg = NULL, avgwts = NULL) {
+                            avg = NULL, avgwts = NULL, keep_layout = NULL) {
     average <- function(weighted) {
         reduce <- function(expr) {
             if (weighted) call("wmean", expr, quote(w)) else call("mean", expr)
@@ -20,10 +20,17 @@ comparison_spec <- function(fun, label, nonlinear = FALSE, avg_label = label,
         }
         fun
     }
+    avg_entry <- function(fn) {
+        list(
+            fun = fn, label = avg_label,
+            reduction = if (nonlinear) "inputs" else "outputs",
+            keep_layout = keep_layout
+        )
+    }
     list(
-        unit = list(fun = fun, label = label, nonlinear = nonlinear),
-        avg = list(fun = if (is.null(avg)) average(FALSE) else avg, label = avg_label),
-        avgwts = list(fun = if (is.null(avgwts)) average(TRUE) else avgwts, label = avg_label)
+        unit = list(fun = fun, label = label, reduction = "unit", nonlinear = nonlinear),
+        avg = avg_entry(if (is.null(avg)) average(FALSE) else avg),
+        avgwts = avg_entry(if (is.null(avgwts)) average(TRUE) else avgwts)
     )
 }
 
@@ -46,13 +53,17 @@ comparison_registry <- c(
         eydx = comparison_spec(function(hi, lo, eps, y, x) ((hi - lo) / eps) / y, "eY/dX"),
         dyex = comparison_spec(function(hi, lo, eps, x) ((hi - lo) / eps) * x, "dY/eX")
     ),
+    # Preserve the historical grouping and positional hypothesis order for
+    # ratio averages whose intervention labels bypassed the second grouping.
     comparison_family(ratio = comparison_spec(
         function(hi, lo) hi / lo, "%s / %s",
-        nonlinear = TRUE, avg_label = "mean(%s) / mean(%s)"
+        nonlinear = TRUE, avg_label = "mean(%s) / mean(%s)",
+        keep_layout = function(v) !is.function(v) && !is.data.frame(v)
     )),
     comparison_family(lnratio = comparison_spec(
         function(hi, lo) log(hi / lo), "ln(%s / %s)",
-        nonlinear = TRUE, avg_label = "ln(mean(%s) / mean(%s))"
+        nonlinear = TRUE, avg_label = "ln(mean(%s) / mean(%s))",
+        keep_layout = function(v) is.numeric(v) && length(v) == 1L
     )),
     comparison_family(lnor = comparison_spec(
         function(hi, lo) log((hi / (1 - hi)) / (lo / (1 - lo))),
@@ -72,12 +83,6 @@ comparison_registry <- c(
 comparison_function_dict <- lapply(comparison_registry, `[[`, "fun")
 comparison_label_dict <- lapply(comparison_registry, `[[`, "label")
 comparison_nonlinear_keys <- names(Filter(function(x) isTRUE(x$nonlinear), comparison_registry))
-
-comparison_nonlinear_avg <- function(variables) {
-    keys <- unlist(lapply(variables, function(v) v[["fun_key"]]), use.names = FALSE)
-    nonlinear <- paste0(comparison_nonlinear_keys, "avg")
-    length(keys) > 0 && all(keys %in% c(nonlinear, paste0(nonlinear, "wts")))
-}
 
 comparison_arguments <- lapply(comparison_function_dict, function(fun) names(formals(fun)))
 comparison_elasticity_keys <- names(Filter(function(args) {
@@ -124,10 +129,12 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
 
   # The derivative of an input is one for a row, or its normalized
   # weight when differentiating a mean.
-  key <- sub("avg(wts)?$", "", fun_key)
+  reduction <- comparison_registry[[fun_key]]$reduction
+  if (is.null(reduction)) return(NULL)
+  arguments <- comparison_arguments[[fun_key]]
   a <- 1
-  if (key != fun_key) {
-    if (endsWith(fun_key, "wts")) {
+  if (reduction != "unit") {
+    if ("w" %in% arguments) {
       w <- args[["w"]]
       if (
         !is.numeric(w) || length(w) != n || !all(is.finite(w)) || sum(w) == 0
@@ -141,13 +148,13 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
 
     # Ratios and odds transform the means. Slopes average the transformed
     # values, so their derivatives still use the original predictions.
-    if (key %in% comparison_nonlinear_keys) {
+    if (reduction == "inputs") {
       hi <- sum(a * hi)
       lo <- sum(a * lo)
     }
   }
 
-  if (key %in% c("dydx", "dyex", "expdydx")) {
+  if ("eps" %in% arguments) {
     eps <- args[["eps"]]
     if (
       !is.numeric(eps) || !length(eps) %in% c(1L, n) ||
@@ -159,7 +166,7 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
 
   # Differences and linear slopes have opposite partial derivatives.
   opposite <- function(d) {
-    if (key == fun_key) d <- rep_len(d, n)
+    if (reduction == "unit") d <- rep_len(d, n)
     list(hi = d, lo = -d)
   }
 

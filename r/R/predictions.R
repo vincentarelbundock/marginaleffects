@@ -258,18 +258,10 @@ predictions <- function(
 
     mfx@conf_level <- sanitize_conf_level(conf_level, ...)
 
-    mfx <- prediction_prepare_newdata(mfx, variables = variables)
-    unpadded_newdata <- mfx@newdata # for degrees of freedom
-    mfx@newdata <- pad(mfx@model, mfx@newdata)
-    if (!isFALSE(vcov)) {
-        mfx@newdata <- add_model_matrix_attribute(mfx)
-    }
-
-    ############### sanity checks are over
-
     prediction_type <- if (link_to_response) "link" else mfx@type
-
-    built <- run_estimation_plan(mfx, by, vcov, dots, type = prediction_type)
+    built <- run_estimation_plan(
+        mfx, by, vcov, dots, "predictions", variables, type = prediction_type
+    )
     mfx <- built$mfx
     tmp <- built$estimates
 
@@ -279,7 +271,7 @@ predictions <- function(
         by = by,
         hypothesis = mfx@hypothesis,
         vcov = vcov,
-        newdata = unpadded_newdata
+        newdata = built$source
     )
     if (unconditional && !unconditional_df_has_finite(mfx@df)) {
         if ("df" %in% colnames(tmp)) {

@@ -34,24 +34,39 @@ resolve_by_rows <- function(estimates, newdata, by, verbose = TRUE) {
     } else if (isTRUE(checkmate::check_character(by))) {
         bycols <- by
     } else if (isTRUE(checkmate::check_data_frame(by))) {
-        idx <- setdiff(intersect(colnames(estimates), colnames(by)), "by")
-        by <- check_by_mapping(harmonize_by_types(estimates, by), idx)
-        estimates[by, by := by, on = idx]
+        estimates <- data.table::copy(estimates)
+        map_by_rows(estimates, by)
         bycols <- "by"
     }
 
-    if ("by" %in% colnames(estimates) && anyNA(estimates[["by"]])) {
-        # User-supplied by data can intentionally cover only some rows.
-        msg <- insight::format_message(
-            "The `by` data.frame does not cover all combinations of response levels and/or predictors. Some estimates will not be included in the aggregation."
-        )
-        if (isTRUE(verbose)) warning(msg, call. = FALSE)
-        tmp <- !is.na(estimates[["by"]])
-        estimates <- estimates[tmp, drop = FALSE]
-    }
-
+    # The metadata merge and label update preserve input order. Only
+    # dropping uncovered rows changes the positions needed for replay.
+    source_id <- covered_by_rows(estimates, verbose)
+    if (!is.null(source_id)) estimates <- estimates[source_id]
     bycols <- intersect(unique(c("term", bycols)), colnames(estimates))
-    list(estimates = estimates, bycols = bycols)
+    list(estimates = estimates, bycols = bycols, source_id = source_id)
+}
+
+
+# Attach labels by reference and return the columns used to match them.
+map_by_rows <- function(estimates, by) {
+    keys <- setdiff(intersect(colnames(estimates), colnames(by)), "by")
+    by <- check_by_mapping(harmonize_by_types(estimates, by), keys)
+    estimates[by, by := by, on = keys]
+    keys
+}
+
+
+# NULL denotes complete coverage. An empty index means no rows matched.
+covered_by_rows <- function(estimates, verbose = TRUE) {
+    labels <- estimates[["by"]]
+    if (!anyNA(labels)) return(NULL)
+    if (isTRUE(verbose)) {
+        warning(insight::format_message(
+            "The `by` data.frame does not cover all combinations of response levels and/or predictors. Some estimates will not be included in the aggregation."
+        ), call. = FALSE)
+    }
+    which(!is.na(labels))
 }
 
 

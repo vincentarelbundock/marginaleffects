@@ -1,14 +1,17 @@
 run_estimation_plan <- function(
-    mfx, by, vcov, dots, type = mfx@type,
-    contrast_data = NULL, cross = FALSE, numderiv = NULL) {
-    if (!is.null(contrast_data)) on.exit(settings_rm("marginaleffects_safefun_return1"), add = TRUE)
-    spec <- compile_estimand(mfx, contrast_data, cross)
-    built <- build_estimation_plan(mfx, type, spec, by, mfx@hypothesis,
+    mfx, by, vcov, dots, kind, variables, type = mfx@type,
+    cross = FALSE, numderiv = NULL) {
+    spec <- compile_estimand(kind, variables, cross)
+    paired <- identical(kind, "comparisons")
+    if (paired) on.exit(settings_rm("marginaleffects_safefun_return1"), add = TRUE)
+    evaluation <- spec$grid(mfx, spec, vcov)
+    mfx <- evaluation$mfx
+    built <- build_estimation_plan(mfx, type, spec, evaluation$grids, by, mfx@hypothesis,
         utils::modifyList(list(), dots))
 
     # Comparisons need the covariance before constructing their grids.
     # Predictions defer it until the model has produced the point estimates.
-    if (is.null(contrast_data) && !isFALSE(vcov) &&
+    if (!paired && !isFALSE(vcov) &&
         !inherits(vcov, "marginaleffects_vcov_unconditional")) {
         mfx@vcov_type <- get_vcov_label(vcov)
         mfx@vcov_model <- do_call(get_vcov, c(list(mfx@model, vcov = vcov, type = type), dots))
@@ -20,9 +23,10 @@ run_estimation_plan <- function(
         type = type,
         vcov = vcov,
         dots = dots,
-        contrast_data = contrast_data,
+        contrast_data = if (paired) evaluation$grids,
         numderiv = numderiv
     )
+    result$source <- evaluation$source
     result$plan <- built$plan
     result
 }
@@ -36,54 +40,71 @@ plan_inputs <- function(kind, need_y) {
 }
 
 
-# An estimand specifies the model inputs, the operation on their rows and
-# whether those rows still require a grouped mean. Keep the recorder local
-# to construction. Replay only needs the resulting indices and operations.
-compile_estimand <- function(mfx, contrast_data, cross, variables = mfx@variables) {
-    if (is.null(contrast_data)) {
+# Compile the operation before expanding any data. Each term's reduction
+# describes where its mean occurs. A final grouping can still pool terms.
+compile_estimand <- function(kind, variables, cross = FALSE) {
+    if (identical(kind, "predictions")) {
         return(list(
-            kind = "predictions",
-            grids = list(newdata = mfx@newdata, mfx = mfx),
-            record = record_prediction_rows
+            kind = kind, variables = variables, inputs = plan_inputs(kind, FALSE),
+            grid = prediction_grids, record = record_prediction_rows,
+            reduction = "unit", aggregate = TRUE, derivative = "identity",
+            custom = FALSE
         ))
     }
 
-    # Keep original predictions for custom functions and elasticities, even
-    # when a categorical term resolves to a difference.
-    original <- contrast_data$original
-    custom <- any(vapply(variables, function(v) is.function(v[["comparison"]]), logical(1)))
+    keys <- vapply(variables, function(v) v[["fun_key"]] %||% NA_character_, character(1))
+    entries <- comparison_registry[keys]
+    reduction <- vapply(entries, function(x) x$reduction %||% "custom", character(1))
+    custom <- any(reduction == "custom")
+    # Keep original predictions for all requested elasticities, even when
+    # a categorical term resolves to a difference.
     need_y <- custom || any(vapply(variables, function(v) {
         isTRUE(v[["comparison"]] %in% comparison_elasticity_keys)
     }, logical(1)))
-    if (need_y && isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
-        original <- add_model_matrix_attribute_data(mfx, original)
-    }
+    # Some historical labels retain the first grouping and its row order.
+    keep <- !(isTRUE(cross) && length(variables) > 1L) &&
+        any(vapply(seq_along(entries), function(i) {
+            rule <- entries[[i]]$keep_layout
+            !is.null(rule) && rule(variables[[i]][["value"]])
+        }, logical(1)))
+    # Mixed terms can still use exact gradients if only eligible groups survive.
+    numeric <- custom || all(keys %in% comparison_gradient_excluded)
     list(
-        kind = "comparisons",
-        grids = list(hi = contrast_data$hi, lo = contrast_data$lo, original = original),
-        record = function(plan, frames, mfx, by, hypothesis) {
-            record_comparison_rows(plan, frames, mfx, by, hypothesis, variables, cross)
-        },
-        need_y = need_y,
-        custom = custom
+        kind = kind, variables = variables, inputs = plan_inputs(kind, need_y),
+        grid = comparison_grids, record = record_comparison_rows,
+        reduction = reduction, aggregate = !keep,
+        derivative = if (numeric) "numeric" else "contrast",
+        custom = custom, cross = cross
     )
 }
 
 
-build_estimation_plan <- function(mfx, type, spec, by, hypothesis, dots) {
+comparison_grids <- function(mfx, spec, vcov) {
+    grids <- get_comparisons_data(mfx, spec$variables, spec$cross,
+        inherits(vcov, "marginaleffects_vcov_unconditional"))
+    list(mfx = mfx, source = grids$original, grids = grids)
+}
+
+
+build_estimation_plan <- function(mfx, type, spec, grids, by, hypothesis, dots) {
     # Keep model-specific arguments separate from the internal specification.
     model <- dots[["model_perturbed"]] %||% mfx@model
     verbose <- dots[["verbose"]] %||% TRUE
     dots[["model_perturbed"]] <- dots[["verbose"]] <- NULL
+    need_y <- "or" %in% names(spec$inputs)
+    if (need_y && isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
+        grids$original <- add_model_matrix_attribute_data(mfx, grids$original)
+    }
     plan <- list(
         kind = spec$kind,
-        inputs = plan_inputs(spec$kind, spec$need_y),
-        predict_args = c(list(type = type, dots = dots), spec$grids),
-        need_y = spec$need_y
+        inputs = spec$inputs,
+        derivative = spec$derivative,
+        predict_args = c(list(type = type, dots = dots), grids),
+        need_y = need_y
     )
 
     frames <- predict_inputs(model, plan_grids(plan, initial = TRUE), type, dots,
-        mfx = spec$grids$mfx)
+        mfx = grids$mfx)
     # Capture diagnostics before padding, joins or grouping.
     plan$baseline <- lapply(frames, `[[`, "estimate")
     plan$n_pred <- length(plan$baseline[[1L]])
@@ -93,7 +114,7 @@ build_estimation_plan <- function(mfx, type, spec, by, hypothesis, dots) {
     primary <- frames[names(frames) != "or"]
     plan$model_matrix_used <- all(vapply(primary, used_matrix, logical(1)))
 
-    rows <- spec$record(plan, frames, mfx, by, hypothesis)
+    rows <- spec$record(plan, frames, mfx, by, hypothesis, spec)
     plan <- rows$plan
     out <- rows$out
     if (rows$aggregate) {
@@ -101,7 +122,7 @@ build_estimation_plan <- function(mfx, type, spec, by, hypothesis, dots) {
         out <- agg$out
         plan$agg <- agg$agg
     }
-    original <- spec$grids$original
+    original <- grids$original
     if (is.null(hypothesis) && length(rows$extra_cols)) {
         out <- restore_comparison_columns(out, original, rows$extra_cols, plan$need_y)
     }
@@ -115,8 +136,9 @@ comparison_plan_build <- function(mfx, type, variables, original, lo, hi,
     model_perturbed = NULL, by = NULL, hypothesis = NULL, cross = FALSE, ...) {
     on.exit(settings_rm("marginaleffects_safefun_return1"), add = TRUE)
     force(mfx)
-    spec <- compile_estimand(mfx, list(hi = hi, lo = lo, original = original), cross, variables)
-    build_estimation_plan(mfx, type, spec, by, hypothesis, list(model_perturbed = model_perturbed, ...))
+    spec <- compile_estimand("comparisons", variables, cross)
+    grids <- list(hi = hi, lo = lo, original = original)
+    build_estimation_plan(mfx, type, spec, grids, by, hypothesis, list(model_perturbed = model_perturbed, ...))
 }
 
 

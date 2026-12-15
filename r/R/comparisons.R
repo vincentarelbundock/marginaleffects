@@ -311,20 +311,11 @@ comparisons <- function(
         mfx@vcov_model <- get_vcov(mfx@model, vcov = vcov, type = mfx@type, ...)
     }
 
-    predictors <- mfx@variables
-
     mfx <- add_hypothesis(mfx, hypothesis)
-
-    ############### sanity checks are over
-
     dots[["modeldata"]] <- NULL
-    contrast_data <- get_comparisons_data(mfx, predictors, cross, unconditional)
-
     built <- run_estimation_plan(
-        mfx, by, vcov, dots,
-        contrast_data = contrast_data,
-        cross = cross,
-        numderiv = numderiv
+        mfx, by, vcov, dots, "comparisons", mfx@variables,
+        cross = cross, numderiv = numderiv
     )
     mfx <- built$mfx
     cmp <- built$estimates
@@ -335,7 +326,7 @@ comparisons <- function(
     has_inferential_df <- isTRUE(unconditional) && unconditional_df_has_finite(mfx@df)
     cmp <- merge_original_data(
         cmp,
-        contrast_data$original,
+        built$source,
         by = by,
         keys = c("rowid", "rowidcf", "term", "contrast", "by"),
         deduplicate = TRUE

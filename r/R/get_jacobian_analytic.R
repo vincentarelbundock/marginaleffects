@@ -501,7 +501,10 @@ compute_analytic_plan_jacobian <- function(
         }
       }
 
-      is_comparison <- identical(kind, "comparisons")
+      # Plans saved before the derivative strategy was recorded use kind.
+      if (identical(plan$derivative, "numeric")) return(NULL)
+      is_comparison <- if (is.null(plan$derivative)) identical(kind, "comparisons") else
+        identical(plan$derivative, "contrast")
       if (is_comparison) {
         if (is.null(contrast_data) || length(plan$groups) == 0L) {
           return(NULL)

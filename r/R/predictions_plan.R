@@ -1,4 +1,5 @@
-prediction_prepare_newdata <- function(mfx, variables = NULL) {
+prediction_grids <- function(mfx, spec, vcov) {
+    variables <- spec$variables
     # analogous to comparisons(variables=list(...))
     if (!is.null(variables)) {
         mfx <- add_variables(
@@ -35,11 +36,14 @@ prediction_prepare_newdata <- function(mfx, variables = NULL) {
         mfx@newdata[["rowid"]] <- seq_len(nrow(mfx@newdata))
     }
 
-    mfx
+    source <- mfx@newdata
+    mfx@newdata <- pad(mfx@model, source)
+    if (!isFALSE(vcov)) mfx@newdata <- add_model_matrix_attribute(mfx)
+    list(mfx = mfx, source = source, grids = list(newdata = mfx@newdata, mfx = mfx))
 }
 
 
-record_prediction_rows <- function(plan, frames, mfx, by, hypothesis) {
+record_prediction_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
     newdata <- mfx@newdata
     out <- frames$pred
     data.table::setDT(out)
@@ -86,7 +90,7 @@ record_prediction_rows <- function(plan, frames, mfx, by, hypothesis) {
     if (!is.null(plan$keep)) pred <- pred[plan$keep]
     plan$has_na <- anyNA(pred)
     list(plan = plan, out = out, by = by, draws = tmp$draws,
-        aggregate = TRUE, aligned = identical(pred, out[["estimate"]]))
+        aggregate = spec$aggregate, aligned = identical(pred, out[["estimate"]]))
 }
 
 

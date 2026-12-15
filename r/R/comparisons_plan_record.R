@@ -36,16 +36,13 @@ comparison_plan_record_groups <- function(
     # through surfaced later as a misleading complaint about the user's
     # comparison function.
     keep_mask <- !is.na(out$predicted_lo) & !is.na(out$predicted_hi)
-    # Issue #1803: rows that a partial `by` data frame does not map are
-    # excluded here, before comparison functions that average within groups
-    # (e.g., "ratioavg") turn them into a spurious NA group.
-    if ("by" %in% colnames(out) && anyNA(out[["by"]])) {
-        warning(insight::format_message(
-            "The `by` data.frame does not cover all combinations of response levels and/or predictors. Some estimates will not be included in the aggregation."
-        ), call. = FALSE)
-        keep_mask <- keep_mask & !is.na(out[["by"]])
+    # Drop unmapped rows before a comparison can average them into a group.
+    covered <- covered_by_rows(out)
+    na_keep <- if (!is.null(covered)) {
+        covered[keep_mask[covered]]
+    } else if (!all(keep_mask)) {
+        which(keep_mask)
     }
-    na_keep <- if (all(keep_mask)) NULL else which(keep_mask)
     if (length(na_keep) == 0 && !is.null(na_keep)) {
         stop_all_comparisons_missing()
     }

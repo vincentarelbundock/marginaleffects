@@ -172,24 +172,9 @@ prepare_elasticities <- function(variables, original, out, by) {
 }
 
 
-# Historically these contrasts kept the rows produced by the first grouping,
-# even when a by mapping targeted output labels. Regrouping can pool contrasts,
-# drop metadata, and change the row order used by positional hypotheses.
-comparison_keep_group_layout <- function(variables, cross) {
-    if (isTRUE(cross) && length(variables) > 1L) return(FALSE)
-    any(vapply(variables, function(v) {
-        key <- v[["fun_key"]]
-        value <- v[["value"]]
-        if (isTRUE(key %in% c("ratioavg", "ratioavgwts"))) {
-            return(!is.function(value) && !is.data.frame(value))
-        }
-        isTRUE(key %in% c("lnratioavg", "lnratioavgwts")) &&
-            is.numeric(value) && length(value) == 1L
-    }, logical(1)))
-}
-
-
-record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, variables, cross) {
+record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
+    variables <- spec$variables
+    cross <- spec$cross
     newdata <- mfx@newdata
     original <- plan$predict_args$original
     lo <- plan$predict_args$lo
@@ -263,24 +248,17 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, variables,
         out[, "term" := "cross"]
     }
 
-    by_regex <- "^term$|^contrast_?|^group$"
-    implicit_by <- unique(grep(by_regex, colnames(out), value = TRUE))
-    by_input <- by
-    by_nonlinear_avg <- FALSE
-    by_mapped_keys <- character(0)
-    if (isTRUE(checkmate::check_data_frame(by))) {
-        tmp <- setdiff(intersect(colnames(out), colnames(by)), "by")
-        by <- check_by_mapping(harmonize_by_types(out, by), tmp)
-        out[by, by := by, on = tmp]
-        by <- "by"
-        # Issue #1803: a predictor mapping with a nonlinear avg comparison
-        # (ratio of means, etc.) must match a character `by`: keep the
-        # unmapped implicit dimensions as groups, in the same order.
-        by_nonlinear_avg <- by_maps_predictors(by_input, colnames(newdata)) &&
-            comparison_nonlinear_avg(variables)
-        if (by_nonlinear_avg) {
-            by_mapped_keys <- setdiff(tmp, "term")
-            by <- c("by", setdiff(implicit_by, c(tmp, "term")), intersect("term", implicit_by))
+    implicit_by <- unique(grep("^term$|^contrast|^group$", names(out), value = TRUE))
+    idx <- grep("^contrast|^group$|^term$|^type$|^comparison_idx$", names(out), value = TRUE)
+    if (is.data.frame(by)) {
+        keys <- map_by_rows(out, by)
+        # Mapped predictors replace their source keys before averaging inputs.
+        # This also covers names like contrastDose that look like output labels.
+        if (all(spec$reduction == "inputs") && by_maps_predictors(by, names(newdata))) {
+            idx <- setdiff(idx, setdiff(keys, "term"))
+            by <- c("by", setdiff(implicit_by, c(keys, "term")), "term")
+        } else {
+            by <- "by"
         }
     } else {
         by <- sanitize_by(
@@ -328,17 +306,6 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, variables,
         out[, predicted := NA_real_]
     }
 
-    idx <- grep(
-        "^contrast|^group$|^term$|^type$|^comparison_idx$",
-        colnames(out),
-        value = TRUE
-    )
-    # Issue #1803: mapped predictors whose names look like output columns
-    # (e.g., `contrastDose`) must not split the mapped groups.
-    if (isTRUE(by_nonlinear_avg)) {
-        idx <- setdiff(idx, by_mapped_keys)
-    }
-
     if (isTRUE(checkmate::check_character(by))) {
         # Join on row identifiers only. Joining on every shared column name
         # silently mismatched rows whenever `newdata` carried a column with an
@@ -347,22 +314,12 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, variables,
         need <- setdiff(intersect(by, colnames(newdata)), colnames(out))
         if (length(need) > 0 && length(keys) > 0) {
             tmp <- unique(subset(newdata, select = c(keys, need)))
-            # A failed merge is only tolerable when the grouping columns are
-            # already present: without them, downstream aggregation would
-            # silently drop the user's `by` groups.
             out <- tryCatch(
                 merge(out, tmp, by = keys, all.x = TRUE, sort = FALSE),
-                error = function(e) {
-                    if (all(by %in% colnames(out))) {
-                        warning(e)
-                        out
-                    } else {
-                        stop_sprintf(
-                            "Internal error: the `by` columns could not be merged into the comparison estimates: %s",
-                            conditionMessage(e)
-                        )
-                    }
-                }
+                error = function(e) stop_sprintf(
+                    "Internal error: the `by` columns could not be merged into the comparison estimates: %s",
+                    conditionMessage(e)
+                )
             )
         }
         idx <- unique(c(idx, by))
@@ -373,11 +330,7 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, variables,
     }
 
     tmp <- grep("^term$|^contrast|^group$", colnames(out), value = TRUE)
-    if (length(tmp) > 0) {
-        out[, tmp_idx := seq_len(.N), by = tmp]
-    } else {
-        out[, tmp_idx := seq_len(.N)]
-    }
+    out[, tmp_idx := seq_len(.N), by = tmp]
 
     built <- comparison_plan_record_groups(
         out = out,
@@ -408,8 +361,7 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, variables,
     }
 
     list(plan = plan, out = out, by = by, draws = draws, aligned = aligned,
-        aggregate = any(startsWith(names(out), "contrast")) &&
-            !comparison_keep_group_layout(variables, cross),
+        aggregate = spec$aggregate && any(startsWith(names(out), "contrast")),
         extra_cols = extra_cols)
 }
 

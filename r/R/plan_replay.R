@@ -34,21 +34,6 @@ record_plan_aggregation <- function(
         return(list(out = estimates, agg = NULL))
     }
 
-    # Only a `by` data frame can reorder or drop rows on its way through the
-    # resolver's merges and joins; explicit source ids keep the replay
-    # indices anchored to the original estimate positions in that case.
-    # Issue #1803: comparisons join a `by` data frame before aggregating and
-    # pass `by = "by"`, so uncovered rows (NA labels) are dropped here too.
-    needs_source_id <- isTRUE(checkmate::check_data_frame(by)) ||
-        ("by" %in% colnames(estimates) && anyNA(estimates[["by"]]))
-    if (isTRUE(needs_source_id)) {
-        estimates <- data.table::copy(estimates)
-        plan_id <- ".marginaleffects_plan_est_id"
-        while (plan_id %in% colnames(estimates)) {
-            plan_id <- paste0(".", plan_id)
-        }
-        estimates[, (plan_id) := seq_len(.N)]
-    }
     estimate_source <- estimates[["estimate"]]
 
     resolved <- resolve_by_rows(estimates, newdata, by, verbose = verbose)
@@ -67,19 +52,19 @@ record_plan_aggregation <- function(
     idx <- groups_dt[[n_by + 1L]]
     n_groups <- length(idx)
     group_len <- lengths(idx)
-    source_id <- if (needs_source_id) estimates[[plan_id]]
+    source_id <- resolved$source_id
     w <- if (weighted) estimates[["marginaleffects_wts_internal"]]
     if (weighted && is.null(w)) {
         stop_sprintf("Internal error: aggregation weights are missing from the estimates.")
     }
 
     # Weights follow the resolved rows. Only the predictions need mapping
-    # back to their positions before the join.
+    # back to their positions before filtering uncovered rows.
     make_block <- function(cols) {
         n <- group_len[cols[1L]]
         rows <- unlist(idx[cols], use.names = FALSE)
         w_mat <- if (weighted) matrix(w[rows], nrow = n)
-        if (needs_source_id) rows <- source_id[rows]
+        if (!is.null(source_id)) rows <- source_id[rows]
         list(cols = cols, idx = matrix(rows, nrow = n), w = w_mat)
     }
 
