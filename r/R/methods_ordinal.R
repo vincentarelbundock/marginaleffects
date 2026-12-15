@@ -20,21 +20,9 @@ get_predict.clm <- function(
     pred <- stats::predict(model, newdata = newdata, type = type)
 
     contenders <- c("fit", "eta1", "eta2", "cprob1", "cprob2")
-    tmp <- NULL
-    for (con in contenders) {
-        if (is.null(tmp) && con %in% names(pred)) {
-            tmp <- pred[[con]]
-        }
-    }
-    pred <- tmp
+    pred <- pred[[intersect(contenders, names(pred))[1L]]]
 
-    out <- data.table(
-        group = rep(colnames(pred), each = nrow(pred)),
-        estimate = c(pred)
-    )
-    out$group <- group_to_factor(out$group, model)
-    out <- add_rowid(out, newdata)
-    return(out)
+    grouped_prediction_frame(pred, model, newdata)
 }
 
 #' @include get_group_names.R
@@ -75,13 +63,7 @@ get_predict.clmm2 <- function(
     )
     pred <- matrix(pred, nrow = nrow(newdata), dimnames = list(NULL, lev))
 
-    out <- data.table(
-        group = rep(colnames(pred), each = nrow(pred)),
-        estimate = c(pred)
-    )
-    out$group <- group_to_factor(out$group, model)
-    out <- add_rowid(out, newdata)
-    return(out)
+    grouped_prediction_frame(pred, model, newdata)
 }
 
 

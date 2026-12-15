@@ -23,34 +23,17 @@
 # they fall back to differentiating the full pipeline.
 
 
-# `plan$need_y` is set conservatively: it is TRUE for every custom comparison
+# `plan_needs_y()` is conservative. It is TRUE for every custom comparison
 # function, because such a function might accept the observed outcome as an
 # argument. Whether any of them actually does is recorded group by group.
 plan_groups_use_y <- function(plan) {
-    if (!isTRUE(plan$need_y)) {
+    if (!plan_needs_y(plan)) {
         return(FALSE)
     }
-    if (is.null(plan$groups) || length(plan$groups) == 0L) {
+    if (length(plan$groups) == 0L) {
         return(TRUE)
     }
     any(vapply(plan$groups, function(g) isTRUE(g$uses_y), logical(1)))
-}
-
-
-# Central-difference step. Scaled to the value being perturbed so that the step
-# is meaningful for both tiny and large estimates, and eps^(1/3) because that
-# balances truncation against roundoff for a central difference.
-stage_probe_step <- function(x) {
-    pmax(abs(x), 1) * .Machine$double.eps^(1 / 3)
-}
-
-
-# Probing a hypothesis stage column by column costs one call per estimate and
-# each call is itself linear in the number of estimates. That is trivial next
-# to a model evaluation at ordinary sizes and quadratic at extreme ones, so
-# very wide stages keep their previous path.
-stage_probe_max_dim <- function() {
-    getOption("marginaleffects_stage_probe_max_dim", default = 500L)
 }
 
 
@@ -75,7 +58,8 @@ stage_jacobian_dense <- function(f, x, n_out = NULL) {
     if (!stage_probe_finite(x)) {
         return(NULL)
     }
-    if (length(x) > stage_probe_max_dim()) {
+    # Column-wise probing is quadratic for a linear-cost hypothesis.
+    if (length(x) > getOption("marginaleffects_stage_probe_max_dim", default = 500L)) {
         return(NULL)
     }
     base <- tryCatch(f(x), error = function(e) NULL)
@@ -88,7 +72,8 @@ stage_jacobian_dense <- function(f, x, n_out = NULL) {
         return(NULL)
     }
 
-    step <- stage_probe_step(x)
+    # eps^(1/3) balances central-difference truncation and roundoff.
+    step <- pmax(abs(x), 1) * .Machine$double.eps^(1 / 3)
     # central difference and a bound on its roundoff error, per output
     central <- function(j, h, exact_spacing = FALSE) {
         hi <- lo <- x
@@ -119,7 +104,7 @@ stage_jacobian_dense <- function(f, x, n_out = NULL) {
         }
         list(d = d, round = round)
     }
-    # Issue #1803: the step has an absolute floor (see stage_probe_step()), so
+    # Issue #1803: the step has an absolute floor, so
     # with tiny estimates it can reach a pole of a nonlinear hypothesis (e.g.,
     # the denominator of a ratio) and return a finite but wrong derivative.
     # Compare with a ten times smaller step. A gap explained by roundoff (or

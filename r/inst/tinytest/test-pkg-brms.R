@@ -508,16 +508,28 @@ check_brms_comparison_regression(
     contrast = c("mean(+1)", "mean(+1)", "mean(+1)")
 )
 
-check_brms_comparison_regression(
+# Predictions are counts out of `total`: odds are only defined for one trial.
+expect_error(
     comparisons(brms_binomial, variables = "tx", comparison = "lnoravg"),
-    c(
-        0.018672928453592742,
-        0.0085234506383903251,
-        0.030454092423374116
-    ),
+    pattern = "strictly between 0 and 1"
+)
+options("marginaleffects_posterior_interval" = "eti")
+brms_one_trial <- transform(brms_binomial$data, total = 1L)
+cmp <- comparisons(
+    brms_binomial,
+    variables = "tx",
+    comparison = "lnoravg",
+    newdata = brms_one_trial
+)
+# With `tx` as the only predictor, this is the posterior of its coefficient.
+post <- as.matrix(brms_binomial, variable = "b_txtoci")[, 1]
+check_brms_comparison_regression(
+    cmp,
+    c(stats::median(post), stats::quantile(post, c(0.025, 0.975), names = FALSE)),
     term = "tx",
     contrast = "ln(odds(toci) / odds(control))"
 )
+options("marginaleffects_posterior_interval" = "hdi")
 
 check_brms_comparison_regression(
     comparisons(brms_binomial, variables = "tx", comparison = "liftavg"),
@@ -532,7 +544,12 @@ check_brms_comparison_regression(
 
 # Issue #432: comparisons = conf.low = conf.high because mean() returns a
 # single number when applied to the draws matrix
-cmp <- comparisons(brms_binomial, variables = "tx", comparison = "lnoravg")
+cmp <- comparisons(
+    brms_binomial,
+    variables = "tx",
+    comparison = "lnoravg",
+    newdata = brms_one_trial
+)
 expect_true(all(cmp$estimate != cmp$conf.low))
 expect_true(all(cmp$estimate != cmp$conf.high))
 expect_true(all(cmp$conf.high != cmp$conf.low))

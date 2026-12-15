@@ -77,17 +77,7 @@ conformal_cv_plus <- function(x,
 
 
 conformal_refit_fold <- function(mfx, data_cv) {
-    model_cv <- tryCatch(stats::update(mfx@model, data = data_cv),
-        error = function(e) NULL)
-    if (is.null(model_cv)) {
-        if (is.call(mfx@call_model) && "data" %in% names(mfx@call_model)) {
-            mfx@call_model$data <- data_cv
-            model_cv <- eval(mfx@call_model)
-        } else {
-            stop_sprintf("Failed to re-fit the model on the cross-validation set.")
-        }
-    }
-    model_cv
+    refit_model(mfx@model, data = data_cv, mfx = mfx)
 }
 
 
@@ -119,17 +109,20 @@ conformal_observed_classes <- function(model, data, response_name) {
 # `predictions()` returns only the non-reference class, and the reference
 # class has the remaining probability.
 conformal_complete_classes <- function(pred, classes, response_train) {
+    rows <- result_rows(pred)
     pred <- as.data.frame(pred)
     pred$group <- as.character(pred$group)
     classes <- classes[!is.na(classes)]
     missing <- setdiff(classes, unique(pred$group))
     if (length(missing) == 0) {
+        attr(pred, "marginaleffects_rows") <- rows
         return(pred)
     }
     response_train <- as.character(response_train)
     in_train <- missing %in% unique(response_train[!is.na(response_train)])
-    template <- pred[!duplicated(pred$rowid), , drop = FALSE]
-    total <- tapply(pred$estimate, pred$rowid, sum)[as.character(template$rowid)]
+    first <- !duplicated(rows)
+    template <- pred[first, , drop = FALSE]
+    total <- rowsum(pred$estimate, rows, reorder = FALSE)
     remainder <- pmax(0, 1 - as.numeric(total))
     extra <- lapply(seq_along(missing), function(j) {
         tmp <- template
@@ -137,7 +130,9 @@ conformal_complete_classes <- function(pred, classes, response_train) {
         tmp$estimate <- if (in_train[j]) remainder / sum(in_train) else 0
         tmp
     })
-    do.call(rbind, c(list(pred), extra))
+    out <- do.call(rbind, c(list(pred), extra))
+    attr(out, "marginaleffects_rows") <- c(rows, rep.int(rows[first], length(missing)))
+    out
 }
 
 
@@ -146,7 +141,8 @@ conformal_complete_classes <- function(pred, classes, response_train) {
 # NA; they keep NA here and get NA bounds.
 conformal_align_fold <- function(out, pred, is_group) {
     key <- function(d) {
-        if (is_group) paste(d$rowid, as.character(d$group), sep = "\r") else d$rowid
+        rows <- result_rows(d)
+        if (is_group) paste(rows, as.character(d$group), sep = "\r") else rows
     }
     pos <- match(key(out), key(pred))
     if (any(is.na(pos) & !is.na(out$estimate))) {
@@ -216,30 +212,5 @@ conformal_cv_plus_sets <- function(out, scores, preds_test, conf_level, mfx) {
         count <- count + findInterval(test_score, s_k, left.open = TRUE)
     }
 
-    keep <- out[!is.na(count) & count < threshold, , drop = FALSE]
-    data.table::setDT(keep)
-    keep <- keep[,
-        .(pred.set = list(unique(group))),
-        by = c("rowid", response_name)
-    ]
-    # Every test row keeps its place: NA when it cannot be estimated (e.g.,
-    # missing predictors), an empty set when no class qualifies.
-    absent <- out[!duplicated(out$rowid) & !out$rowid %in% keep$rowid, , drop = FALSE]
-    if (nrow(absent) > 0) {
-        na_rowid <- unique(out$rowid[is.na(count)])
-        sets <- lapply(absent$rowid %in% na_rowid, function(is_na) {
-            if (is_na) NA_character_ else character(0)
-        })
-        absent <- data.table::data.table(
-            rowid = absent$rowid,
-            response = absent[[response_name]],
-            pred.set = sets)
-        data.table::setnames(absent, "response", response_name)
-        keep <- rbind(keep, absent)
-    }
-    data.table::setorder(keep, rowid)
-    data.table::setDF(keep)
-    class(keep) <- c("predictions", class(keep))
-    attr(keep, "variables_datagrid") <- response_name
-    keep
+    conformal_prediction_sets(out, count < threshold, response_name)
 }

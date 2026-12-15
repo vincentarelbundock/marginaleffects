@@ -47,8 +47,7 @@ get_predict.rms <- function(
     mfx = NULL,
     ...) {
     if (is.null(type)) {
-        calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-        type <- sanitize_type(model, type, calling_function = calling_function)
+        type <- prediction_type(model, type, mfx)
     }
     if (inherits(newdata, "tbl_df")) {
         warning("Converting `newdata` from tibble to data.frame.", call. = FALSE)
@@ -56,25 +55,8 @@ get_predict.rms <- function(
     }
 
     # {rms} predict methods break on additional arguments
-    out <- get_predict.default(model, newdata = newdata, type = type)
-    out <- add_rowid(out, newdata)
-    return(out)
+    get_predict.default(model, newdata = newdata, type = type)
 }
-
-#' @rdname get_predict
-#' @export
-get_predict.orm <- get_predict.rms
-
-
-#' @rdname get_predict
-#' @export
-get_predict.lrm <- get_predict.rms
-
-
-#' @rdname get_predict
-#' @export
-get_predict.ols <- get_predict.rms
-
 
 get_model_matrix_rms <- function(model, newdata) {
     # predictrms(type = "x") is the authoritative RMS design construction,

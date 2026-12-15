@@ -27,11 +27,9 @@ get_vcov.mmrm <- function(model, ...) {
 #' @rdname get_predict
 #' @export
 get_predict.mmrm <- function(model, newdata = insight::get_data(model), type = "response", ...) {
-    type <- sanitize_type(model, type, calling_function = "predictions")
+    type <- prediction_type(model, type)
     Yhat <- stats::predict(model, newdata = newdata, type = type, conditional = FALSE)
-    out <- data.table(estimate = as.vector(Yhat))
-    out <- add_rowid(out, newdata)
-    return(out)
+    prediction_table(as.vector(Yhat))
 }
 
 

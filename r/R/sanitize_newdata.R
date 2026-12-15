@@ -174,17 +174,8 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         newdata <- unpack_matrix_cols(newdata)
     }
 
-    # Add rowid column for tracking
-    check_rowid_positive(newdata)
-    if (!"rowid" %in% colnames(newdata)) {
-        newdata$rowid <- seq_len(nrow(newdata))
-    } else {
-        # `setDT()` below modifies its argument by reference. The assignment
-        # above already yields a private copy; without one, the caller's
-        # object (a `datagrid()` output or a `predictions` object passed as
-        # `newdata`) would be converted to a data.table in place.
-        newdata <- data.table::copy(newdata)
-    }
+    # setDT() below must not modify the caller's object.
+    newdata <- data.table::copy(newdata)
 
     # Add weights column if needed
     newdata <- add_wts_column(wts, newdata, model)
@@ -197,6 +188,17 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         newdata <- as.data.table(newdata)
     } else {
         data.table::setDT(newdata)
+    }
+
+    # A previous result can be reused as `newdata`. Its inference columns would
+    # pass for new results. Genuine predictors with these names are left for
+    # sanity_reserved() to reject.
+    stale <- setdiff(
+        intersect(reserved_inference_names(), colnames(newdata)),
+        mfx@variable_names_predictors
+    )
+    if (length(stale) > 0) {
+        data.table::set(newdata, j = stale, value = NULL)
     }
 
     safe <- isTRUE(getOption("marginaleffects_safe", default = TRUE))
@@ -249,11 +251,13 @@ add_wts_column <- function(wts, newdata, model) {
         isTRUE(wts %in% colnames(newdata))
     flag2 <- isTRUE(checkmate::check_numeric(wts, len = nrow(newdata)))
     if (!flag1 && !flag2) {
-        msg <- sprintf(
-            "The `wts` argument must be a numeric vector of length %s, or a string which matches one of the `colnames()` in the data frame that you supplied to the `newdata`, or in the `marginaleffects` objects.",
-            nrow(newdata)
-        )
-        stop(msg, call. = FALSE)
+        if (is.numeric(wts)) {
+            stop_sprintf(
+                "`wts` has length %s, but `newdata` has %s rows. Supply one weight per row in the same order. If the model omitted observations with missing values, exclude their weights too.",
+                length(wts), nrow(newdata)
+            )
+        }
+        stop_sprintf("Supply `wts` as a numeric vector of length %s or the name of a column in `newdata`.", nrow(newdata))
     }
 
     # weights: before sanitize_variables
@@ -268,14 +272,7 @@ add_wts_column <- function(wts, newdata, model) {
 
 
 
-add_newdata <- function(
-    mfx,
-    scall,
-    newdata = NULL,
-    by = FALSE,
-    wts = FALSE,
-    cross = NULL,
-    comparison = NULL) {
+add_newdata <- function(mfx, scall, newdata = NULL, by = FALSE, wts = FALSE) {
     # For mice objects, defer all processing to process_imputation()
     if (inherits(mfx@model, c("mira", "amest"))) {
         # Store the raw newdata (could be a call) for later processing
@@ -357,35 +354,4 @@ add_newdata <- function(
 
     # Return the updated mfx object
     return(mfx)
-}
-
-
-# Issue #1803: non-positive row ids mark the padding rows that pad() prepends
-# (ids -1, -2, ...), which are dropped from the output. User-supplied ids of
-# zero or below were silently discarded. Data that already went through pad()
-# (e.g., the stored `newdata` re-evaluated by `inferences()`) keeps that exact
-# shape and is accepted.
-check_rowid_positive <- function(newdata) {
-    if (!"rowid" %in% colnames(newdata)) {
-        return(invisible(NULL))
-    }
-    # padding rows are recognized by sign, so ids must be numeric
-    if (!is.numeric(newdata[["rowid"]])) {
-        stop_sprintf(
-            "The `rowid` column of `newdata` must be numeric: it is reserved for row identifiers. Please rename this column."
-        )
-    }
-    rid <- newdata[["rowid"]]
-    nonpos <- which(!is.na(rid) & rid <= 0)
-    if (length(nonpos) == 0) {
-        return(invisible(NULL))
-    }
-    k <- length(nonpos)
-    padded <- identical(nonpos, seq_len(k)) && all(rid[nonpos] == -seq_len(k))
-    if (!padded) {
-        stop_sprintf(
-            "The `rowid` column of `newdata` must contain positive numbers: zero and negative values are reserved for internal use. Please rename this column or renumber it."
-        )
-    }
-    invisible(NULL)
 }

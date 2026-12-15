@@ -1,6 +1,8 @@
 # TODO: high tolerance
 source("helpers.R")
-exit_file("memory explosion")
+# Slow: fits three models. Not part of the normal suite. To run it:
+# MARGINALEFFECTS_TEST_BRMS_AVERAGE=true make r-testone testfile="inst/tinytest/test-pkg-brms-average.R"
+if (!identical(Sys.getenv("MARGINALEFFECTS_TEST_BRMS_AVERAGE"), "true")) exit_file("slow: opt-in only")
 using("marginaleffects")
 requiet("brms")
 requiet("insight")

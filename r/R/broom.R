@@ -43,7 +43,6 @@ tidy.hypotheses <- tidy.comparisons
 #' @noRd
 #' @export
 glance.slopes <- function(x, ...) {
-    insight::check_if_installed("insight")
     insight::check_if_installed("modelsummary")
     mfx <- attr(x, "marginaleffects")
     model <- tryCatch(mfx@model, error = function(e) NULL)

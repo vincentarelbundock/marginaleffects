@@ -43,16 +43,6 @@ drop_trivial_group <- function(x) {
 }
 
 
-sanitize_inferences_method <- function(vcov) {
-    methods <- c("rsample", "boot", "fwb", "simulation")
-    if (isTRUE(checkmate::check_choice(vcov, methods))) {
-        list(vcov = FALSE, method = vcov)
-    } else {
-        list(vcov = vcov, method = NULL)
-    }
-}
-
-
 finalize_estimates <- function(
     out,
     mfx,
@@ -60,35 +50,56 @@ finalize_estimates <- function(
     transform,
     equivalence,
     class_name,
-    inferences_method = NULL,
     drop_group = FALSE,
     conf_int = TRUE,
     pre_transform = NULL,
-    ...) {
+    ...,
+    .source = NULL, .plan = NULL, .unconditional = FALSE) {
+    transforms <- list(pre_transform, transform)
+    mfx <- simulation_replay_store(
+        mfx,
+        .plan,
+        transforms = transforms,
+        enabled = settings_equal("marginaleffects_capture_simulation_replay", TRUE)
+    )
+
     if (isTRUE(conf_int)) {
         out <- get_ci(out, mfx)
     }
 
-    out <- sort_columns(out, mfx@newdata, by)
+    # Only the public result needs a generated observation identifier.
+    if (!is.null(.source)) {
+        if ("rowid" %in% names(out)) {
+            alias <- utils::tail(make.unique(c(names(out), "rowid_predictor")), 1L)
+            data.table::setnames(out, "rowid", alias)
+        }
+        out[["rowid"]] <- .source
+    }
+    # Preserve the prediction grid's column order even when the stored
+    # reference data omit the model's factor padding.
+    out <- sort_columns(out, .plan$predict_args$newdata %||% mfx@newdata, by)
     out <- equivalence(out, equivalence = equivalence, df = mfx@df, draws = mfx@draws, ...)
-    estimate_pre_transform <- out[["estimate"]]
-    out <- backtransform(out, transform = pre_transform, draws = mfx@draws)
-    mfx <- update_unconditional_vcov_transform(mfx, estimate_pre_transform, pre_transform)
-    mfx <- update_jacobian_transform(mfx, estimate_pre_transform, pre_transform)
-    # the second transform applies to draws already on the pre_transform scale
-    if (!is.null(transform_function(pre_transform))) {
-        mfx@draws <- attr(out, "posterior_draws")
-    }
 
-    estimate_pre_transform <- out[["estimate"]]
-    out <- backtransform(out, transform = transform, draws = mfx@draws)
-    mfx <- update_unconditional_vcov_transform(mfx, estimate_pre_transform, transform)
-    mfx <- update_jacobian_transform(mfx, estimate_pre_transform, transform)
-
-    new_draws <- attr(out, "posterior_draws")
-    if (!is.null(new_draws)) {
-        mfx@draws <- new_draws
+    # Only the inverse link is known to act elementwise. Each transform
+    # consumes the estimates and posterior draws from the previous scale.
+    draws <- mfx@draws
+    for (i in seq_along(transforms)) {
+        step <- transform_function(transforms[[i]])
+        if (is.null(step)) next
+        before <- out[["estimate"]]
+        out <- backtransform(out, transform = step, draws = draws)
+        if (.unconditional) mfx <- update_unconditional_vcov_transform(mfx, before, step)
+        if (!is.null(mfx@jacobian)) {
+            # Defer ordinary Jacobians until requested. Unconditional
+            # covariance is already on the new scale, but still needs validation.
+            record <- list(estimate = before, value = out[["estimate"]], transform = step,
+                elementwise = i == 1L, applied = .unconditional)
+            mfx@jacobian_transform <- c(mfx@jacobian_transform, list(record))
+        }
+        draws <- attr(out, "posterior_draws")
     }
+    # Models can attach draws directly even when no transformation runs.
+    mfx@draws <- attr(out, "posterior_draws") %||% draws
 
     out[["marginaleffects_wts_internal"]] <- NULL
     out <- drop_modeldata_rowid(out)
@@ -106,23 +117,42 @@ finalize_estimates <- function(
     if (isTRUE(drop_group)) {
         out <- drop_trivial_group(out)
     }
-    out <- set_row_keys(out)
-
-    if (!is.null(inferences_method)) {
-        out <- inferences(out, method = inferences_method)
-    }
+    out <- set_row_keys(out, .source)
 
     return(out)
 }
 
 
-# Cross join a list of data tables
-# Source: https://github.com/Rdatatable/data.table/issues/1717#issuecomment-545758165
-cjdt <- function(dtlist) {
-    Reduce(
-        function(DT1, DT2) cbind(DT1, DT2[rep(seq_len(.N), each = nrow(DT1))]),
-        dtlist
-    )
+# Each named output replaces columns in the same reference data. An empty
+# substitution keeps the reference unchanged. Scenario values vary slowly:
+# each scenario applies to all observations in their original order.
+intervention_grid <- function(reference, substitutions = list(newdata = character()), values = list()) {
+    rows <- NULL
+    scenarios <- nrow(values)
+    if (!is.null(scenarios)) {
+        index <- rep(seq_len(scenarios), each = nrow(reference))
+        values <- values[index]
+        # A full set of appended columns can recycle the background in
+        # cbind without allocating another expanded copy of the reference.
+        if (length(substitutions) == 1L && identical(substitutions$newdata, names(values))) {
+            return(list(grids = list(newdata = cbind(reference, values))))
+        }
+        if (scenarios != 1L) {
+            rows <- rep.int(seq_len(nrow(reference)), scenarios)
+            reference <- reference[rows]
+        }
+    }
+    grids <- lapply(substitutions, function(columns) {
+        out <- reference
+        for (name in names(columns)) out[[name]] <- values[[columns[[name]]]]
+        out
+    })
+    list(grids = grids, rows = rows)
+}
+
+
+scenario_grid <- function(reference, values) {
+    intervention_grid(reference, list(newdata = names(values)), values)$grids$newdata
 }
 
 
@@ -135,64 +165,14 @@ as_data_table_select <- function(x, cols) {
 }
 
 
-merge_original_data <- function(
-    out,
-    original,
-    by = FALSE,
-    keys = "rowid",
-    payload = NULL,
-    deduplicate = FALSE,
-    unit_level_only = TRUE) {
-    # Aggregated results do not map one-to-one to the original data.
-    if (isTRUE(unit_level_only) && !isFALSE(by)) {
-        return(out)
+# Carry only the source columns required before grouping and hypotheses.
+row_metadata_columns <- function(by, source, grid_vars = NULL) {
+    groups <- if (is.character(by)) by else if (is.data.frame(by)) {
+        setdiff(intersect(names(source), names(by)), "by")
     }
-
-    if (is.null(payload)) {
-        payload <- setdiff(colnames(original), colnames(out))
-    } else {
-        payload <- setdiff(payload, colnames(out))
-    }
-    payload <- intersect(payload, colnames(original))
-    if (length(payload) == 0) {
-        return(out)
-    }
-
-    cols <- intersect(unique(c(keys, payload)), colnames(original))
-    tmp <- as_data_table_select(original, cols)
-    bycols <- intersect(colnames(tmp), colnames(out))
-    if (!"rowid" %in% bycols || length(bycols) == 0) {
-        return(out)
-    }
-
-    # Unit-level predictions usually preserve exact key order. Avoid a full
-    # duplicate scan and join when the payload can be attached positionally.
-    if (
-        !isTRUE(deduplicate) &&
-            nrow(out) == nrow(tmp) &&
-            all(vapply(bycols, function(col) identical(out[[col]], tmp[[col]]), logical(1)))
-    ) {
-        return(cbind(out, tmp[, ..payload]))
-    }
-
-    if (isTRUE(deduplicate)) {
-        idx <- duplicated(tmp, by = bycols)
-        tmp <- tmp[!idx]
-    } else if (anyDuplicated(tmp, by = bycols) > 0) {
-        if ("rowid" %in% bycols && nrow(tmp) != nrow(out)) {
-            tmp <- tmp[rowid %in% out[["rowid"]]]
-        }
-        outkeys <- as_data_table_select(out, bycols)
-        tmpkeys <- tmp[, ..bycols]
-        if (nrow(outkeys) == nrow(tmpkeys) &&
-            isTRUE(all.equal(outkeys, tmpkeys, check.attributes = FALSE))) {
-            return(cbind(out, tmp[, ..payload]))
-        }
-        return(out)
-    }
-
-    merge(out, tmp, all.x = TRUE, by = bycols, sort = FALSE)
+    unique(c("rowidcf", "marginaleffects_wts_internal", groups, grid_vars))
 }
+
 
 # faster than all(x %in% 0:1)
 is_binary <- function(x) {
@@ -228,12 +208,11 @@ sub_named_vector <- function(x, y) {
 }
 
 
-group_to_factor <- function(group, model) {
+group_to_factor <- function(group, model, n = length(group)) {
     dv <- try(insight::get_response(model), silent = TRUE)
     if (inherits(dv, "factor")) {
-        if (length(unique(group)) == nlevels(dv)) {
-            group <- factor(group, levels(dv))
-        }
+        if (is.null(group) && n == nlevels(dv)) group <- levels(dv)
+        if (setequal(group, levels(dv))) group <- factor(group, levels(dv))
     }
     return(group)
 }
@@ -332,7 +311,7 @@ estimate_row_keys <- function(x) {
         by <- by[!position]
     }
     cols <- c(
-        "rowid", "rowidcf", "term", "contrast", "group", "hypothesis",
+        "rowidcf", "term", "contrast", "group", "hypothesis",
         grep("^contrast_", colnames(x), value = TRUE),
         by
     )
@@ -340,7 +319,7 @@ estimate_row_keys <- function(x) {
         lapply(as.data.frame(x)[intersect(unique(cols), colnames(x))], as.character)
     }
     # `grid` holds the positions: see same_row_keys()
-    list(nrow = nrow(x), keys = values(cols), grid = values(positions))
+    list(nrow = nrow(x), keys = values(cols), grid = values(positions), source = result_rows(x))
 }
 
 
@@ -355,7 +334,7 @@ same_row_keys <- function(a, b) {
     }
     keys_a <- keys(a, b)
     keys_b <- keys(b, a)
-    identical(a$nrow, b$nrow) &&
+    identical(a$nrow, b$nrow) && identical(a$source, b$source) &&
         setequal(names(keys_a), names(keys_b)) &&
         identical(keys_a[names(keys_b)], keys_b)
 }

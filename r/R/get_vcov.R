@@ -10,6 +10,16 @@ get_vcov <- function(model, ...) {
 }
 
 
+# Draw-based adapters get uncertainty from predictions.
+draws_vcov <- function(model, vcov) {
+    if (!is.null(vcov) && !is.logical(vcov)) {
+        warn_sprintf("The `vcov` argument is not supported for models of this class.")
+    }
+    sanitize_vcov(model, vcov)
+    NULL
+}
+
+
 #' @rdname get_vcov
 #' @export
 get_vcov.default <- function(model, vcov = NULL, ...) {
@@ -116,7 +126,7 @@ get_varcov_args <- function(model, vcov) {
             !isTRUE(inherits(model, "lmerMod")) &&
                 !isTRUE(inherits(model, "lmerModTest"))
         ) {
-            msg <- "Satterthwaite and Kenward-Roger corrections are only available for linear mixed effects models from the `lme4` package, and objects of class `lmerMod` or `lmerModTest`."
+            msg <- "Unable to compute Satterthwaite or Kenward-Roger corrections. These require a linear mixed model of class `lmerMod` or `lmerModTest`."
             stop(msg, call. = FALSE)
         }
         if (isTRUE(vcov == "satterthwaite")) {

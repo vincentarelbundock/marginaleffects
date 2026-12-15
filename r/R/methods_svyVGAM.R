@@ -40,8 +40,7 @@ get_predict.svy_vglm <- function(
     ndraws = NULL,
     se.fit = NULL,
     ...) {
-    calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-    type <- sanitize_type(model, type, calling_function = calling_function)
+    type <- prediction_type(model, type, mfx)
 
     pred <- stats::predict(model, newdata = newdata, type = type, ...)
 
@@ -58,17 +57,9 @@ get_predict.svy_vglm <- function(
     }
 
     if (isTRUE(checkmate::check_atomic_vector(pred))) {
-        out <- data.frame(estimate = as.vector(pred))
+        prediction_table(as.vector(pred), frame = data.frame)
     } else if (is.matrix(pred) || is.data.frame(pred)) {
-        pred <- as.matrix(pred)
-        if (is.null(colnames(pred))) {
-            colnames(pred) <- seq_len(ncol(pred))
-        }
-        out <- data.frame(
-            group = rep(colnames(pred), each = nrow(pred)),
-            estimate = c(pred)
-        )
-        out$group <- group_to_factor(out$group, model)
+        grouped_prediction_frame(as.matrix(pred), model, newdata, frame = data.frame)
     } else {
         stop_sprintf(
             "Unable to extract predictions of type %s from a model of class %s.",
@@ -76,9 +67,6 @@ get_predict.svy_vglm <- function(
             class(model)[1]
         )
     }
-
-    out <- add_rowid(out, newdata)
-    return(out)
 }
 
 

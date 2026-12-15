@@ -1,6 +1,33 @@
 source("helpers.R")
-# don't remember why, but at some point I had reasons to doubt numerical results
-exit_file("deprecated")
+# Unsupported since 0.14.0, because the numerical results are wrong. See #809 and #949.
+#
+# Cause: predict.bife() uses the fixed effect of each individual only when
+# `X_new` is missing. With `X_new` and no `alpha_new`, it silently assigns the
+# *mean* of the fixed effects to every row. get_predict.bife() always supplies
+# `X_new`, so all our estimates are computed at the mean fixed effect.
+#
+# Illustration: probit LFP ~ KID1 + AGE + log(INCH) | ID, on the rows of
+# bife::psid used in the fit:
+#
+#                           own effect    mean effect (ours)
+#   average slope of AGE       0.0084         0.0102
+#   average prediction         0.575          0.584
+#
+# The two sets of unit-level predictions have a correlation of only 0.21. The
+# tests below could not detect this, because they compare our results to
+# predict(X_new = ...), which makes the same substitution.
+#
+# To support `bife`:
+# 1. get_predict.bife() must match rows to `model$alpha` by individual, and
+#    pass the result to `alpha_new`.
+# 2. Individuals whose outcome never varies are dropped from the fit and have no
+#    fixed effect (7173 of 13149 rows in `psid`). Return NA or an error, not the
+#    mean. bife::get_APEs() counts them as zero effects, so its average (0.0038
+#    for AGE) differs from the average over the rows used in the fit.
+# 3. Check whether standard errors must account for uncertainty in the fixed
+#    effects. The delta method only uses the covariance of the coefficients.
+# 4. Compare to predict() without `X_new`, not to predict(X_new = ...).
+exit_file("bife is not supported")
 using("marginaleffects")
 
 requiet("bife")

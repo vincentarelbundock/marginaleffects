@@ -10,13 +10,9 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     # become a regressor when the model is refit with a `y ~ .` formula
     modeldata <- drop_modeldata_rowid(mfx@modeldata)
 
-    # Ensure parameters are embedded in the call, not just references. The rows
-    # `pad()` added for missing factor levels are left out: they are not rows
-    # of the model data, `wts` holds no weight for them, and the replayed call
-    # pads again.
-    newdata_replay <- unpad_newdata(mfx@newdata)
+    # The stored reference excludes factor padding and includes any grid expansion.
     if (!is.null(mfx@newdata)) {
-        call_mfx[["newdata"]] <- newdata_replay
+        call_mfx[["newdata"]] <- mfx@newdata
     }
     # `predictions(variables = )` stores `newdata` after expanding it to one
     # copy of each row per value of `variables`. Replaying `variables` would
@@ -24,7 +20,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     # weights of the expanded rows.
     expanded_grid <- identical(mfx@calling_function, "predictions") &&
         length(mfx@variables) > 0 &&
-        inherits(newdata_replay, "data.frame")
+        inherits(mfx@newdata, "data.frame")
     if (expanded_grid) {
         call_mfx[["variables"]] <- NULL
     }
@@ -39,8 +35,8 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     # weights, but the averaging over `newdata` is fixed.
     wts_user <- mfx@wts
     if (expanded_grid && !is.null(wts_user) &&
-        "marginaleffects_wts_internal" %in% colnames(newdata_replay)) {
-        wts_user <- newdata_replay[["marginaleffects_wts_internal"]]
+        "marginaleffects_wts_internal" %in% colnames(mfx@newdata)) {
+        wts_user <- mfx@newdata[["marginaleffects_wts_internal"]]
     }
     idx <- NULL
     if (fwb_is_averaged(mfx)) {
@@ -65,22 +61,7 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
             w <- w * w0
         }
 
-        # Update the model's call and evaluate on `modeldata` (the rows the
-        # weights correspond to; NA rows already dropped), in the formula
-        # environment so function-local data and variables resolve.
-        call_mod <- insight::get_call(mfx@model)
-        if (subset_already_applied(call_mod, mfx@model, modeldata)) {
-            call_mod[["subset"]] <- NULL
-        }
-        call_mod[["weights"]] <- w
-        if ("data" %in% names(call_mod)) {
-            call_mod[["data"]] <- data
-        }
-        env <- tryCatch(environment(stats::formula(mfx@model)), error = function(e) NULL)
-        if (is.null(env)) {
-            env <- parent.frame()
-        }
-        boot_mod <- eval(call_mod, envir = env)
+        boot_mod <- refit_model(mfx@model, data = data, mfx = mfx, weights = w)
 
         # Update marginaleffects call
         call_mfx[["model"]] <- boot_mod
@@ -184,12 +165,11 @@ fwb_is_averaged <- function(mfx) {
 # Map each row of `newdata` to its row in the model data, or return NULL when
 # some rows of `newdata` are not rows of the model data. A counterfactual grid
 # overwrites the grid variables, and `predictions(variables = )` the focal
-# variables, in copies of each row. The rows `pad()` added are left out, as in
-# the call `inferences_fwb()` replays.
+# variables, in copies of each row.
 fwb_row_index <- function(mfx) {
     focal <- if (identical(mfx@calling_function, "predictions")) names(mfx@variables)
     modeldata_row_index(
-        unpad_newdata(mfx@newdata),
+        mfx@newdata,
         mfx@modeldata,
         overwritten = c(mfx@variable_names_datagrid, focal),
         model = mfx@model)

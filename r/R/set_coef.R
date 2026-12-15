@@ -34,3 +34,20 @@ set_coef.default <- function(model, coefs, ...) {
     }
     model
 }
+
+
+set_ordinal_coef <- function(model, coefs, prefixed_thresholds = FALSE) {
+    idx <- match(names(model$coefficients), names(coefs))
+    model[["coefficients"]] <- coefs[idx]
+
+    # thresholds can be named either "1|2" or "Intercept: 1|2"
+    zeta_names <- names(model$zeta)
+    idx <- match(zeta_names, names(coefs))
+    if (prefixed_thresholds && anyNA(idx)) {
+        zeta_alt <- paste("Intercept:", zeta_names)
+        idx_alt <- match(zeta_alt, names(coefs))
+        idx <- ifelse(is.na(idx), idx_alt, idx)
+    }
+    model[["zeta"]] <- coefs[idx]
+    model
+}

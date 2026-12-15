@@ -74,7 +74,7 @@ unit-level effects are rejected. Use
 one-way clustered unconditional inference.
 \item Mixed-Models degrees of freedom: "satterthwaite", "kenward-roger"
 \item Other: \code{"NeweyWest"}, \code{"KernHAC"}, \code{"OPG"}. See the \code{sandwich} package documentation.
-\item \code{"rsample"}, \code{"boot"}, \code{"fwb"}, or \code{"simulation"}: forward the result to \code{inferences()} using that method.
+\item \code{"rsample"}, \code{"boot"}, \code{"fwb"}, or \code{"simulation"}: forward the result to \code{inferences()} using that method. The \code{R}, \code{conf_type}, and \code{data_train} arguments are passed to \code{inferences()}. Ex: \verb{vcov = "boot", R = 500}
 }
 \item One-sided formula which indicates the name of cluster variables (e.g., \code{~unit_id}). This formula is passed to the \code{cluster} argument of the \code{sandwich::vcovCL} function.
 \item Square covariance matrix
@@ -100,7 +100,7 @@ one-way clustered unconditional inference.
 \item Y is the predicted value of the outcome; X is the observed value of the predictor.
 }}
 
-\item{rug}{TRUE displays tick marks on the axes to mark the distribution of raw data.}
+\item{rug}{TRUE displays tick marks on the axes to mark the distribution of raw data. If a shortcut such as \code{minmax} leaves observed values without a matching x-axis label, the x-axis rug is omitted with a warning.}
 
 \item{gray}{FALSE grayscale or color plot}
 
