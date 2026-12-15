@@ -114,3 +114,18 @@ for (m in models) {
         }
     }
 }
+
+# Reversing both named covariance axes must leave all contrast covariances
+# unchanged, including the off-diagonal entries shared by reference contrasts.
+m <- lm(mpg ~ wt * hp, mtcars)
+V <- vcov(m)
+reversed <- rev(names(coef(m)))
+X <- rowsum(model.matrix(m) * mtcars$hp, mtcars$cyl) / as.vector(rowsum(mtcars$hp, mtcars$cyl))
+for (H in list(diag(3), cbind(c(-1, 1, 0), c(-1, 0, 1)), matrix(c(1, -2, 1)))) {
+    a <- avg_predictions(m, by = "cyl", wts = "hp", hypothesis = H,
+        vcov = V[reversed, reversed])
+    J <- t(H) %*% X
+    expect_equal(components(a, "jacobian_method"), "analytic")
+    expect_true(close_to(components(a, "jacobian"), J, 1e-10))
+    expect_true(close_to(vcov(a), J %*% V %*% t(J), 1e-10))
+}
