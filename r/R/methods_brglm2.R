@@ -30,13 +30,6 @@ get_coef.bracl <- function(model, ...) {
 }
 
 
-#' @rdname get_model_matrix
-#' @export
-get_model_matrix.brglmFit <- function(model, newdata, mfx = NULL) {
-    get_model_matrix.glm(model, newdata, mfx = mfx)
-}
-
-
 #' @noRd
 #' @export
 get_prediction_jacobian_spec.brglmFit <- function(model, type, ...) {

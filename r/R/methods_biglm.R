@@ -6,19 +6,9 @@ get_predict.biglm <- function(
     type = "response",
     mfx = NULL,
     ...) {
-    calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-    type <- sanitize_type(model, type, calling_function = calling_function)
-    out <- stats::predict(
-        model,
-        newdata = newdata,
-        type = type
-    )
-    out <- as.vector(out)
-    out <- data.frame(
-        rowid = seq_along(out),
-        estimate = out
-    )
-    return(out)
+    type <- prediction_type(model, type, mfx)
+    out <- stats::predict(model, newdata = newdata, type = type)
+    data.frame(estimate = as.vector(out))
 }
 
 

@@ -125,11 +125,11 @@ model_error <- lm(mpg ~ hp, data = mtcars)
 lo_error <- data.frame(hp = c(100, 120))
 hi_error <- data.frame(wt = c(3, 4))
 expect_error(
-    marginaleffects:::predictions_hi_lo_frequentist(
+    marginaleffects:::predict_inputs(
         model_error,
-        lo = lo_error,
-        hi = hi_error,
-        type = "response"
+        grids = list(lo = lo_error, hi = hi_error),
+        type = "response",
+        dots = list()
     ),
     pattern = "object 'hp' not found"
 )
@@ -163,10 +163,9 @@ bad_replay_plan <- list(
     hyp = NULL
 )
 expect_error(
-    marginaleffects:::comparison_plan_apply(
+    marginaleffects:::plan_apply_stages(
         bad_replay_plan,
-        hi = c(2, 4),
-        lo = c(1, 1)
+        list(hi = c(2, 4), lo = c(1, 1))
     ),
     pattern = "changed shape"
 )

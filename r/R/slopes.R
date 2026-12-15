@@ -54,7 +54,7 @@
 #'      one-way clustered unconditional inference.
 #'    - Mixed-Models degrees of freedom: "satterthwaite", "kenward-roger"
 #'    - Other: `"NeweyWest"`, `"KernHAC"`, `"OPG"`. See the `sandwich` package documentation.
-#'    - `"rsample"`, `"boot"`, `"fwb"`, or `"simulation"`: forward the result to `inferences()` using that method.
+#'    - `"rsample"`, `"boot"`, `"fwb"`, or `"simulation"`: forward the result to `inferences()` using that method. The `R`, `conf_type`, and `data_train` arguments are passed to `inferences()`. Ex: `vcov = "boot", R = 500`
 #'
 #'  * One-sided formula which indicates the name of cluster variables (e.g., `~unit_id`). This formula is passed to the `cluster` argument of the `sandwich::vcovCL` function.
 #'  * Square covariance matrix
@@ -114,7 +114,7 @@
 #'      + `~ I(\(x) c(a = x[1], b = mean(x[2:3]))) | groupid`
 #' + Matrix or Vector: Each column is a vector of weights. The the output is the dot product between these vectors of weights and the vector of estimates. The matrix can have column names to label the estimates.
 #' + Function:
-#'   - Accepts an argument `x`: object produced by a `marginaleffects` function or a data frame with column `rowid` and `estimate`
+#'   - Accepts an argument `x`: object produced by a `marginaleffects` function or a data frame with an `estimate` column
 #'   - Returns a data frame with columns `term` and `estimate` (mandatory) and `rowid` (optional).
 #'   - The function can also accept optional input arguments: `newdata`, `by`, `draws`.
 #'   - This function approach will not work for Bayesian models or with bootstrapping. In those cases, it is easy to use `get_draws()` to extract and manipulate the draws directly.

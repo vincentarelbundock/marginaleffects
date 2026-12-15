@@ -1,5 +1,21 @@
 source("helpers.R")
 using("marginaleffects")
+
+# An input column must not activate weights unless the caller requests it.
+dat <- datasets::mtcars
+dat$marginaleffects_wts_internal <- seq_len(nrow(dat))
+mod <- lm(mpg ~ wt, data = dat)
+p <- predict(mod, newdata = dat)
+expect_equivalent(avg_predictions(mod, newdata = dat, wts = FALSE)$estimate, mean(p))
+expect_equivalent(
+    avg_predictions(mod, newdata = dat, wts = "marginaleffects_wts_internal")$estimate,
+    weighted.mean(p, dat$marginaleffects_wts_internal)
+)
+
+mod <- lm(mpg ~ wt + marginaleffects_wts_internal, data = dat)
+expect_error(avg_predictions(mod), pattern = "reserved for averaging weights")
+expect_error(avg_comparisons(mod, variables = "wt"), pattern = "reserved for averaging weights")
+
 requiet("tidyverse")
 requiet("survey")
 

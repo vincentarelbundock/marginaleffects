@@ -1,6 +1,6 @@
 Package: marginaleffects
 Title: Predictions, Comparisons, Slopes, Marginal Means, and Hypothesis Tests
-Version: 1.0.0.10012
+Version: 1.0.0.10018
 Authors@R:
     c(person(given = "Vincent",
              family = "Arel-Bundock",
@@ -172,8 +172,9 @@ Suggests:
     rstudioapi,
     rsvg,
     sampleSelection,
-    sandwich,
+    sandwich (>= 3.1-2),
     scam,
+    sdmTMB (>= 1.2.0),
     spelling,
     speedglm,
     splines,
@@ -206,20 +207,20 @@ Suggests:
     quarto
 Collate:
     'add_hypothesis.R'
-    'add_rowid.R'
     'attributes.R'
     'backtransform.R'
     'broom.R'
     'by.R'
     'class.R'
+    'comparison_draws.R'
+    'comparison_eval.R'
+    'comparison_groups.R'
     'comparisons.R'
-    'comparisons_plan.R'
-    'comparisons_plan_draws.R'
-    'comparisons_plan_record.R'
     'components.R'
     'construct_call.R'
     'datagrid.R'
     'equivalence.R'
+    'estimation_plan.R'
     'get_ci.R'
     'get_coef.R'
     'get_comparisons_data.R'
@@ -289,6 +290,7 @@ Collate:
     'methods_glmx.R'
     'methods_ivreg.R'
     'methods_lme4.R'
+    'methods_logistf.R'
     'methods_mclogit.R'
     'methods_mgcv.R'
     'methods_mhurdle.R'
@@ -300,7 +302,6 @@ Collate:
     'methods_nestedLogit.R'
     'methods_nlme.R'
     'methods_ordinal.R'
-    'methods_plm.R'
     'methods_pscl.R'
     'methods_quantreg.R'
     'methods_rms.R'
@@ -309,6 +310,7 @@ Collate:
     'methods_rstpm2.R'
     'methods_sampleSelection.R'
     'methods_scam.R'
+    'methods_sdmTMB.R'
     'methods_stats.R'
     'methods_survey.R'
     'methods_survival.R'
@@ -328,7 +330,6 @@ Collate:
     'plot_predictions.R'
     'plot_slopes.R'
     'predictions.R'
-    'predictions_plan.R'
     'print.R'
     'prune.R'
     'refit.R'

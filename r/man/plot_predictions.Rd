@@ -68,7 +68,7 @@ unit-level effects are rejected. Use
 one-way clustered unconditional inference.
 \item Mixed-Models degrees of freedom: "satterthwaite", "kenward-roger"
 \item Other: \code{"NeweyWest"}, \code{"KernHAC"}, \code{"OPG"}. See the \code{sandwich} package documentation.
-\item \code{"rsample"}, \code{"boot"}, \code{"fwb"}, or \code{"simulation"}: forward the result to \code{inferences()} using that method.
+\item \code{"rsample"}, \code{"boot"}, \code{"fwb"}, or \code{"simulation"}: forward the result to \code{inferences()} using that method. The \code{R}, \code{conf_type}, and \code{data_train} arguments are passed to \code{inferences()}. Ex: \verb{vcov = "boot", R = 500}
 }
 \item One-sided formula which indicates the name of cluster variables (e.g., \code{~unit_id}). This formula is passed to the \code{cluster} argument of the \code{sandwich::vcovCL} function.
 \item Square covariance matrix
@@ -89,7 +89,7 @@ one-way clustered unconditional inference.
 
 \item{points}{Number between 0 and 1 which controls the transparency of raw data points. 0 (default) does not display any points. Warning: The points displayed are raw data, so the resulting plot is not a "partial residual plot."}
 
-\item{rug}{TRUE displays tick marks on the axes to mark the distribution of raw data.}
+\item{rug}{TRUE displays tick marks on the axes to mark the distribution of raw data. If a shortcut such as \code{minmax} leaves observed values without a matching x-axis label, the x-axis rug is omitted with a warning.}
 
 \item{gray}{FALSE grayscale or color plot}
 

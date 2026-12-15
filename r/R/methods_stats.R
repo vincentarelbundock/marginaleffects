@@ -21,6 +21,12 @@ get_model_matrix.lm <- function(model, newdata, mfx = NULL) {
 get_model_matrix.glm <- get_model_matrix.lm
 
 
+# Some brglm2 models inherit brglmFit without inheriting glm.
+#' @rdname get_model_matrix
+#' @export
+get_model_matrix.brglmFit <- get_model_matrix.glm
+
+
 #' @noRd
 #' @export
 get_prediction_jacobian_spec.lm <- function(model, type, ...) {

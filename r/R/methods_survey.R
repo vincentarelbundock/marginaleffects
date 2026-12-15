@@ -16,20 +16,7 @@ get_coef.svyolr <- function(model, ...) {
 #' @export
 
 set_coef.svyolr <- function(model, coefs, ...) {
-    # in basic model classes coefficients are named vector
-    idx <- match(names(model$coefficients), names(coefs))
-    model[["coefficients"]] <- coefs[idx]
-
-    # thresholds can be named either "1|2" or "Intercept: 1|2"
-    zeta_names <- names(model$zeta)
-    idx <- match(zeta_names, names(coefs))
-    if (anyNA(idx)) {
-        zeta_alt <- paste("Intercept:", zeta_names)
-        idx_alt <- match(zeta_alt, names(coefs))
-        idx <- ifelse(is.na(idx), idx_alt, idx)
-    }
-    model[["zeta"]] <- coefs[idx]
-    model
+    set_ordinal_coef(model, coefs, prefixed_thresholds = TRUE)
 }
 
 #' @include get_group_names.R
@@ -48,31 +35,11 @@ get_predict.svyolr <- function(
     type = "probs",
     mfx = NULL,
     ...) {
-    calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-    type <- sanitize_type(model, type, calling_function = calling_function)
-
-    # hack: 1-row newdata returns a vector, so get_predict.default
-    # does not learn about groups
-    hack <- FALSE
-    if (nrow(newdata) == 1) {
-        hack <- TRUE
-        newdata <- newdata[c(1, 1), , drop = FALSE]
-    }
-
-    out <- get_predict.default(model, newdata = newdata, type = type, ...)
-
-    # Issue #1803: the output is long (one row per group and newdata row), so
-    # keep the first of each duplicated pair, not only the first row, and
-    # restore the 1-row newdata before adding row IDs.
-    if (hack) {
-        out <- out[seq(1, nrow(out), by = 2), , drop = FALSE]
-        row.names(out) <- NULL
-        newdata <- newdata[1, , drop = FALSE]
-    }
-
-    out <- add_rowid(out, newdata)
-
-    return(out)
+    out <- predict_ordinal_probabilities(
+        model = model, newdata = newdata, type = type, mfx = mfx, ...
+    )
+    if (nrow(newdata) == 1L) row.names(out) <- NULL
+    out
 }
 
 
@@ -88,34 +55,11 @@ get_predict.svyglm <- function(
     ndraws = NULL,
     se.fit = FALSE,
     ...) {
-    estimate <- stats::predict(
-        model,
-        newdata = newdata,
-        type = type,
-        se.fit = se.fit
-    )
-    out <- data.frame(estimate = as.numeric(estimate))
-    row.names(out) <- NULL
-    return(out)
-}
-
-
-#' @rdname get_model_matrix
-#' @export
-get_model_matrix.svyglm <- function(model, newdata, mfx = NULL) {
-    # Match predict.svyglm() exactly. In particular, terms(formula(model))
-    # differs from terms(model) for data-dependent bases such as splines.
-    tt <- stats::delete.response(stats::terms(stats::formula(model)))
-    mf <- stats::model.frame(
-        tt,
-        data = newdata,
-        xlev = model$xlevels
-    )
-    stats::model.matrix(
-        tt,
-        mf,
-        contrasts.arg = model$contrasts
-    )
+    # predict.svyglm() ignores offsets, and rebuilds data-dependent bases such
+    # as splines::ns(), poly(), and scale() from `newdata` instead of using the
+    # basis of the fitted model. predict.glm() uses the fitted terms.
+    estimate <- stats::predict.glm(model, newdata = newdata, type = type)
+    prediction_table(as.numeric(estimate), frame = data.frame)
 }
 
 
@@ -152,3 +96,28 @@ sanitize_model_specific.svyolr <- function(
 #' @rdname sanitize_model_specific
 #' @export
 sanitize_model_specific.svyglm <- sanitize_model_specific.svyolr
+
+
+# insight::get_data() can take the data of svyglm models from the model frame,
+# where `z` is the first column of `splines::ns(z, 3)` or the values of `I(z^2)`.
+# The survey design holds the original variables. Keep the other columns which
+# insight found, such as weights.
+restore_survey_variables <- function(model, modeldata) {
+    if (!isTRUE(class(model)[1] %in% c("svyglm", "svrepglm"))) {
+        return(modeldata)
+    }
+    dat <- model[["survey.design"]][["variables"]]
+    frame <- tryCatch(stats::model.frame(model), error = function(e) NULL)
+    if (!is.data.frame(dat) || !is.data.frame(frame)) {
+        return(modeldata)
+    }
+    idx <- match(row.names(frame), row.names(dat))
+    cols <- union(colnames(modeldata), all.vars(stats::terms(model)))
+    cols <- intersect(cols, colnames(dat))
+    if (anyNA(idx) || length(cols) == 0) {
+        return(modeldata)
+    }
+    out <- as.data.frame(dat)[idx, cols, drop = FALSE]
+    out[["(weights)"]] <- frame[["(weights)"]]
+    out
+}

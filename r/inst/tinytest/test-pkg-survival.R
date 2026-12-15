@@ -92,6 +92,13 @@ cl <- clogit(y ~ x1 + x2 + strata(id), data = long)
 expect_equivalent(coef(cl), coef(lg), tolerance = 1e-6)
 
 target <- avg_comparisons(lg)
+# Joint evaluation must normalize each term over its own copy of the strata.
+shifts <- lapply(long[c("x1", "x2")], function(x) {
+    data.frame(lo = x, hi = x + (long$alt == "A"))
+})
+both <- avg_comparisons(cl, variables = shifts, by = "alt", newdata = long)
+both <- both[both$alt == "A", ]
+expect_equivalent(both$estimate[match(c("x1", "x2"), both$term)], target$estimate, tolerance = 1e-6)
 for (i in seq_along(c("x1", "x2"))) {
     v <- c("x1", "x2")[i]
     spec <- setNames(

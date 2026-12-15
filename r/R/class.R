@@ -34,6 +34,8 @@ setClassUnion("logicalOrNULL", c("logical", "NULL"))
 #' @slot jacobian_method String naming the differentiation path which produced
 #'   the jacobian: "analytic", "analytic+numeric_stage", "numeric", "custom",
 #'   or NULL
+#' @slot jacobian_transform NULL, or a list of the transforms applied to the
+#'   estimates but not yet to `jacobian`. See `resolve_jacobian_transform()`
 #' @slot model The fitted model object
 #' @slot modeldata The model data frame
 #' @slot newdata The new data frame for predictions
@@ -65,6 +67,7 @@ setClass(
         row_keys = "ANY",
         jacobian = "matrixOrNULL",
         jacobian_method = "characterOrNULL",
+        jacobian_transform = "ANY",
         model = "ANY",
         modeldata = "ANY", # TODO: lmerTest returns nfnGroupedData
         modeldata_available = "logical",
@@ -129,9 +132,6 @@ new_marginaleffects_internal <- function(
         }
     }
 
-    variable_class <- detect_variable_class(modeldata, model = model)
-    modeldata <- add_modeldata_rowid(modeldata)
-
     variable_names_response <- hush(insight::find_response(model,
         combine = TRUE, component = "all", flatten = TRUE))
 
@@ -142,6 +142,16 @@ new_marginaleffects_internal <- function(
     variable_names_wts <- hush(insight::find_weights(model))
 
     variable_names_predictors <- hush(insight::find_predictors(model, flatten = TRUE, verbose = FALSE))
+
+    # Ordinary lm/glm fits have no random effects. Reuse the names above
+    # for a single response. A cbind response needs its separate variables.
+    known <- NULL
+    if ((identical(class(model), "lm") || identical(class(model), c("glm", "lm"))) &&
+        is.symbol(model$terms[[2L]])) {
+        known <- c(variable_names_response, variable_names_predictors)
+    }
+    variable_class <- detect_variable_class(modeldata, model, known)
+    modeldata <- add_modeldata_rowid(modeldata)
 
     # Extract calling function from call
     calling_function <- extract_calling_function(call)
@@ -168,6 +178,7 @@ new_marginaleffects_internal <- function(
         row_keys = NULL,
         jacobian = jacobian,
         jacobian_method = jacobian_method,
+        jacobian_transform = NULL,
         model = model,
         modeldata = modeldata,
         modeldata_available = TRUE,
@@ -197,18 +208,12 @@ marginaleffects_init <- function(
     by,
     slots = list(),
     env = parent.frame(),
-    ...) {
-    if (inherits(model, "marginaleffects_internal")) {
-        return(model)
-    }
-
-    # pass through ... to avoid calling `get_modeldata()` in inferences()
-    if ("modeldata" %in% ...names()) {
-        modeldata <- ...get("modeldata")
-    } else {
-        modeldata <- NULL
-    }
-
+    ...,
+    .newdata_call = NULL) {
+    # Only reuse the fit. A previous result can contain pruned model data
+    # and its request and inference slots belong to a different call.
+    if (inherits(model, "marginaleffects_internal")) model <- model@model
+    modeldata <- if ("modeldata" %in% ...names()) ...get("modeldata")
     call <- construct_call(model, calling_function, env = env)
     model <- sanitize_model(
         model,
@@ -219,17 +224,13 @@ marginaleffects_init <- function(
         by = by,
         ...
     )
+    args <- list(call = call, model = model, modeldata = modeldata, by = by)
+    mfx <- do_call(new_marginaleffects_internal, c(args, slots))
 
-    args <- c(
-        list(
-            call = call,
-            model = model,
-            modeldata = modeldata,
-            by = by
-        ),
-        slots
-    )
-    do_call(new_marginaleffects_internal, args)
+    # The public caller captures the original expression in its own frame.
+    # A quosure of NULL still requests the default grid.
+    if (is.null(.newdata_call)) return(mfx)
+    add_newdata(mfx, .newdata_call, newdata = newdata, by = by, wts = wts)
 }
 
 #' Extract calling function name from call object
