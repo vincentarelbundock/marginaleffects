@@ -74,7 +74,7 @@ format_estimation_result <- function(
     finalize_estimates(
         out = out, mfx = mfx, by = by, transform = transform,
         equivalence = equivalence, class_name = plan$kind, drop_group = drop_group,
-        conf_int = conf_int, pre_transform = pre_transform, ..., .plan = .result$plan
+        conf_int = conf_int, pre_transform = pre_transform, ..., .plan = .result$plan, .unconditional = .request$unconditional
     )
 }
 

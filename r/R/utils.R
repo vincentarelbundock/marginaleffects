@@ -54,7 +54,7 @@ finalize_estimates <- function(
     conf_int = TRUE,
     pre_transform = NULL,
     ...,
-    .plan = NULL) {
+    .plan = NULL, .unconditional = FALSE) {
     transforms <- list(pre_transform, transform)
     mfx <- simulation_replay_store(
         mfx,
@@ -78,8 +78,14 @@ finalize_estimates <- function(
         if (is.null(step)) next
         before <- out[["estimate"]]
         out <- backtransform(out, transform = step, draws = draws)
-        mfx <- update_unconditional_vcov_transform(mfx, before, step)
-        mfx <- add_jacobian_transform(mfx, before, out[["estimate"]], step, elementwise = i == 1L)
+        if (.unconditional) mfx <- update_unconditional_vcov_transform(mfx, before, step)
+        if (!is.null(mfx@jacobian)) {
+            # Defer ordinary Jacobians until requested. Unconditional
+            # covariance is already on the new scale, but still needs validation.
+            record <- list(estimate = before, value = out[["estimate"]], transform = step,
+                elementwise = i == 1L, applied = .unconditional)
+            mfx@jacobian_transform <- c(mfx@jacobian_transform, list(record))
+        }
         draws <- attr(out, "posterior_draws")
     }
     # Models can attach draws directly even when no transformation runs.

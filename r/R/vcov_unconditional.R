@@ -145,7 +145,7 @@ plan_unconditional_se <- function(
     unconditional,
     dots = list()) {
 
-    if (!is.null(mfx) && !is.null(mfx@draws)) {
+    if (!is.null(mfx@draws)) {
         stop_sprintf(
             "`vcov = \"unconditional\"` is not supported for models or prediction methods that return posterior draws."
         )
@@ -160,15 +160,8 @@ plan_unconditional_se <- function(
     }
 
     model <- mfx@model
-    modeldata <- mfx@modeldata
-    n <- nrow(modeldata)
-    rowid <- sanitize_unconditional_plan(
-        plan = plan,
-        model = model,
-        modeldata = modeldata,
-        n = n,
-        allow_mismatch = get_unconditional_allow_mismatch(mfx)
-    )
+    n <- nrow(mfx@modeldata)
+    rowid <- sanitize_unconditional_plan(plan, mfx)
 
     # Derivative of every final estimand with respect to beta. This includes
     # comparisons, aggregation, and hypotheses recorded in the plan.
@@ -225,10 +218,12 @@ plan_unconditional_se <- function(
     inputs <- list(
         n = n,
         k = attr(beta_dot, "score_dimension", exact = TRUE),
-        vcov = unconditional$vcov,
-        design = if (inherits(model, "svyglm")) model[["survey.design"]],
-        na_action = if (inherits(model, "svyglm")) model[["na.action"]]
+        vcov = unconditional$vcov
     )
+    if (inherits(model, "svyglm")) {
+        inputs$design <- model[["survey.design"]]
+        inputs$na_action <- model[["na.action"]]
+    }
     # Phi contains influence values, not per-estimate score contributions.
     # get_unconditional_vcov() therefore applies the n^-2 scaling required for
     # the covariance of the sample estimator.
@@ -296,17 +291,17 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
 
     for (g in comparison_groups(plan)) {
         con <- comparison_plan_group_eval(g, hi = hi, lo = lo, y = y)
-        if (length(con) == 1L && !is.finite(con)) {
+        if (g$scalar && !is.finite(con)) {
             stop_sprintf(
                 "`vcov = \"unconditional\"` requires scalar comparison functions to return a finite value."
             )
         }
 
         est[g$out_idx] <- con
-        if (length(con) == length(g$idx)) {
+        if (!g$scalar || length(g$idx) == 1L) {
             check_unconditional_row_local(g)
             est_rowid[g$out_idx] <- rowid[g$idx]
-        } else if (length(con) == 1L && length(g$idx) > 1L) {
+        } else {
             # Unit-level comparisons need no dense influence matrix.
             if (is.null(phi)) phi <- matrix(0, nrow = n, ncol = plan$n_comp)
             phi[, g$out_idx] <- get_unconditional_scalar_comparison_phi(
@@ -320,13 +315,13 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
         }
     }
 
+    # Influence columns follow the same selection as the output rows.
     keep <- plan_output_index(plan)
     if (!is.null(keep)) {
         est <- est[keep]
         est_rowid <- est_rowid[keep]
         if (!is.null(phi)) phi <- phi[, keep, drop = FALSE]
     }
-
     list(estimate = est, rowid = est_rowid, phi = phi)
 }
 
@@ -454,13 +449,9 @@ get_unconditional_known_scalar_comparison_phi <- function(
     if (entry$reduction == "outputs") {
         # Differences and slopes average the unit contrast. Delete-one
         # renormalization would distort unequal sampling weights (#1803).
-        unit <- comparison_registry[[sub("avg$", "", entry$average)]]
-        args <- group$args
-        args$hi <- hi
-        args$lo <- lo
-        if (isTRUE(group$uses_y)) args$y <- y[idx]
-        args <- args[intersect(names(args), unit$arguments)]
-        u <- tryCatch(do_call(unit$fun, args), error = function(e) NULL)
+        group$fun <- comparison_registry[[entry$unit]]$fun
+        group$args$w <- NULL
+        u <- tryCatch(comparison_eval(group, hi, lo, y[idx]), error = function(e) NULL)
         if (length(u) != length(idx) || !all(is.finite(u))) return(NULL)
         unit_phi <- u - sum(w * u) / total
     } else {
@@ -468,16 +459,9 @@ get_unconditional_known_scalar_comparison_phi <- function(
         # Sampling weights enter the means and the final multiplier only.
         mean_hi <- sum(w * hi) / total
         mean_lo <- sum(w * lo) / total
-        if (!is.finite(mean_hi) || !is.finite(mean_lo) || mean_lo == 0) return(NULL)
-        if (entry$average == "lnratioavg") {
-            ratio <- mean_hi / mean_lo
-            if (!is.finite(ratio) || ratio <= 0) return(NULL)
-        }
-        if (entry$average == "lnoravg" &&
-            (mean_hi <= 0 || mean_hi >= 1 || mean_lo <= 0 || mean_lo >= 1)) {
-            return(NULL)
-        }
-        grad <- comparison_gradient_exact(entry$average, mean_hi, mean_lo, list())
+        if (!is.finite(mean_hi) || !is.finite(mean_lo)) return(NULL)
+        if (!is.null(entry$mean_domain) && !entry$mean_domain(mean_hi, mean_lo)) return(NULL)
+        grad <- comparison_gradient_exact(entry$unit, mean_hi, mean_lo, list())
         if (is.null(grad)) return(NULL)
         unit_phi <- grad$hi * (hi - mean_hi) + grad$lo * (lo - mean_lo)
     }
@@ -583,17 +567,6 @@ rowsum_unconditional <- function(x, group, n) {
 
 # Model-coefficient influence functions ------------------------------------
 
-# Extract the coefficient vector while rejecting aliased models, for which the
-# score/bread columns cannot be put in one-to-one correspondence with beta.
-get_unconditional_coef <- function(model) {
-    beta <- get_coef(model)
-    if (anyNA(beta)) {
-        stop_sprintf("`vcov = \"unconditional\"` does not support models with aliased coefficients.")
-    }
-    beta
-}
-
-
 # Construct observation-level IF(beta). Under the sandwich convention,
 # estfun() supplies estimating-function contributions and bread() supplies the
 # inverse derivative matrix, so scores %*% bread is the plug-in version of
@@ -602,7 +575,8 @@ get_unconditional_coef <- function(model) {
 # score/bread system and, when relevant, including them in the estimand Jacobian.
 get_unconditional_beta_dot <- function(model) {
     insight::check_if_installed("sandwich")
-    if (inherits(model, "svyglm")) {
+    survey <- inherits(model, "svyglm")
+    if (survey) {
         # Inspired by Noah Greifer's implementation in the adrftools package.
         # survey::svyglm() can save the observation-level coefficient
         # influence function when called with influence = TRUE. Reconstruct
@@ -628,8 +602,7 @@ get_unconditional_beta_dot <- function(model) {
             )
         }
         scores <- n * scores
-        bread <- diag(ncol(scores))
-        dimnames(bread) <- list(colnames(scores), colnames(scores))
+        # These are already coefficient influences. No bread is needed.
     } else if (inherits(model, "fixest")) {
         insight::check_if_installed("fixest")
         scores <- model$scores
@@ -647,21 +620,15 @@ get_unconditional_beta_dot <- function(model) {
             }
         )
     } else {
-        scores <- tryCatch(
-            sandwich::estfun(model),
-            error = function(e) {
-                msg <- paste0(
-                    "`vcov = \"unconditional\"` requires a ",
-                    "`sandwich::estfun()` method for models of class \"%s\". ",
-                    "Original error: %s"
-                )
+        extract <- function(fun, method) {
+            tryCatch(fun(model), error = function(e) {
                 stop_sprintf(
-                    msg,
-                    class(model)[1],
-                    conditionMessage(e)
+                    "`vcov = \"unconditional\"` requires a `sandwich::%s()` method for models of class \"%s\". Original error: %s",
+                    method, class(model)[1], conditionMessage(e)
                 )
-            }
-        )
+            })
+        }
+        scores <- extract(sandwich::estfun, "estfun")
         # For noncanonical GLMs, sandwich::bread.glm() uses the Fisher/IRLS
         # sensitivity and omits the residual-dependent derivative term in
         # Hansen--Overgaard equation (21). The resulting unconditional
@@ -670,24 +637,13 @@ get_unconditional_beta_dot <- function(model) {
         # misspecification. Supporting that case would require an empirical
         # Jacobian of the actual GLM score equations, including offsets, prior
         # weights, and dispersion conventions.
-        bread <- tryCatch(
-            sandwich::bread(model),
-            error = function(e) {
-                msg <- paste0(
-                    "`vcov = \"unconditional\"` requires a ",
-                    "`sandwich::bread()` method for models of class \"%s\". ",
-                    "Original error: %s"
-                )
-                stop_sprintf(
-                    msg,
-                    class(model)[1],
-                    conditionMessage(e)
-                )
-            }
-        )
+        bread <- extract(sandwich::bread, "bread")
     }
 
-    beta <- get_unconditional_coef(model)
+    beta <- get_coef(model)
+    if (anyNA(beta)) {
+        stop_sprintf("`vcov = \"unconditional\"` does not support models with aliased coefficients.")
+    }
     if (is.null(names(beta)) || anyNA(names(beta)) || any(names(beta) == "")) {
         stop_sprintf("`vcov = \"unconditional\"` requires named model coefficients.")
     }
@@ -701,27 +657,20 @@ get_unconditional_beta_dot <- function(model) {
     # by the target Jacobian. This is intentionally distinct from the `df`
     # value used for t or normal inference in the calling function.
     score_dimension <- ncol(scores)
-    if (!isTRUE(checkmate::check_matrix(bread, nrows = ncol(scores), ncols = ncol(scores)))) {
-        stop_sprintf(
-            "`vcov = \"unconditional\"` could not extract a valid bread matrix for this model."
-        )
-    }
-    if (is.null(colnames(scores)) && ncol(scores) == length(beta)) {
-        colnames(scores) <- names(beta)
-    }
-    if (is.null(colnames(bread)) && ncol(bread) == length(beta)) {
-        colnames(bread) <- names(beta)
-    }
-    if (is.null(rownames(bread)) && nrow(bread) == length(beta)) {
-        rownames(bread) <- names(beta)
-    }
-
     cols <- names(beta)
-    missing_scores <- setdiff(cols, colnames(scores))
-    missing_bread_rows <- setdiff(cols, rownames(bread))
-    missing_bread_cols <- setdiff(cols, colnames(bread))
-    if (length(missing_scores) > 0 || length(missing_bread_rows) > 0 || length(missing_bread_cols) > 0) {
-        missing <- unique(c(missing_scores, missing_bread_rows, missing_bread_cols))
+    if (is.null(colnames(scores)) && score_dimension == length(cols)) colnames(scores) <- cols
+    missing <- setdiff(cols, colnames(scores))
+    if (!survey) {
+        if (!isTRUE(checkmate::check_matrix(bread, nrows = score_dimension, ncols = score_dimension))) {
+            stop_sprintf("`vcov = \"unconditional\"` could not extract a valid bread matrix for this model.")
+        }
+        if (score_dimension == length(cols)) {
+            if (is.null(colnames(bread))) colnames(bread) <- cols
+            if (is.null(rownames(bread))) rownames(bread) <- cols
+        }
+        missing <- unique(c(missing, setdiff(cols, rownames(bread)), setdiff(cols, colnames(bread))))
+    }
+    if (length(missing)) {
         msg <- paste0(
             "`vcov = \"unconditional\"` could not align model coefficients ",
             "with the score and bread matrices. Missing columns: %s."
@@ -729,9 +678,8 @@ get_unconditional_beta_dot <- function(model) {
         stop_sprintf(msg, paste(missing, collapse = ", "))
     }
 
-    scores <- scores[, cols, drop = FALSE]
-    bread <- bread[cols, cols, drop = FALSE]
-    out <- scores %*% bread
+    out <- scores[, cols, drop = FALSE]
+    if (!survey) out <- out %*% bread[cols, cols, drop = FALSE]
     attr(out, "score_dimension") <- score_dimension
     out
 }
@@ -854,151 +802,9 @@ unconditional_df_has_finite <- function(df) {
 }
 
 
-# Apply the multivariate delta method after a user-requested transformation.
-transform_function <- function(transform) {
-    if (is.function(transform)) {
-        return(transform)
-    }
-    if (is.null(transform) || is.null(transform[[1]])) {
-        return(NULL)
-    }
-    transform[[1]]
-}
-
-
-# The transformed jacobian is only used by vcov() and hypotheses() on the
-# result, but it is expensive with many rows: finalize_estimates() records the
-# transforms, and components() applies them when the jacobian is requested.
-add_jacobian_transform <- function(mfx, estimate, value, transform, elementwise = FALSE) {
-    transform <- transform_function(transform)
-    if (is.null(transform) || is.null(mfx@jacobian) || is.null(estimate)) {
-        return(mfx)
-    }
-    step <- list(estimate = estimate, value = value, transform = transform, elementwise = elementwise)
-    mfx@jacobian_transform <- c(mfx@jacobian_transform, list(step))
-    mfx
-}
-
-
-resolve_jacobian_transform <- function(mfx) {
-    # objects saved by older versions lack this slot
-    steps <- if (methods::.hasSlot(mfx, "jacobian_transform")) mfx@jacobian_transform
-    if (is.null(steps)) {
-        return(mfx)
-    }
-    mfx@jacobian_transform <- NULL
-    # e.g., estimates pooled across imputations
-    if (!is.null(mfx@inference_unavailable)) {
-        return(mfx)
-    }
-    for (step in steps) {
-        # the function may use a variable which was modified since the call
-        value <- tryCatch(suppressWarnings(as.numeric(step$transform(step$estimate))), error = function(e) NULL)
-        if (!isTRUE(all.equal(value, as.numeric(step$value)))) {
-            mfx@jacobian <- NULL
-            mfx@inference_unavailable <- paste(
-                "Covariance-based inference is unavailable because the `transform`",
-                "function no longer returns the same values as in the original call.",
-                "It may use a variable which was modified since. Please call the",
-                "function again."
-            )
-            return(mfx)
-        }
-        mfx <- update_jacobian_transform(mfx, step$estimate, step$transform, elementwise = step$elementwise)
-    }
-    mfx
-}
-
-
-# Issue #1803: backtransform() moves estimates to the transformed scale, so the
-# stored jacobian must follow, or vcov() and hypotheses() pair transformed
-# estimates with an untransformed covariance. With elementwise transforms,
-# which endpoint-transformed confidence intervals already assume, the
-# transform's jacobian is diagonal: scale each row of J by g'(estimate).
-# When the derivative is not finite, block covariance-based inference rather
-# than return wrong or NaN standard errors.
-#
-# `elementwise = TRUE` skips the check that the transform is elementwise. It
-# is for the model's own inverse link (predictions() on the link scale), which
-# is elementwise by construction: the check calls the transform about
-# 4 * log2(n) times on all n estimates.
-update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FALSE) {
-    transform <- transform_function(transform)
-    J <- mfx@jacobian
-    if (is.null(transform) || is.null(J) || is.null(estimate)) {
-        return(mfx)
-    }
-    # the unconditional path already transformed the covariance matrix
-    vcov_type <- tryCatch(mfx@vcov_type, error = function(e) "")
-    if (isTRUE(grepl("^Unconditional", vcov_type))) {
-        return(mfx)
-    }
-    estimate <- as.numeric(estimate)
-    if (!isTRUE(nrow(J) == length(estimate))) {
-        return(mfx)
-    }
-
-    g <- function(x) {
-        out <- tryCatch(suppressWarnings(as.numeric(transform(x))), error = function(e) NULL)
-        if (length(out) != length(x)) rep(NA_real_, length(x)) else out
-    }
-    h <- .Machine$double.eps^(1 / 3) * pmax(abs(estimate), 1)
-    h <- (estimate + h) - estimate
-    d <- (g(estimate + h) - g(estimate - h)) / (2 * h)
-    # the central step can leave the domain (e.g., log near zero)
-    bad <- !is.finite(d)
-    if (any(bad)) {
-        d[bad] <- ((g(estimate + h) - g(estimate)) / h)[bad]
-    }
-
-    # A transform which is not elementwise (e.g., centering) has no diagonal
-    # jacobian: shifting some estimates must leave the others unchanged.
-    # Splitting the positions on each binary digit, both ways, shifts every
-    # estimate at least once without each of the others. The shifts differ in
-    # size, so that those of a contrast (e.g., `x[1] - x[2]`) do not cancel,
-    # and go both ways: the minimum of tied estimates moves only downward.
-    g0 <- g(estimate)
-    n <- length(estimate)
-    shift <- h * (1 + abs(sin(seq_len(n))))
-    splits <- if (isTRUE(elementwise)) {
-        list()
-    } else {
-        lapply(seq_len(ceiling(log2(max(n, 1)))), function(digit) {
-            bitwAnd(seq_len(n) - 1L, bitwShiftL(1L, digit - 1L)) > 0L
-        })
-    }
-    splits <- c(splits, lapply(splits, `!`))
-    for (moved in splits) {
-        up <- down <- estimate
-        up[moved] <- up[moved] + shift[moved]
-        down[moved] <- down[moved] - shift[moved]
-        if (!identical(g(up)[!moved], g0[!moved]) || !identical(g(down)[!moved], g0[!moved])) {
-            mfx@jacobian <- NULL
-            mfx@inference_unavailable <- paste(
-                "Covariance-based inference is unavailable because the `transform`",
-                "function is not elementwise: each transformed estimate must depend",
-                "on its own estimate only. Specify `hypothesis` in the original call",
-                "instead of transforming the estimates."
-            )
-            return(mfx)
-        }
-    }
-
-    # rows without an estimate (e.g., a missing prediction) stay missing
-    missing <- is.na(estimate)
-    if (all(is.finite(d[!missing]))) {
-        d[missing] <- NA_real_
-        mfx@jacobian <- J * d
-    } else {
-        mfx@jacobian <- NULL
-        mfx@inference_unavailable <- paste(
-            "Covariance-based inference is unavailable because the `transform`",
-            "function could not be differentiated at every estimate. Specify",
-            "`hypothesis` in the original call, or use `type = \"response\"`",
-            "instead of transforming the estimates."
-        )
-    }
-    mfx
+# Downstream methods can receive objects saved before the request existed.
+is_unconditional_result <- function(mfx) {
+    isTRUE(startsWith(mfx@vcov_type %||% "", "Unconditional"))
 }
 
 
@@ -1007,26 +813,7 @@ update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FA
 # transformed here because finalize_estimates() otherwise transforms only the
 # displayed estimates and standard errors.
 update_unconditional_vcov_transform <- function(mfx, estimate, transform) {
-    vcov_type <- tryCatch(mfx@vcov_type, error = function(e) "")
-    if (!isTRUE(grepl("^Unconditional", vcov_type))) {
-        return(mfx)
-    }
-
-    if (!is.function(transform)) {
-        if (is.null(transform[[1]])) {
-            return(mfx)
-        }
-        transform <- transform[[1]]
-    }
-
-    if (is.null(estimate)) {
-        return(mfx)
-    }
-
     V <- mfx@vcov_model
-    if (!isTRUE(checkmate::check_matrix(V, mode = "numeric"))) {
-        return(mfx)
-    }
     if (nrow(V) != ncol(V) || length(estimate) != nrow(V)) {
         stop_sprintf(
             "Internal error: unconditional vcov has %d rows but the transformed estimates have length %d.",
@@ -1036,7 +823,7 @@ update_unconditional_vcov_transform <- function(mfx, estimate, transform) {
     }
 
     estimate <- as.numeric(estimate)
-    if (anyNA(estimate) || !all(is.finite(estimate))) {
+    if (!all(is.finite(estimate))) {
         msg <- paste0(
             "`vcov = \"unconditional\"` cannot transform the saved covariance ",
             "matrix when pre-transform estimates are non-finite."
@@ -1063,7 +850,7 @@ update_unconditional_vcov_transform <- function(mfx, estimate, transform) {
             )
         }
     )
-    if (!identical(dim(H), c(length(estimate), length(estimate))) || anyNA(H) || !all(is.finite(H))) {
+    if (!identical(dim(H), c(length(estimate), length(estimate))) || !all(is.finite(H))) {
         stop_sprintf(
             "`vcov = \"unconditional\"` could not compute a finite transform Jacobian."
         )

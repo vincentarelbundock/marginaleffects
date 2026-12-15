@@ -130,10 +130,9 @@ validate_unconditional_model_support <- function(model, kind) {
 validate_unconditional_plan_target <- function(plan) {
     if (!is.null(plan$agg)) return(invisible(TRUE))
 
-    scalar_comparison <- identical(plan$kind, "comparisons") &&
-        any(vapply(plan$groups, function(group) {
-            isTRUE(group$scalar) && length(group$idx) > 1L
-        }, logical(1)))
+    scalar_comparison <- any(vapply(plan$groups, function(group) {
+        group$scalar && length(group$idx) > 1L
+    }, logical(1)))
 
     if (scalar_comparison) {
         return(invisible(TRUE))
@@ -247,19 +246,15 @@ validate_unconditional_fixest_plan <- function(model, plan) {
 }
 
 
-sanitize_unconditional_plan <- function(
-    plan,
-    model,
-    modeldata,
-    n,
-    allow_mismatch = character()) {
-
-    # Contrast rows already use the unpadded reference data. For identity
-    # estimands, remove padding from the prediction grid before matching.
+sanitize_unconditional_plan <- function(plan, mfx) {
+    # Contrasts keep observed focal values on the reference grid. Only
+    # predictions replace them there, before adding factor padding.
     source <- plan$predict_args$original
+    overwritten <- mfx@variable_names_datagrid
     if (is.null(source)) {
         source <- plan$predict_args$newdata
         if (!is.null(plan$keep)) source <- source[plan$keep, , drop = FALSE]
+        overwritten <- union(overwritten, names(mfx@variables))
     }
 
     msg <- paste0(
@@ -273,22 +268,16 @@ sanitize_unconditional_plan <- function(
     )
     rowid <- resolve_unconditional_rowid(
         source,
-        n,
-        modeldata = modeldata,
-        allow_mismatch = allow_mismatch,
+        nrow(mfx@modeldata),
+        modeldata = mfx@modeldata,
+        allow_mismatch = overwritten,
         message = msg
     )
 
     validate_unconditional_plan_target(plan)
-    validate_unconditional_fixest_plan(model, plan)
+    validate_unconditional_fixest_plan(mfx@model, plan)
 
     rowid
-}
-
-
-get_unconditional_allow_mismatch <- function(mfx) {
-    focal <- if (identical(mfx@calling_function, "predictions")) names(mfx@variables)
-    unique(c(focal, mfx@variable_names_datagrid))
 }
 
 

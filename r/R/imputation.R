@@ -135,7 +135,7 @@ process_imputation <- function(mfx) {
     # TODO: change this once we store the metadata in its final place
     out <- get_ci(out, attr(mfxlist[[1]], "marginaleffects"))
 
-    out <- backtransform(out, sanitize_transform(tr))
+    out <- backtransform(out, transform_function(sanitize_transform(tr)))
 
     # `out` holds the first imputation's jacobian and vcov, which ignore the
     # between-imputation variance. Covariance-based post-processing would be
