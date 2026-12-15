@@ -27,8 +27,6 @@
 \alias{get_coef.glmgee}
 \alias{get_coef.gnm}
 \alias{get_coef.merMod}
-\alias{get_coef.lmerModLmerTest}
-\alias{get_coef.lmerMod}
 \alias{get_coef.mblogit}
 \alias{get_coef.gam}
 \alias{get_coef.mlm}
@@ -79,10 +77,6 @@ get_coef(model, ...)
 \method{get_coef}{gnm}(model, ...)
 
 \method{get_coef}{merMod}(model, ...)
-
-\method{get_coef}{lmerModLmerTest}(model, ...)
-
-\method{get_coef}{lmerMod}(model, ...)
 
 \method{get_coef}{mblogit}(model, ...)
 

@@ -1,11 +1,7 @@
-get_comparisons_data_logical <- function(model, newdata, variable, ...) {
+get_comparisons_data_logical <- function(newdata, variable, ...) {
     # custom data frame or function
-    if (
-        isTRUE(checkmate::check_function(variable$value)) ||
-            isTRUE(checkmate::check_data_frame(variable$value))
-    ) {
-        out <- contrast_categories_custom(variable, newdata)
-        return(out)
+    if (variable$shape %in% c("custom", "manual")) {
+        return(contrast_categories_custom(variable, newdata))
     }
 
     # Default is TRUE - FALSE. A length-2 logical vector is `c(lo, hi)`, and
@@ -21,20 +17,9 @@ get_comparisons_data_logical <- function(model, newdata, variable, ...) {
         hi_value <- FALSE
     }
 
-    lo <- hi <- newdata
-    lo[[variable$name]] <- lo_value
-    hi[[variable$name]] <- hi_value
     lab <- suppressWarnings(tryCatch(
         sprintf(variable$label, hi_value, lo_value),
         error = function(e) variable$label
     ))
-    out <- list(
-        rowid = seq_len(nrow(newdata)),
-        lo = lo,
-        hi = hi,
-        original = newdata,
-        ter = rep(variable$name, nrow(newdata)),
-        lab = rep(lab, nrow(newdata))
-    )
-    return(out)
+    list(lo = lo_value, hi = hi_value, lab = lab)
 }

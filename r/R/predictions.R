@@ -191,228 +191,18 @@ predictions <- function(
 ) {
     vcov <- sanitize_vcov_request(vcov)
 
-    # `vcov = "boot"` and other shorthands for `inferences()`
     shorthand <- inferences_shorthand(vcov, model)
-    if (!is.null(shorthand)) {
-        return(shorthand)
-    }
+    if (!is.null(shorthand)) return(shorthand)
 
-    # init
     mfx <- marginaleffects_init(
-        model = model,
-        calling_function = "predictions",
-        newdata = newdata,
-        wts = wts,
-        vcov = vcov,
-        by = by,
-        env = environment(),
-        ...
+        model, "predictions", newdata, wts, vcov, by,
+        env = environment(), ..., .newdata_call = rlang::enquo(newdata)
     )
 
-    # newdata
-    scall <- rlang::enquo(newdata)
-    mfx <- add_newdata(mfx, scall, newdata = newdata, by = by, wts = wts)
-
-    # multiple imputation
-    if (inherits(mfx@model, c("mira", "amest"))) {
-        out <- process_imputation(mfx)
-        return(out)
-    }
-
-    unconditional <- inherits(vcov, "marginaleffects_vcov_unconditional")
-    if (unconditional) {
-        vcov <- sanitize_unconditional_vcov_request(vcov, mfx)
-    }
-
-    dots <- list(...)
-    sanity_dots(model = mfx@model, ...)
-
-    # sanity checks
-    mfx <- add_numderiv(mfx, numderiv)
-    mfx <- add_by(mfx, by)
-    sanity_reserved(mfx)
-
-    # if type is NULL, we backtransform if relevant
-    # before add_hypothesis()
-    link_to_response <- FALSE
-    mfx@type <- sanitize_type(
-        model = mfx@model,
-        type = type,
-        by = by,
-        hypothesis = hypothesis,
-        calling_function = mfx@calling_function
+    estimate_request(
+        mfx, variables, type, vcov, conf_level, transform, hypothesis,
+        equivalence, df, numderiv, ...
     )
-    if (identical(mfx@type, "invlink(link)")) {
-        # backtransform: yes
-        if (is.null(hypothesis)) {
-            link_to_response <- TRUE
-            # backtransform: no
-        } else {
-            mfx@type <- "response"
-            warn_sprintf(
-                'The `type="invlink"` argument is not available unless `hypothesis` is `NULL` or a single number. The value of the `type` argument was changed to "response" automatically. To suppress this warning, use `type="response"` explicitly in your function call.'
-            )
-        }
-    }
-
-    mfx <- add_hypothesis(mfx, hypothesis)
-
-    transform <- sanitize_transform(transform)
-
-    mfx@conf_level <- sanitize_conf_level(conf_level, ...)
-
-    prediction_type <- if (link_to_response) "link" else mfx@type
-
-    # Common path for the default and aggregate estimators: degrees of
-    # freedom, original data, simulation replay, and the final object.
-    finish <- function(tmp, mfx, plan, unpadded_newdata) {
-        mfx <- add_degrees_of_freedom(
-            mfx = mfx,
-            df = df,
-            by = by,
-            hypothesis = mfx@hypothesis,
-            vcov = vcov,
-            newdata = unpadded_newdata
-        )
-        if (unconditional && !unconditional_df_has_finite(mfx@df)) {
-            if ("df" %in% colnames(tmp)) {
-                tmp$df <- NULL
-            }
-        } else if (!is.null(mfx@df) && is.numeric(mfx@df)) {
-            tmp$df <- mfx@df
-        }
-
-        out <- data.table::data.table(tmp)
-        data.table::setDT(mfx@newdata)
-
-        out <- merge_original_data(out, mfx@newdata, by = by)
-
-        linv <- if (isTRUE(link_to_response)) {
-            tryCatch(insight::link_inverse(mfx@model), error = function(e) identity)
-        } else {
-            NULL
-        }
-
-        conf_int <- (!isFALSE(vcov) || unconditional) &&
-            ("std.error" %in% colnames(out) || !is.null(mfx@draws))
-
-        capture_replay <- settings_equal("marginaleffects_capture_simulation_replay", TRUE)
-        mfx <- simulation_replay_store(
-            mfx,
-            plan,
-            transforms = list(linv, transform),
-            enabled = capture_replay
-        )
-
-        finalize_estimates(
-            out = out,
-            mfx = mfx,
-            by = by,
-            transform = transform,
-            equivalence = equivalence,
-            class_name = "predictions",
-            drop_group = TRUE,
-            conf_int = conf_int,
-            pre_transform = linv,
-            ...
-        )
-    }
-
-    # Aggregate path for averaged predictions (see comparisons_aggregate.R).
-    # It runs before the counterfactual grid is built: avoiding that grid is
-    # the point.
-    agg_mode <- aggregate_mode()
-    fast <- NULL
-    if (!identical(agg_mode, "off")) {
-        fast <- predictions_aggregate(
-            mfx = mfx,
-            variables = variables,
-            by = by,
-            hypothesis = mfx@hypothesis,
-            unconditional = unconditional,
-            vcov = vcov,
-            type = prediction_type,
-            df = df,
-            dots = dots
-        )
-        if (is.character(fast)) {
-            aggregate_log(sprintf("predictions fallback: %s", fast))
-            fast <- NULL
-        } else {
-            aggregate_log("predictions aggregate")
-            fast$unpadded_newdata <- fast$mfx@newdata # for degrees of freedom
-            fast$mfx@newdata <- aggregate_stored_newdata(fast$mfx, variables, vcov, fast$X_data)
-            if (identical(agg_mode, "on")) {
-                return(finish(fast$cmp, fast$mfx, NULL, fast$unpadded_newdata))
-            }
-            # The default path modifies `newdata` by reference (it strips
-            # labels, say): the result to compare keeps its own copies.
-            fast$mfx@newdata <- data.table::copy(fast$mfx@newdata)
-            fast$unpadded_newdata <- data.table::copy(fast$unpadded_newdata)
-        }
-    }
-
-    mfx <- prediction_prepare_newdata(mfx, variables = variables)
-    unpadded_newdata <- mfx@newdata # for degrees of freedom
-    mfx@newdata <- pad(mfx@model, mfx@newdata)
-    if (!isFALSE(vcov)) {
-        mfx@newdata <- add_model_matrix_attribute(mfx)
-    }
-
-    ############### sanity checks are over
-
-    # main estimation
-    args <- list(
-        mfx = mfx,
-        type = prediction_type,
-        hypothesis = mfx@hypothesis,
-        by = by
-    )
-
-    args <- utils::modifyList(args, dots)
-    built <- do_call(prediction_plan_build, args)
-    tmp <- built$cmp
-
-    # hypothesis formula names are attached in by()
-    mfx@variable_names_by <- unique(c(
-        mfx@variable_names_by,
-        attr(tmp, "hypothesis_function_by")))
-
-    # two cases when tmp is a data.frame
-    # get_predict gets us rowid with the original rows
-    if (!inherits(tmp, "data.frame")) {
-        tmp <- data.frame(mfx@newdata$rowid, mfx@type, tmp)
-        colnames(tmp) <- c("rowid", "type", "estimate")
-        if ("rowidcf" %in% colnames(mfx@newdata)) {
-            tmp[["rowidcf"]] <- mfx@newdata[["rowidcf"]]
-        }
-    }
-
-    # bayesian posterior draws
-    mfx@draws <- attr(tmp, "posterior_draws")
-
-    if (!unconditional && !isFALSE(vcov)) {
-        mfx@vcov_type <- get_vcov_label(vcov)
-        mfx@vcov_model <- get_vcov(mfx@model, vcov = vcov, type = prediction_type, ...)
-    }
-
-    se <- plan_std_error(
-        built = built,
-        mfx = mfx,
-        estimates = tmp,
-        type = prediction_type,
-        vcov = vcov,
-        dots = dots,
-        variables = mfx@variables
-    )
-    mfx <- se$mfx
-    tmp <- se$estimates
-
-    out <- finish(tmp, mfx, built$plan, unpadded_newdata)
-    if (!is.null(fast)) {
-        aggregate_compare(out, finish(fast$cmp, fast$mfx, NULL, fast$unpadded_newdata))
-    }
-    out
 }
 
 
@@ -436,9 +226,6 @@ avg_predictions <- function(
     numderiv = "fdforward",
     ...
 ) {
-    # order of the first few paragraphs is important
-    # if `newdata` is a call to `typical` or `counterfactual`, insert `model`
-
     # group by focal variable automatically unless otherwise stated
     if (isTRUE(by)) {
         if (isTRUE(checkmate::check_character(variables))) {
@@ -448,14 +235,11 @@ avg_predictions <- function(
         }
     }
 
-    #Construct predictions() call
     call_attr <- construct_call(model, "predictions")
     call_attr[["by"]] <- by
     if (missing(df)) {
         call_attr[["df"]] <- NULL
     }
 
-    out <- eval.parent(call_attr)
-
-    return(out)
+    eval.parent(call_attr)
 }

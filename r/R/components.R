@@ -48,8 +48,7 @@ components.marginaleffects <- function(object, component = NULL, ...) {
         mfx <- resolve_jacobian_transform(mfx)
     }
     if (component %in% c("jacobian", "draws")) {
-        attr(object, "marginaleffects") <- mfx
-        check_inference_available(object)
+        check_inference_available(object, mfx)
     }
 
     out <- methods::slot(mfx, component)

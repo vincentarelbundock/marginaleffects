@@ -73,6 +73,11 @@ multinom_vcov_is_singular <- function(V) {
 #' @rdname get_coef
 #' @export
 get_coef.multinom <- function(model, ...) {
+    # With two outcome levels, `coef()` is a named vector, as for a logit.
+    cf <- stats::coef(model)
+    if (!is.matrix(cf)) {
+        return(cf)
+    }
     get_coef.mlm(model, ...)
 }
 
@@ -95,8 +100,7 @@ get_predict.multinom <- function(
     type = "probs",
     mfx = NULL,
     ...) {
-    calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-    type <- sanitize_type(model, type, calling_function = calling_function)
+    type <- prediction_type(model, type, mfx)
 
     is_latent <- is_mclogit <- is_nnet <- FALSE
     if (isTRUE(type == "latent") && inherits(model, c("mblogit", "mclogit"))) {
@@ -115,7 +119,12 @@ get_predict.multinom <- function(
     # atomic vector means there is only one row in `newdata`
     # two levels DV returns a vector
     if (isTRUE(checkmate::check_atomic_vector(pred))) {
-        y_original <- sort(unique(insight::get_response(model)))
+        # `lev` holds the outcome levels. `insight::get_response()` returns
+        # the untransformed variable for a response such as `factor(y > 0)`.
+        y_original <- if (inherits(model, "multinom")) model[["lev"]]
+        if (is.null(y_original)) {
+            y_original <- sort(unique(insight::get_response(model)))
+        }
         two_levels <- length(y_original) == 2
         if (isTRUE(two_levels)) {
             pred <- matrix(pred)
@@ -156,17 +165,5 @@ get_predict.multinom <- function(
         }
     }
 
-    # matrix with outcome levels as columns
-    out <- data.table(
-        group = rep(colnames(pred), each = nrow(pred)),
-        estimate = c(pred)
-    )
-    out$group <- group_to_factor(out$group, model)
-    # keep nnet's fitted class order, which drops unused levels
-    if (is_nnet && length(model$lev) > 0 && all(unique(as.character(out$group)) %in% model$lev)) {
-        out$group <- factor(as.character(out$group), levels = model$lev)
-    }
-    out <- add_rowid(out, newdata)
-
-    return(out)
+    grouped_prediction_frame(pred, model, newdata, fitted_levels = if (is_nnet) model$lev)
 }

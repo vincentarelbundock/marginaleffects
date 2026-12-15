@@ -63,18 +63,19 @@ get_predict.brmsfit <- function(
         }
     }
 
-    if (type == "link") {
-        insight::check_if_installed("rstantools")
-        draws <- do.call(rstantools::posterior_linpred, c(list(model, newdata = newdata), dots))
-    } else if (type == "response") {
-        insight::check_if_installed("rstantools")
-        draws <- do.call(rstantools::posterior_epred, c(list(model, newdata = newdata), dots))
-    } else if (type == "prediction") {
-        insight::check_if_installed("rstantools")
-        draws <- do.call(rstantools::posterior_predict, c(list(model, newdata = newdata), dots))
-    } else if (type == "average") {
+    if (type == "average") {
         insight::check_if_installed("brms")
-        draws <- do.call(brms::pp_average, c(list(model, newdata = newdata, summary = FALSE), dots))
+        # pp_average() deparses its arguments to name the models. do.call() would
+        # inline the full objects, and exceed the maximum length of a name.
+        draws <- do_call(brms::pp_average, c(list(model, newdata = newdata, summary = FALSE), dots))
+    } else {
+        insight::check_if_installed("rstantools")
+        fun <- switch(type,
+            link = rstantools::posterior_linpred,
+            response = rstantools::posterior_epred,
+            prediction = rstantools::posterior_predict
+        )
+        draws <- do.call(fun, c(list(model, newdata = newdata), dots))
     }
 
     # resp_subset sometimes causes dimension mismatch
@@ -101,50 +102,20 @@ get_predict.brmsfit <- function(
         stop_sprintf(msg)
     }
 
-    # 1d outcome
-    if (length(dim(draws)) == 2) {
-        # this vector is not used for anything,
-        # but can be very long to compute on large datasets
-        med <- rep(0, ncol(draws))
-        # med <- collapse::dapply(draws, MARGIN = 2, FUN = collapse::fmedian)
-        out <- data.table(
-            group = main_marginaleffect_group(),
-            estimate = med
-        )
-
-        # multi-dimensional outcome
-    } else if (length(dim(draws)) == 3) {
-        out <- apply(draws, c(2, 3), stats::median)
-        levnames <- dimnames(draws)[[3]]
-        if (is.null(levnames)) {
-            cols <- tryCatch(levels(insight::get_response(m)),
-                error = function(e) NULL)
-            if (is.null(cols)) {
-                colnames(out) <- seq_len(ncol(out))
-            } else {
-                colnames(out) <- cols
-            }
-        } else {
-            colnames(out) <- levnames
-        }
-        out <- data.table(
-            group = rep(colnames(out), each = nrow(out)),
-            estimate = c(out)
-        )
-        out$group <- group_to_factor(out$group, model)
+    if (is.matrix(draws)) {
+        # Point estimates are computed downstream from the draws.
+        out <- prediction_table(numeric(ncol(draws)), group = main_marginaleffect_group())
+    } else if (length(dim(draws)) == 3L) {
+        med <- apply(draws, c(2, 3), stats::median)
+        out <- grouped_prediction_frame(med, model, newdata)
+        # Draws vary fastest, then observations, then outcomes. Reshaping
+        # preserves the same ordering as grouped_prediction_frame().
+        dim(draws) <- c(dim(draws)[1L], length(med))
     } else {
         stop(
-            "marginaleffects cannot extract posterior draws from this model. Please report this problem to the Bug tracker with a reporducible example: https://github.com/vincentarelbundock/marginaleffects/issues",
+            "marginaleffects cannot extract posterior draws from this model. Please report this problem to the Bug tracker with a reproducible example: https://github.com/vincentarelbundock/marginaleffects/issues",
             call. = FALSE
         )
-    }
-
-    out <- add_rowid(out, newdata)
-
-    # group for multi-valued outcome
-    if (length(dim(draws)) == 3) {
-        draws <- lapply(seq_len(dim(draws)[3]), function(i) draws[, , i])
-        draws <- do.call("cbind", draws)
     }
     attr(out, "posterior_draws") <- t(draws)
 
@@ -168,13 +139,7 @@ get_group_names.brmsfit <- function(model, ...) {
 #' @rdname get_vcov
 #' @export
 get_vcov.brmsfit <- function(model, vcov = NULL, ...) {
-    if (!is.null(vcov) && !is.logical(vcov)) {
-        warn_sprintf(
-            "The `vcov` argument is not supported for models of this class."
-        )
-    }
-    sanitize_vcov(model, vcov)
-    return(NULL)
+    draws_vcov(model, vcov)
 }
 
 

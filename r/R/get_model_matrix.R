@@ -17,6 +17,13 @@ get_model_matrix.default <- function(model, newdata, mfx = NULL) {
 }
 
 
+# Matrix-only derivative adapters and the inference engine must agree on
+# whether the built-in analytic derivative can be requested.
+analytic_jacobian_enabled <- function(custom = settings_get("jacobian_function")) {
+    isTRUE(getOption("marginaleffects_analytic_jacobian", default = TRUE)) && is.null(custom)
+}
+
+
 model_has_effective_offset <- function(model) {
     # The terms and call are consulted before the stored $offset component,
     # not after it: several supported classes (quantreg::rq, rms::ols) fit
@@ -47,44 +54,21 @@ model_has_effective_offset <- function(model) {
 #' @param model model object; used only when `mfx` is unavailable
 #' @keywords internal
 #' @noRd
-add_model_matrix_attribute <- function(mfx = NULL, newdata = NULL, model = NULL) {
-    if (is.null(model)) {
-        if (is.null(mfx)) {
-            return(newdata)
-        }
-        model <- mfx@model
+add_model_matrix_attribute <- function(mfx = NULL, newdata = NULL, model = NULL,
+                                       cache = model_capabilities(model)$matrix_cache && !model_has_effective_offset(model)) {
+    # Direct retry calls supply model and newdata without a request.
+    if (!is.null(mfx)) {
+        if (is.null(model)) model <- mfx@model
+        if (is.null(newdata)) newdata <- mfx@newdata
     }
-
-    # predictions() only passes mfx; comparisons() passes mfx and hi/lo
-    if (is.null(newdata)) {
-        if (is.null(mfx)) {
-            return(newdata)
-        }
-        newdata <- mfx@newdata
-    }
-
-    if (nrow(newdata) == 0) {
-        return(newdata)
-    }
-
-    # supported models (no inheritance)
-    supported <- c(
-        "lm", "glm", "rq", "ols", "lrm", "ivreg", "geeglm", "svyglm",
-        "negbin", "rlm", "brglmFit", "fixest", "glm_weightit"
-    )
-    if (!isTRUE(class(model)[1] %in% supported)) {
+    if (is.null(model) || is.null(newdata) || nrow(newdata) == 0 ||
+        !cache) {
         return(newdata)
     }
 
     # stats::model.matrix creates all-0 columns with splines::bs() and other functions
     funs <- grep("factor\\(|\\(Intercept|bs\\(", colnames(newdata), value = TRUE)
     if (length(funs) > 0) {
-        return(newdata)
-    }
-
-    # geeglm stores an all-zero offset even without an offset term. Explicit,
-    # nonzero, or malformed offsets still fall back to package prediction.
-    if (model_has_effective_offset(model)) {
         return(newdata)
     }
 
@@ -124,18 +108,6 @@ add_model_matrix_attribute <- function(mfx = NULL, newdata = NULL, model = NULL)
 }
 
 
-#' Attach a model matrix to a data frame which is not `mfx@newdata`
-#'
-#' The matrix builder reads `mfx@newdata`, so a frame which is not currently
-#' held there is attached by swapping it in on a local copy of `mfx`.
-#' @keywords internal
-#' @noRd
-add_model_matrix_attribute_data <- function(mfx, data) {
-    mfx@newdata <- data
-    add_model_matrix_attribute(mfx)
-}
-
-
 #' Attach a model matrix after `stats::predict()` failed
 #'
 #' `get_predict()` methods that can compute a linear predictor from
@@ -151,7 +123,7 @@ add_model_matrix_attribute_data <- function(mfx, data) {
 #' @keywords internal
 #' @noRd
 model_matrix_retry <- function(model, newdata, beta, error) {
-    if (!isTRUE(class(model)[1] %in% c("lm", "glm"))) {
+    if (!model_capabilities(model)$matrix_retry) {
         stop(error)
     }
     newdata <- add_model_matrix_attribute(

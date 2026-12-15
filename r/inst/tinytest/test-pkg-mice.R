@@ -197,7 +197,6 @@ local({
 })
 
 
-exit_file("scoping")
 # Issue 1269: transforms must be apply after pooling
 data("lalonde_mis", package = "cobalt")
 dat <- lalonde_mis

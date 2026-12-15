@@ -66,24 +66,8 @@ get_ci_internal <- function(
             normal <- TRUE
         } else if (length(df) %in% c(1, nrow(x))) {
             x[["df"]] <- df
-            normal <- FALSE
-        } else if (length(df) < nrow(x) && "rowid" %in% colnames(x)) {
-            rowids <- unique(x$rowid)
-            if (length(rowids) == length(df)) {
-                rowids <- data.table(rowid = rowids, df = df)
-                x <- merge_original_data(
-                    x,
-                    rowids,
-                    payload = "df",
-                    unit_level_only = FALSE
-                )
-            } else {
-                stop_sprintf("The degrees of freedom argument was ignored.")
-            }
         } else {
-            stop(
-                "Please report this error with a fully reproducible example at: https://github.com/vincentarelbundock/marginaleffects"
-            )
+            stop_sprintf("Expected one degree-of-freedom value per estimate (%s), received %s.", nrow(x), length(df))
         }
     }
 

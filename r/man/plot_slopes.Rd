@@ -100,7 +100,7 @@ one-way clustered unconditional inference.
 \item Y is the predicted value of the outcome; X is the observed value of the predictor.
 }}
 
-\item{rug}{TRUE displays tick marks on the axes to mark the distribution of raw data.}
+\item{rug}{TRUE displays tick marks on the axes to mark the distribution of raw data. If a shortcut such as \code{minmax} leaves observed values without a matching x-axis label, the x-axis rug is omitted with a warning.}
 
 \item{gray}{FALSE grayscale or color plot}
 

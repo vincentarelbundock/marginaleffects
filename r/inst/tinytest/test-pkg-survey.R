@@ -45,7 +45,8 @@ expect_equivalent(mfx$std.error, em$std.error, tolerance = .001)
 
 
 # Exact svyglm model matrices and analytic Jacobians. The spline term checks
-# that we reproduce predict.svyglm(), rather than insight::get_modelmatrix().
+# that a subset of rows is evaluated on the spline basis of the fitted model.
+# predict.svyglm() rebuilds the basis from `newdata`.
 set.seed(48103)
 n <- 300
 dat <- data.frame(
@@ -66,8 +67,34 @@ X <- marginaleffects:::get_model_matrix(mod_analytic, newdata)
 eta <- drop(X %*% coef(mod_analytic))
 expect_equivalent(
     eta,
-    as.numeric(predict(mod_analytic, newdata, type = "link", se.fit = FALSE))
+    as.numeric(mod_analytic$linear.predictors[1:25])
 )
+
+# The default `newdata` held the first column of the basis under the
+# name of the original variable, and predict.svyglm() rebuilt the basis from
+# `newdata`, so the effect of `z` was zero. A glm with the same weights has the
+# same coefficients and uses the fitted basis.
+for (f in list(
+    y ~ x + splines::ns(z, 3),
+    y ~ x + poly(z, 2),
+    y ~ x + scale(z),
+    y ~ x + I(z^2),
+    y ~ x + z + offset(log(w))
+)) {
+    m_svy <- svyglm(f, design = design, family = quasibinomial())
+    m_glm <- glm(f, data = dat, weights = w, family = quasibinomial())
+    expect_equivalent(get_modeldata(m_svy)$z, dat$z)
+    expect_equivalent(predictions(m_svy, wts = "(weights)")$estimate, fitted(m_svy))
+    expect_equivalent(
+        predictions(m_svy, newdata = dat[1:10, ])$estimate,
+        as.numeric(fitted(m_svy)[1:10])
+    )
+    cmp_svy <- avg_comparisons(m_svy, variables = list(z = .1), wts = "w", newdata = dat)
+    cmp_glm <- avg_comparisons(m_glm, variables = list(z = .1), wts = "w", newdata = dat, vcov = vcov(m_svy))
+    expect_true(abs(cmp_svy$estimate) > 1e-4)
+    expect_equivalent(cmp_svy$estimate, cmp_glm$estimate, tolerance = 1e-5)
+    expect_equivalent(cmp_svy$std.error, cmp_glm$std.error, tolerance = 1e-4)
+}
 
 cmp_analytic <- avg_comparisons(
     mod_analytic,

@@ -23,7 +23,7 @@ record_plan_aggregation <- function(
     ...) {
     # Record aggregation once so SE replays do not regroup estimates.
     # We use the same data.table `by` groups as the displayed aggregate,
-    # but store source row ids and weights for each aggregate row in a list column.
+    # but store only the resolved row positions in a list column.
     # Equal-length groups are stacked into matrix blocks for replay with
     # colMeans()/colSums().
     # Issue #1803: a single estimate still goes through a `by` data frame
@@ -34,67 +34,35 @@ record_plan_aggregation <- function(
         return(list(out = estimates, agg = NULL))
     }
 
-    # Only a `by` data frame can reorder or drop rows on its way through the
-    # resolver's merges and joins; explicit source ids keep the replay
-    # indices anchored to the original estimate positions in that case.
-    # Issue #1803: comparisons join a `by` data frame before aggregating and
-    # pass `by = "by"`, so uncovered rows (NA labels) are dropped here too.
-    needs_source_id <- isTRUE(checkmate::check_data_frame(by)) ||
-        ("by" %in% colnames(estimates) && anyNA(estimates[["by"]]))
-    if (isTRUE(needs_source_id)) {
-        estimates <- data.table::copy(estimates)
-        plan_id <- ".marginaleffects_plan_est_id"
-        while (plan_id %in% colnames(estimates)) {
-            plan_id <- paste0(".", plan_id)
-        }
-        estimates[, (plan_id) := seq_len(.N)]
-    }
     estimate_source <- estimates[["estimate"]]
 
-    resolved <- resolve_by_rows(estimates, newdata, by, verbose = verbose)
+    resolved <- resolve_by_rows(estimates, by, verbose = verbose)
     estimates <- resolved$estimates
     bycols <- resolved$bycols
 
     weighted <- "marginaleffects_wts_internal" %in% colnames(newdata)
 
-    # Record replay indices with the same groups as the displayed aggregate.
-    # Issue #1803: read the index and weight columns by position. Named
-    # columns (`idx`, `w`) collided with grouping columns of the same name,
-    # and names held in local variables can be shadowed by columns inside the
-    # data.table call.
-    if (isTRUE(weighted)) {
-        groups_dt <- eval(substitute(
-            estimates[, list(list(.I), list(marginaleffects_wts_internal)), keyby = B],
-            list(B = bycols)
-        ))
-    } else {
-        groups_dt <- eval(substitute(
-            estimates[, list(list(.I)), keyby = B],
-            list(B = bycols)
-        ))
-    }
-    n_by <- length(bycols)
-
-    idx <- groups_dt[[n_by + 1L]]
-    # Map row positions to source ids outside the data.table call: a column
-    # named like a local variable (e.g., `needs_source_id`) would shadow it.
-    if (isTRUE(needs_source_id)) {
-        source_id <- estimates[[plan_id]]
-        idx <- lapply(idx, function(i) source_id[i])
-    }
-    w <- if (isTRUE(weighted)) groups_dt[[n_by + 2L]] else NULL
+    groups <- plan_group_rows(estimates, bycols)
+    idx <- groups$rows
     n_groups <- length(idx)
     group_len <- lengths(idx)
+    source_id <- resolved$source_id
+    w <- if (weighted) estimates[["marginaleffects_wts_internal"]]
+    if (weighted && is.null(w)) {
+        stop_sprintf("Internal error: aggregation weights are missing from the estimates.")
+    }
 
-    # Equal-size blocks let replay use colSums without ragged padding.
+    # Weights follow the resolved rows. Only the predictions need mapping
+    # back to their positions before filtering uncovered rows.
     make_block <- function(cols) {
-        n <- group_len[cols][1]
-        idx_mat <- matrix(unlist(idx[cols], use.names = FALSE), nrow = n)
-        w_mat <- NULL
-        if (isTRUE(weighted)) {
-            w_mat <- matrix(unlist(w[cols], use.names = FALSE), nrow = n)
-        }
-        list(cols = cols, idx = idx_mat, w = w_mat)
+        n <- group_len[cols[1L]]
+        rows <- unlist(idx[cols], use.names = FALSE)
+        w_mat <- if (weighted) matrix(w[rows], nrow = n)
+        if (!is.null(source_id)) rows <- source_id[rows]
+        # Reuse group totals for the displayed estimate, replays and the
+        # Jacobian. Only draws with missing observations need new totals.
+        list(cols = cols, idx = matrix(rows, nrow = n), w = w_mat,
+            total = if (weighted) colSums(w_mat))
     }
 
     if (length(unique(group_len)) == 1L) {
@@ -104,62 +72,37 @@ record_plan_aggregation <- function(
     }
 
     agg <- list(blocks = blocks, n = n_groups, weighted = weighted)
-    out <- groups_dt[, seq_len(n_by), with = FALSE]
-    out[, estimate := apply_plan_aggregation(agg, estimate_source)]
+    out <- groups$labels
+    data.table::set(out, j = "estimate", value = apply_plan_aggregation(agg, estimate_source))
     return(list(out = out, agg = agg))
 }
 
+# Group members occupy the first dimension, groups the second, and optional
+# draws the third. colMeans and colSums reduce only the first dimension.
 apply_plan_aggregation <- function(agg, est) {
-    if (is.matrix(est)) {
-        return(apply_plan_aggregation_matrix(agg, est))
-    }
-    out <- numeric(agg$n)
+    draws <- is.matrix(est)
+    out <- if (draws) matrix(NA_real_, agg$n, ncol(est)) else numeric(agg$n)
+    weighted <- isTRUE(agg$weighted)
 
     for (block in agg$blocks) {
-        e <- est[block$idx]
-        dim(e) <- dim(block$idx)
-
-        if (isTRUE(agg$weighted)) {
-            w <- block$w
-            missing_estimate <- is.na(e)
-            e[missing_estimate] <- 0
-            w[missing_estimate] <- 0
-            zero_weight <- !is.na(w) & w == 0
-            e[zero_weight] <- 0
-            out[block$cols] <- colSums(e * w) / colSums(w)
+        if (draws) {
+            e <- est[as.vector(block$idx), , drop = FALSE]
+            dim(e) <- c(dim(block$idx), ncol(est))
         } else {
-            out[block$cols] <- colMeans(e, na.rm = TRUE)
+            e <- est[block$idx]
+            dim(e) <- dim(block$idx)
         }
-    }
 
-    out
-}
-
-# Matrix version of apply_plan_aggregation(): `est` is an n_pred x k matrix
-# (k = 1 for a point estimate, k = ndraws for posterior draws). Every column is
-# aggregated with exactly the arithmetic of the vector version, so missing
-# entries and zero weights are handled draw by draw.
-apply_plan_aggregation_matrix <- function(agg, est) {
-    k <- ncol(est)
-    out <- matrix(NA_real_, nrow = agg$n, ncol = k)
-
-    for (block in agg$blocks) {
-        n <- nrow(block$idx)
-        g <- ncol(block$idx)
-        e <- est[as.vector(block$idx), , drop = FALSE]
-        dim(e) <- c(n, g, k)
-
-        if (isTRUE(agg$weighted)) {
-            # Weights are shared by every draw: recycle the n x g block.
-            w <- array(block$w, dim = c(n, g, k))
-            missing_estimate <- is.na(e)
-            e[missing_estimate] <- 0
-            w[missing_estimate] <- 0
-            zero_weight <- !is.na(w) & w == 0
-            e[zero_weight] <- 0
-            out[block$cols, ] <- colSums(e * w) / colSums(w)
+        values <- if (weighted) {
+            weighted_columns(e, block$w, na.rm = TRUE, total = block$total)
         } else {
-            out[block$cols, ] <- colMeans(e, na.rm = TRUE)
+            colMeans(e, na.rm = TRUE)
+        }
+
+        if (draws) {
+            out[block$cols, ] <- values
+        } else {
+            out[block$cols] <- values
         }
     }
 
@@ -191,25 +134,26 @@ apply_plan_hypothesis <- function(hyp, est) {
     matrix(unlist(cols, use.names = FALSE), nrow = n_out)
 }
 
-apply_plan_stages <- function(est, agg = NULL, hyp = NULL) {
-    # Preserve original pipeline order: aggregate, then transform/test. The
-    # intermediate value is returned as well because the hypothesis stage is
-    # differentiated at the estimates which feed it, not at its own output.
-    # `est` is a vector of point estimates or an n x k matrix of draws.
-    if (!is.null(agg)) {
-        est <- apply_plan_aggregation(agg, est)
-    }
-    pre <- est
-    if (!is.null(hyp)) {
-        est <- apply_plan_hypothesis(hyp, est)
-    }
-    list(pre = pre, post = est)
+
+# Row subset which works for both vectors and n x k matrices.
+# A NULL index is identity. Each index maps output positions to source rows.
+compose_rows <- function(source, rows) {
+    if (is.null(source)) return(rows)
+    if (is.null(rows)) return(source)
+    source[rows]
 }
 
 
-# Row subset which works for both vectors and n x k matrices.
-plan_rows <- function(x, i) {
-    if (is.matrix(x)) x[i, , drop = FALSE] else x[i]
+plan_output_index <- function(plan) {
+    # Earlier comparison plans stored ordering and NA removal separately.
+    plan$keep %||% compose_rows(plan$order, plan$est_keep)
+}
+
+
+plan_output_rows <- function(plan, x) {
+    i <- plan_output_index(plan)
+    if (is.null(i)) return(x)
+    if (length(dim(x)) == 2L) x[i, , drop = FALSE] else x[i]
 }
 
 
@@ -241,13 +185,34 @@ plan_draws_center <- function(draws, how = c("median", "option", "collapse")) {
 }
 
 
-plan_draws_aggregate <- function(out, draws, agg) {
-    if (is.null(draws) || is.null(agg)) {
-        return(list(out = out, draws = draws))
+# Finish both plan kinds after recording aggregation on point estimates.
+plan_complete <- function(plan, out, draws, hypothesis, by, newdata, grid_vars, aligned) {
+    if (!is.null(draws) && !is.null(plan$agg)) {
+        draws <- apply_plan_aggregation(plan$agg, draws)
+        data.table::set(out, j = "estimate", value = plan_draws_center(draws, "collapse"))
     }
-    draws <- apply_plan_aggregation(agg, draws)
-    out[, estimate := plan_draws_center(draws, "collapse")]
-    list(out = out, draws = draws)
+
+    plan_draws_check_hypothesis(hypothesis, draws)
+    hyp <- hypothesis_compile(hypothesis, out, by = by, newdata = newdata, grid_vars = grid_vars)
+    out <- hyp$cmp
+    plan$hyp <- hyp$hyp
+
+    if (!is.null(draws)) {
+        # Draws carry their own uncertainty, so the plan is not exported.
+        tmp <- plan_draws_hypothesis(out, draws, hyp$hyp, hypothesis)
+        out <- tmp$out
+        attr(out, "posterior_draws") <- tmp$draws
+        return(list(cmp = out, plan = NULL))
+    }
+
+    # Built-ins already used the replay arithmetic and recorded row mapping.
+    # Retain the end-to-end guard for custom functions, uncertain alignment
+    # and non-matrix hypotheses (which can invoke arbitrary functions).
+    if (!aligned || (!is.null(hyp$hyp) && !identical(hyp$hyp$source, "matrix"))) {
+        baseline <- plan_apply_stages(plan, plan$baseline)$post
+        validate_plan_replay(sub("s$", "", plan$kind), baseline, out[["estimate"]])
+    }
+    list(cmp = out, plan = plan)
 }
 
 
@@ -261,10 +226,9 @@ plan_draws_hypothesis <- function(out, draws, hyp, hypothesis) {
     }
     # Formula hypotheses report the hypothesis applied to the incoming
     # estimates; strings and matrices report the center of the draws.
-    if (is.character(hypothesis)) {
-        out[, estimate := plan_draws_center(draws, "collapse")]
-    } else if (!isTRUE(checkmate::check_formula(hypothesis))) {
-        out[, estimate := plan_draws_center(draws, "median")]
+    if (!isTRUE(checkmate::check_formula(hypothesis))) {
+        center <- if (is.character(hypothesis)) "collapse" else "median"
+        data.table::set(out, j = "estimate", value = plan_draws_center(draws, center))
     }
     list(out = out, draws = draws)
 }
@@ -343,26 +307,10 @@ simulation_replay_store <- function(mfx, plan, transforms = list(), enabled = FA
 
     # The inference-free estimate path does not need model-matrix caches. Build
     # them once here because simulation replay will reuse them for every draw.
-    if (identical(plan$kind, "predictions")) {
-        newdata <- plan$predict_args$newdata
-        if (is.null(attr(newdata, "marginaleffects_model_matrix"))) {
-            plan$predict_args$newdata <- add_model_matrix_attribute_data(mfx, newdata)
-        }
-    } else if (identical(plan$kind, "comparisons")) {
-        if (is.null(attr(plan$predict_args$hi, "marginaleffects_model_matrix"))) {
-            plan$predict_args$hi <- add_model_matrix_attribute_data(mfx, plan$predict_args$hi)
-        }
-        if (is.null(attr(plan$predict_args$lo, "marginaleffects_model_matrix"))) {
-            plan$predict_args$lo <- add_model_matrix_attribute_data(mfx, plan$predict_args$lo)
-        }
-        if (
-            isTRUE(plan$need_y) &&
-                is.null(attr(plan$predict_args$original, "marginaleffects_model_matrix"))
-        ) {
-            plan$predict_args$original <- add_model_matrix_attribute_data(
-                mfx,
-                plan$predict_args$original
-            )
+    for (name in plan_input_names(plan)) {
+        grid <- plan$predict_args[[name]]
+        if (is.null(attr(grid, "marginaleffects_model_matrix"))) {
+            plan$predict_args[[name]] <- add_model_matrix_attribute(mfx, grid)
         }
     }
 
@@ -378,14 +326,7 @@ simulation_replay_store <- function(mfx, plan, transforms = list(), enabled = FA
 # Model evaluation for one simulation draw: the predictions which feed the
 # plan, without applying any stage.
 simulation_replay_predict <- function(replay, model) {
-    plan <- replay$plan
-    if (identical(plan$kind, "predictions")) {
-        list(pred = prediction_plan_predict(plan, model))
-    } else if (identical(plan$kind, "comparisons")) {
-        comparison_plan_predict(plan, model)
-    } else {
-        stop_sprintf("Unknown simulation replay plan: %s", plan$kind %||% "NULL")
-    }
+    plan_predict(replay$plan, model)
 }
 
 
@@ -393,12 +334,7 @@ simulation_replay_predict <- function(replay, model) {
 # draw (vectors) or of every draw at once (n_pred x R matrices, built by
 # simulation_replay_stack()). Returns a vector or an n_est x R matrix.
 simulation_replay_apply <- function(replay, pred) {
-    plan <- replay$plan
-    if (identical(plan$kind, "predictions")) {
-        estimate <- prediction_plan_apply(plan, pred$pred)
-    } else {
-        estimate <- comparison_plan_apply(plan, pred$hi, pred$lo, pred$or)
-    }
+    estimate <- plan_apply_stages(replay$plan, pred)$post
 
     for (transform in replay$transforms) {
         if (is.list(transform)) {
@@ -501,27 +437,20 @@ compute_plan_jacobian <- function(
     plan,
     mfx,
     estimates,
-    type,
-    kind,
+    type = plan$predict_args$type,
     dots = list(),
-    contrast_data = NULL,
-    variables = NULL,
-    numderiv = NULL,
     propagate = NULL) {
     # Explicit user Jacobians retain priority. Everything else prefers the
     # analytic derivative, which is on by default, and falls back to numerical
     # differentiation when the estimand is not eligible for it.
     custom_jacobian <- settings_get("jacobian_function")
 
-    analytic_enabled <- isTRUE(getOption("marginaleffects_analytic_jacobian", default = TRUE))
-    if (is.null(custom_jacobian) && analytic_enabled) {
+    if (analytic_jacobian_enabled(custom_jacobian)) {
         J <- get_jacobian_analytic(
             model = mfx@model,
             plan = plan,
-            kind = kind,
             type = type,
-            estimate = estimates[["estimate"]],
-            contrast_data = contrast_data
+            estimate = estimates[["estimate"]]
         )
         if (!is.null(J)) {
             method <- if (isTRUE(attr(
@@ -548,45 +477,21 @@ compute_plan_jacobian <- function(
     # the well-scaled quantity and reuses the Jacobian rather than discarding
     # it (#1750).
     numeric_jacobian <- function(compose) {
-        if (identical(kind, "predictions")) {
-            # Delta method callback: predict, then replay prediction plan.
-            fun <- function(model_perturbed, ...) {
-                pred <- prediction_plan_predict(plan, model_perturbed, ...)
-                stages <- prediction_plan_apply_stages(plan, pred)
-                if (isTRUE(compose)) stages$pre else stages$post
-            }
-            args <- list(
-                mfx = mfx,
-                model_perturbed = mfx@model,
-                type = type,
-                FUN = fun,
-                hypothesis = if (isTRUE(compose)) NULL else mfx@hypothesis
-            )
-        } else {
-            # Delta method callback: predict hi/lo, then replay comparison plan.
-            fun <- function(model_perturbed, ...) {
-                preds <- comparison_plan_predict(plan, model_perturbed, ...)
-                stages <- comparison_plan_apply_stages(
-                    plan,
-                    preds$hi,
-                    preds$lo,
-                    preds$or
-                )
-                if (isTRUE(compose)) stages$pre else stages$post
-            }
-            args <- list(
-                mfx = mfx,
-                model_perturbed = mfx@model,
-                type = type,
-                FUN = fun,
-                variables = variables,
-                hypothesis = if (isTRUE(compose)) NULL else mfx@hypothesis,
-                hi = contrast_data$hi,
-                lo = contrast_data$lo,
-                original = contrast_data$original,
-                estimates = estimates,
-                numderiv = numderiv
-            )
+        # Omit the hypothesis from this replay only. A failed pullback
+        # retries with the original plan, including the hypothesis.
+        replay <- plan
+        if (compose) replay$hyp <- NULL
+        args <- list(mfx = mfx, model_perturbed = mfx@model, type = type,
+            hypothesis = if (compose) NULL else mfx@hypothesis)
+        args$FUN <- function(model_perturbed, ...) {
+            values <- plan_predict(replay, model_perturbed, ...)
+            plan_apply_stages(replay, values)$post
+        }
+        # Only the custom hook inspects individual intervention data.
+        if (!is.null(custom_jacobian)) {
+            grids <- intersect(c("hi", "lo", "original"), names(plan$predict_args))
+            args <- c(args, plan$predict_args[grids])
+            if (length(grids)) args$estimates <- estimates
         }
         args <- utils::modifyList(args, dots)
         do_call(get_delta_jacobian, args)
@@ -609,11 +514,7 @@ compute_plan_jacobian <- function(
         estimate_pre <- if (exact) {
             NULL
         } else {
-            plan_replay_estimate_pre(
-                plan = plan,
-                kind = kind,
-                estimate = estimates[["estimate"]]
-            )
+            plan_replay_estimate_pre(plan, estimates[["estimate"]])
         }
         if (exact || !is.null(estimate_pre)) {
             stage_pull <- function(J) {
@@ -662,40 +563,42 @@ compute_plan_jacobian <- function(
 plan_std_error <- function(
     built,
     mfx,
-    estimates,
-    type,
+    estimates = built$cmp,
+    type = built$plan$predict_args$type,
     vcov = NULL,
-    dots = list(),
-    contrast_data = NULL,
-    variables = NULL,
-    numderiv = NULL) {
+    dots = list()) {
+    # A completed plan supplies grouping labels and any posterior draws.
+    # A bare plan leaves metadata already attached to mfx intact.
+    if (!is.null(mfx) && !is.null(built$cmp)) {
+        mfx@variable_names_by <- unique(c(
+            mfx@variable_names_by,
+            attr(built$cmp, "hypothesis_function_by")
+        ))
+        mfx@draws <- attr(estimates, "posterior_draws")
+    }
+
     if (inherits(vcov, "marginaleffects_vcov_unconditional")) {
         return(plan_unconditional_se(
-            built = built,
+            plan = built$plan,
             mfx = mfx,
             estimates = estimates,
             type = type,
             dots = dots,
-            contrast_data = contrast_data,
-            variables = variables,
-            numderiv = numderiv,
             unconditional = vcov
         ))
     }
 
-    if ("std.error" %in% colnames(estimates) ||
-        (!is.null(mfx) && !is.null(mfx@draws))) {
+    if ("std.error" %in% colnames(estimates) || (!is.null(mfx) && !is.null(mfx@draws))) {
         return(list(mfx = mfx, estimates = estimates))
     }
 
     plan <- built$plan
-    kind <- plan$kind
-    if (!isTRUE(kind %in% c("predictions", "comparisons"))) {
-        stop_sprintf("Unknown plan kind: %s", kind %||% "NULL")
+    # Serialized plans from before input mappings used the public name.
+    if (is.null(plan$inputs) && !isTRUE(plan$kind %in% c("predictions", "comparisons"))) {
+        stop_sprintf("Unknown plan kind: %s", plan$kind %||% "NULL")
     }
 
-    if (
-        !isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
+    if (!isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
         return(list(mfx = mfx, estimates = estimates))
     }
 
@@ -704,25 +607,29 @@ plan_std_error <- function(
         mfx = mfx,
         estimates = estimates,
         type = type,
-        kind = kind,
         dots = dots,
-        contrast_data = contrast_data,
-        variables = variables,
-        numderiv = numderiv,
-        propagate = function(J) {
-            # Model-specific arguments which no formal upstream absorbed must
-            # reach get_coef() during vcov alignment: gamlss models, for one,
-            # cannot extract coefficients without their `what` argument.
-            extra <- dots[setdiff(
-                names(dots),
-                c("", names(formals(get_delta_jacobian)))
-            )]
-            do_call(
-                std_error_from_jacobian,
-                c(list(J, mfx@vcov_model, mfx@model), extra)
-            )
-        }
+        propagate = function(J) propagate_plan_jacobian(J, mfx, dots)
     )
+    attach_plan_se(jac, mfx, estimates)
+}
+
+
+propagate_plan_jacobian <- function(J, mfx, dots) {
+    # Model-specific arguments which no formal upstream absorbed must
+    # reach get_coef() during vcov alignment: gamlss models, for one,
+    # cannot extract coefficients without their `what` argument.
+    extra <- dots[setdiff(
+        names(dots),
+        c("", names(formals(get_delta_jacobian)))
+    )]
+    do_call(
+        std_error_from_jacobian,
+        c(list(J, mfx@vcov_model, mfx@model), extra)
+    )
+}
+
+
+attach_plan_se <- function(jac, mfx, estimates) {
     se <- jac$std.error
 
     # Provenance records what actually produced the stored matrix, not which
@@ -760,22 +667,12 @@ plan_std_error <- function(
 # recorded when the plan was built. Fails closed: the recovered stage output
 # must reproduce the reported estimates, otherwise the plan is stale or the
 # pipeline needs a model evaluation this shortcut cannot supply.
-plan_replay_estimate_pre <- function(plan, kind, estimate) {
+plan_replay_estimate_pre <- function(plan, estimate) {
     if (plan_groups_use_y(plan)) {
         return(NULL)
     }
     stages <- tryCatch(
-        {
-            if (identical(kind, "predictions")) {
-                prediction_plan_apply_stages(plan, plan$baseline_prediction)
-            } else {
-                comparison_plan_apply_stages(
-                    plan,
-                    plan$baseline_hi,
-                    plan$baseline_lo
-                )
-            }
-        },
+        plan_apply_stages(plan, plan$baseline),
         error = function(e) NULL
     )
     if (is.null(stages) || !is.numeric(stages$pre)) {

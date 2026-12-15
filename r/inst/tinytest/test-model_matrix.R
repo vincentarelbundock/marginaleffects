@@ -34,7 +34,8 @@ expect_true(is.matrix(M))
 # sparse product), with and without XtX, equal to the dense sparse product.
 mod <- lm(mpg ~ hp * factor(cyl) + wt, data = mtcars)
 X <- model.matrix(mod)
-M <- if (requireNamespace("XtX", quietly = TRUE)) XtX::design_matrix(mod) else X
+old_xtx <- options(marginaleffects_xtx_disable = FALSE)
+M <- if (marginaleffects:::mm_xtx()) XtX::design_matrix(mod) else X
 n <- nrow(X)
 ref <- function(rows, cols, vals, n_out) {
     W <- Matrix::sparseMatrix(i = rows, j = cols, x = vals, dims = c(n, n_out))
@@ -50,4 +51,16 @@ for (opt in c(FALSE, TRUE)) {
         expect_identical(colnames(S), colnames(X))
     }
 }
-options(marginaleffects_xtx_disable = NULL)
+
+# Check the actual plan and its public matrix boundary in the same session.
+if (inherits(M, "xtx_matrix")) {
+    options(marginaleffects_xtx_disable = FALSE)
+    structured <- comparisons(mod, variables = "hp")
+    expect_true(inherits(attr(structured, "marginaleffects")@jacobian, "xtx_matrix"))
+    expect_true(is.matrix(components(structured, "jacobian")))
+    options(marginaleffects_xtx_disable = TRUE)
+    dense <- comparisons(mod, variables = "hp")
+    expect_equivalent(components(structured, "jacobian"), components(dense, "jacobian"))
+    expect_equivalent(structured$std.error, dense$std.error)
+}
+options(old_xtx)

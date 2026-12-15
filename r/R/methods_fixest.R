@@ -9,25 +9,11 @@ get_predict.fixest <- function(
     insight::check_if_installed("fixest")
 
     if (is.null(type)) {
-        calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-        type <- sanitize_type(
-            model = model,
-            type = type,
-            calling_function = calling_function
-        )
+        type <- prediction_type(model, type, mfx)
     }
 
-    dots <- list(...)
-
-    # some predict methods raise warnings on unused arguments
-    unused <- c(
-        "normalize_dydx",
-        "step_size",
-        "numDeriv_method",
-        "conf.int",
-        "internal_call"
-    )
-    dots <- dots[setdiff(names(dots), unused)]
+    # Force extra arguments as before, without forwarding them to predict.fixest.
+    invisible(list(...))
 
     # fixest is super slow when using do call because of some `deparse()` call
     # issue #531: we don't want to waste time computing intervals or risk having
@@ -45,10 +31,7 @@ get_predict.fixest <- function(
         return(pred)
     }
 
-    out <- data.table(estimate = as.numeric(pred))
-    out <- add_rowid(out, newdata)
-
-    return(out)
+    prediction_table(as.numeric(pred))
 }
 
 
@@ -99,10 +82,7 @@ get_model_matrix.fixest <- function(model, newdata, mfx = NULL) {
     if (!is.null(mfx)) {
         # Unlike lm/glm, fixest predictions do not reuse the matrix, so it only
         # feeds the analytic Jacobian, which these settings bypass.
-        if (
-            !isTRUE(getOption("marginaleffects_analytic_jacobian", default = TRUE)) ||
-                !is.null(settings_get("jacobian_function"))
-        ) {
+        if (!analytic_jacobian_enabled()) {
             return(NULL)
         }
         # `invlink(link)` predictions are differentiated on the link scale

@@ -172,7 +172,7 @@ Suggests:
     rstudioapi,
     rsvg,
     sampleSelection,
-    sandwich,
+    sandwich (>= 3.1-2),
     scam,
     sdmTMB (>= 1.2.0),
     spelling,
@@ -210,21 +210,21 @@ Remotes:
     vincentarelbundock/XtX/r
 Collate:
     'add_hypothesis.R'
-    'add_rowid.R'
     'attributes.R'
     'backtransform.R'
     'broom.R'
     'by.R'
     'class.R'
+    'comparison_draws.R'
+    'comparison_eval.R'
+    'comparison_groups.R'
     'comparisons.R'
     'comparisons_aggregate.R'
-    'comparisons_plan.R'
-    'comparisons_plan_draws.R'
-    'comparisons_plan_record.R'
     'components.R'
     'construct_call.R'
     'datagrid.R'
     'equivalence.R'
+    'estimation_plan.R'
     'get_ci.R'
     'get_coef.R'
     'get_comparisons_data.R'
@@ -295,6 +295,7 @@ Collate:
     'methods_glmx.R'
     'methods_ivreg.R'
     'methods_lme4.R'
+    'methods_logistf.R'
     'methods_mclogit.R'
     'methods_mgcv.R'
     'methods_mhurdle.R'
@@ -306,7 +307,6 @@ Collate:
     'methods_nestedLogit.R'
     'methods_nlme.R'
     'methods_ordinal.R'
-    'methods_plm.R'
     'methods_pscl.R'
     'methods_quantreg.R'
     'methods_rms.R'
@@ -335,7 +335,6 @@ Collate:
     'plot_predictions.R'
     'plot_slopes.R'
     'predictions.R'
-    'predictions_plan.R'
     'print.R'
     'prune.R'
     'refit.R'

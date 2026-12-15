@@ -28,7 +28,7 @@
 #'     * "all": All combinations of observed levels
 #'     * "sequential": Each factor level is compared to the previous factor level
 #'     * "pairwise": Each factor level is compared to all other levels
-#'     * "minmax": The highest and lowest levels of a factor.
+#'     * "minmax": The highest and lowest levels of a factor, or TRUE versus FALSE for logical variables.
 #'     * "revpairwise", "revreference", "revsequential": inverse of the corresponding hypotheses.
 #'     * Vector of length 2 with the two values to compare.
 #'     * Data frame with the same number of rows as `newdata`, with two columns of "lo" and "hi" values to compare.
@@ -233,222 +233,22 @@ comparisons <- function(
 ) {
     vcov <- sanitize_vcov_request(vcov)
 
-    # `vcov = "boot"` and other shorthands for `inferences()`
     shorthand <- inferences_shorthand(vcov, model)
-    if (!is.null(shorthand)) {
-        return(shorthand)
-    }
+    if (!is.null(shorthand)) return(shorthand)
 
-    # init
     mfx <- marginaleffects_init(
-        model = model,
-        calling_function = "comparisons",
-        newdata = newdata,
-        wts = wts,
-        vcov = vcov,
-        by = by,
-        slots = list(
-            comparison = comparison,
-            cross = cross,
-            eps = eps
-        ),
-        env = environment(),
-        ...
+        model, "comparisons", newdata, wts, vcov, by,
+        slots = list(comparison = comparison, cross = cross, eps = eps),
+        env = environment(), ..., .newdata_call = rlang::enquo(newdata)
     )
-
-    scall <- rlang::enquo(newdata)
-    mfx <- add_newdata(mfx,
-        scall,
-        newdata = newdata,
-        by = by,
-        wts = wts,
-        cross = cross,
-        comparison = comparison)
-
-    # multiple imputation
-    # before sanity_dots(): the call is evaluated again for each imputed
-    # dataset, where `...` is checked against the class of the fitted model
-    if (inherits(mfx@model, c("mira", "amest"))) {
-        out <- process_imputation(mfx)
-        return(out)
-    }
-
-    # sanity checks
-    dots <- list(...)
-    sanity_dots(mfx@model, ...)
-
-    unconditional <- inherits(vcov, "marginaleffects_vcov_unconditional")
-    if (unconditional) {
-        vcov <- sanitize_unconditional_vcov_request(vcov, mfx)
-    }
-
-    # misc
-    mfx@conf_level <- sanitize_conf_level(conf_level, ...)
-    mfx <- add_numderiv(mfx, numderiv)
     checkmate::assert_number(eps, lower = 1e-10, null.ok = TRUE)
-
-    # misc sanitation
-    mfx <- add_by(mfx, by)
-    sanity_reserved(mfx)
-
-    cross <- sanitize_cross(cross, variables, mfx@model)
-    mfx@type <- sanitize_type(
-        model = mfx@model,
-        type = type,
-        calling_function = mfx@calling_function
-    )
+    sanitize_cross(cross, variables)
     sanity_comparison(comparison)
 
-    # transforms
-    transform <- sanitize_transform(transform)
-
-    # after sanitize_newdata
-    mfx <- add_variables(
-        variables = variables,
-        mfx = mfx
+    estimate_request(
+        mfx, variables, type, vcov, conf_level, transform, hypothesis,
+        equivalence, df, numderiv, ...
     )
-
-    # get dof before transforming the vcov arg
-    # add_degrees_of_freedom() produces a weird warning on non lmerMod. We can skip them
-    # because get_vcov() will produce an informative error later.
-    mfx <- add_degrees_of_freedom(
-        mfx = mfx,
-        df = df,
-        by = by,
-        hypothesis = hypothesis,
-        vcov = vcov)
-
-    if (!unconditional) {
-        mfx@vcov_type <- get_vcov_label(vcov)
-        mfx@vcov_model <- get_vcov(mfx@model, vcov = vcov, type = mfx@type, ...)
-    }
-
-    predictors <- mfx@variables
-
-    mfx <- add_hypothesis(mfx, hypothesis)
-
-    ############### sanity checks are over
-
-    dots[["modeldata"]] <- NULL # dont' pass twice
-
-    finish <- function(cmp, mfx, plan, original) {
-        # Issue #1803: a `df` column of `newdata` must not become the degrees of
-        # freedom used for inference.
-        # Only the unconditional variance path sets a `df` column for inference.
-        has_inferential_df <- isTRUE(unconditional) && unconditional_df_has_finite(mfx@df)
-        cmp <- merge_original_data(
-            cmp,
-            original,
-            by = by,
-            keys = c("rowid", "rowidcf", "term", "contrast", "by"),
-            deduplicate = TRUE
-        )
-        if (!has_inferential_df && "df" %in% colnames(cmp)) {
-            cmp[["df"]] <- NULL
-        }
-
-        capture_replay <- settings_equal("marginaleffects_capture_simulation_replay", TRUE)
-        mfx <- simulation_replay_store(
-            mfx,
-            plan,
-            transforms = list(transform),
-            enabled = capture_replay
-        )
-
-        finalize_estimates(
-            out = cmp,
-            mfx = mfx,
-            by = by,
-            transform = transform,
-            equivalence = equivalence,
-            class_name = "comparisons",
-            ...
-        )
-    }
-
-    # aggregate path: averaged estimands without stacked comparison data
-    mode <- aggregate_mode()
-    fast <- NULL
-    if (!identical(mode, "off")) {
-        fast <- comparisons_aggregate(
-            mfx = mfx,
-            variables = predictors,
-            by = by,
-            cross = cross,
-            hypothesis = hypothesis,
-            unconditional = unconditional,
-            dots = dots
-        )
-        if (is.character(fast)) {
-            aggregate_log(paste0("fallback: ", fast))
-            fast <- NULL
-        } else {
-            aggregate_log("aggregate")
-        }
-    }
-    if (!is.null(fast) && identical(mode, "on")) {
-        return(finish(fast$cmp, fast$mfx, plan = NULL, original = NULL))
-    }
-    if (!is.null(fast)) {
-        # The default path modifies `newdata` by reference (it strips labels,
-        # say): the result to compare keeps its own copy.
-        fast$mfx@newdata <- data.table::copy(fast$mfx@newdata)
-    }
-
-    # compute contrasts and standard errors
-    args <- list(
-        mfx = mfx,
-        variables = predictors,
-        cross = cross,
-        unconditional = unconditional
-    )
-    args <- utils::modifyList(args, dots)
-    contrast_data <- do_call(get_comparisons_data, args)
-
-    args <- list(
-        mfx = mfx,
-        variables = predictors,
-        type = mfx@type,
-        original = contrast_data[["original"]],
-        hi = contrast_data[["hi"]],
-        lo = contrast_data[["lo"]],
-        by = by,
-        cross = cross,
-        hypothesis = mfx@hypothesis
-    )
-    args <- utils::modifyList(args, dots)
-    built <- do_call(comparison_plan_build, args)
-    cmp <- built$cmp
-
-    # hypothesis formula names are attached in by()
-    mfx@variable_names_by <- unique(c(
-        mfx@variable_names_by,
-        attr(cmp, "hypothesis_function_by")))
-
-    # bayesian posterior
-    mfx@draws <- attr(cmp, "posterior_draws")
-
-    se <- plan_std_error(
-        built = built,
-        mfx = mfx,
-        estimates = cmp,
-        type = mfx@type,
-        vcov = vcov,
-        dots = dots,
-        contrast_data = contrast_data,
-        variables = predictors,
-        numderiv = numderiv
-    )
-    mfx <- se$mfx
-    cmp <- se$estimates
-
-    out <- finish(cmp, mfx, plan = built$plan, original = contrast_data$original)
-
-    if (!is.null(fast)) {
-        aggregate_compare(out, finish(fast$cmp, fast$mfx, plan = NULL, original = NULL))
-    }
-
-    return(out)
 }
 
 
@@ -480,7 +280,5 @@ avg_comparisons <- function(
         call_attr[["df"]] <- NULL
     }
 
-    out <- eval.parent(call_attr)
-
-    return(out)
+    eval.parent(call_attr)
 }

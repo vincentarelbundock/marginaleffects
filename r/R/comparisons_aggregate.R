@@ -31,7 +31,7 @@
 #
 # One difference is by design: averaged counterfactual predictions store the
 # original data as `newdata`, where the default path stores the stacked
-# counterfactual grid (see aggregate_stored_newdata()).
+# counterfactual grid.
 
 
 aggregate_mode <- function() {
@@ -91,79 +91,21 @@ aggregate_reserved_by <- function(by) {
 }
 
 
-# Split every contrasted variable into blocks: `newdata` with that variable
-# set to its lo and hi values, plus the contrast label. The existing
-# per-class builders supply the values and labels, so both paths agree on
-# them by construction. Categorical shortcuts set one value for every row:
-# their builder runs on a single row of `newdata` and each output row becomes
-# one block. Everything else is already one block of `nrow(newdata)` rows.
-aggregate_blocks <- function(mfx, variables, newdata, dots) {
+# A scenario table has one row per contrast. A list supplies one
+# contrast with constant or observation-specific substitutions.
+aggregate_blocks <- function(mfx, variables, newdata) {
+    values <- intervention_values(newdata, mfx@modeldata, variables)
     blocks <- list()
-    n <- nrow(newdata)
     for (v in variables) {
-        if (check_variable_class(mfx, v$name, "logical")) {
-            fun <- get_comparisons_data_logical
-        } else if (check_variable_class(mfx, v$name, "character")) {
-            fun <- get_comparisons_data_character
-        } else if (check_variable_class(mfx, v$name, "categorical")) {
-            fun <- get_comparisons_data_factor
-        } else if (
-            check_variable_class(mfx, v$name, "numeric") ||
-                check_variable_class(mfx, v$name, "integer")
-        ) {
-            fun <- get_comparisons_data_numeric
-        } else {
-            return(sprintf("variable class: %s", v$name))
-        }
-
-        categorical <- !identical(fun, get_comparisons_data_numeric) &&
-            !identical(fun, get_comparisons_data_logical)
-        rowwise <- isTRUE(checkmate::check_function(v$value)) ||
-            isTRUE(checkmate::check_data_frame(v$value))
-        one_row <- categorical && !rowwise
-
-        modeldata <- mfx@modeldata
-        if (is.null(modeldata) || nrow(modeldata) == 0) {
-            modeldata <- newdata
-        }
-        args <- list(
-            model = mfx@model,
-            newdata = if (one_row) newdata[1L] else newdata,
-            variable = v,
-            cross = FALSE,
-            first_cross = FALSE,
-            modeldata = modeldata,
-            mfx = mfx
-        )
-        args <- append(args, dots)
-        tmp <- do_call(fun, args)
-        lo <- comparisons_data_clean(tmp$lo)
-        hi <- comparisons_data_clean(tmp$hi)
-
-        if (one_row) {
-            for (k in seq_len(nrow(lo))) {
-                blocks[[length(blocks) + 1L]] <- list(
-                    term = v$name,
-                    contrast = tmp$lab[[k]],
-                    variable = v,
-                    lo = list(name = v$name, value = lo[[v$name]][k]),
-                    hi = list(name = v$name, value = hi[[v$name]][k])
-                )
-            }
-        } else {
-            if (nrow(lo) != n || nrow(hi) != n) {
-                return(sprintf("block size: %s", v$name))
-            }
-            labs <- unique(tmp$lab)
-            if (length(labs) != 1L) {
-                return(sprintf("block label: %s", v$name))
+        value <- values[[v$name]]
+        for (i in seq_len(nrow(value) %||% 1L)) {
+            side <- function(key) {
+                x <- value[[key]]
+                list(name = v$name, value = if (is.data.frame(value)) x[i] else x)
             }
             blocks[[length(blocks) + 1L]] <- list(
-                term = v$name,
-                contrast = labs,
-                variable = v,
-                lo = list(name = v$name, value = lo[[v$name]]),
-                hi = list(name = v$name, value = hi[[v$name]])
+                term = v$name, contrast = value$lab[[i]], variable = v,
+                lo = side("lo"), hi = side("hi")
             )
         }
     }
@@ -171,8 +113,6 @@ aggregate_blocks <- function(mfx, variables, newdata, dots) {
 }
 
 
-# Key identifying the data set of one side of a block, so that identical data
-# sets (the shared reference level) are evaluated once.
 aggregate_side_key <- function(side) {
     vals <- aggregate_side_values(side)
     if (any(lengths(vals) != 1L)) {
@@ -218,7 +158,7 @@ aggregate_evaluate <- function(side, newdata, ctx, need_se) {
     # full copy is only made when it is needed.
     side_data <- function(rows = NULL) {
         nd <- if (is.null(rows)) data.table::copy(newdata) else newdata[rows]
-        comparisons_data_clean(aggregate_side_set(nd, side, rows))
+        clean_comparison_grid(aggregate_side_set(nd, side, rows))
     }
     full <- NULL
     nd_full <- function() {
@@ -229,8 +169,14 @@ aggregate_evaluate <- function(side, newdata, ctx, need_se) {
     }
     nd_probe <- side_data(ctx$probe)
     predict_rows <- function(nd) {
-        args <- c(list(model = ctx$model, type = ctx$type, newdata = nd), ctx$dots)
-        tryCatch(do_call(get_predict_error, args), error = function(e) NULL)
+        frame <- tryCatch(
+            predict_inputs(ctx$model, list(nd), ctx$type, ctx$dots)[[1L]],
+            error = function(e) NULL
+        )
+        if (!is.data.frame(frame)) return(NULL)
+        layout <- prediction_layout(frame, nd)
+        if (!is.null(layout$rows) || !is.null(layout$group)) return(NULL)
+        frame
     }
 
     # Without standard errors, the model's own predictions. The predictions of
@@ -284,7 +230,7 @@ aggregate_evaluate <- function(side, newdata, ctx, need_se) {
     # the replaced values are finite (aggregate_xtx_values()). A non-finite
     # entry their products could still make shows up in the linear predictor
     # or, in a column whose coefficient is zero, in the Jacobian, which
-    # aggregate_attach_se() checks. Any other matrix is checked whole.
+    # aggregate_estimation_plan() checks. Any other matrix is checked whole.
     replaced <- !is.null(X)
     if (is.null(X)) {
         X <- attr(add_model_matrix_attribute(ctx$mfx, nd_full()), "marginaleffects_model_matrix")
@@ -301,29 +247,16 @@ aggregate_evaluate <- function(side, newdata, ctx, need_se) {
     b_full <- stats::setNames(numeric(ncol(X)), colnames(X))
     b_full[names(beta)] <- beta
 
-    eta <- drop(X %*% b_full)
-    if (length(eta) != n || !all(is.finite(eta))) {
-        return("linear predictor")
-    }
-    spec <- ctx$spec
-    if (isTRUE(spec$response_scale)) {
-        pred <- as.vector(spec$family$linkinv(eta))
-        d <- as.vector(spec$family$mu.eta(eta))
-    } else {
-        pred <- eta
-        d <- NULL
-    }
-    if (!all(is.finite(pred))) {
-        return("missing predictions")
-    }
+    scale <- jacobian_analytic_scale(X, b_full, NULL, NULL, FALSE,
+        ctx$spec$response_scale, ctx$spec$family)
+    pred <- scale$pred
+    d <- scale$d
+    if (length(pred) != n || !all(is.finite(pred))) return("missing predictions")
 
-    # The reported predictions must be the model's own: a mismatch means that
-    # predict() does something the model matrix does not (predict.svyglm()
-    # recomputes spline knots from the data it is given, say).
+    # Check the model adapter on the same rows before accepting the design.
     ref <- predict_rows(nd_probe)
     if (!is.data.frame(ref) || nrow(ref) != length(ctx$probe) || "group" %in% colnames(ref) ||
         !plan_replay_agrees(pred[ctx$probe], ref[["estimate"]])) {
-        # (the reason string is matched by the tests)
         return("XtX prediction check")
     }
     list(pred = pred, X = X, d = d)
@@ -611,119 +544,28 @@ aggregate_se_setup <- function(mfx, type) {
 }
 
 
-# Returns a list(cmp, mfx) on success, or a single string giving the reason
+# Returns a table and its Jacobian on success, or a single string giving the reason
 # the estimand is not eligible.
-comparisons_aggregate <- function(
-    mfx,
-    variables,
-    by,
-    cross,
-    hypothesis,
-    unconditional,
-    dots) {
-    model <- mfx@model
-    type <- mfx@type
-
-    if (!identical(mfx@calling_function, "comparisons")) {
-        return("calling function")
-    }
-    if (isTRUE(cross)) {
-        return("cross")
-    }
-    if (!is.null(hypothesis)) {
-        return("hypothesis")
-    }
-    if (isTRUE(unconditional)) {
-        return("unconditional vcov")
-    }
-    if (settings_equal("marginaleffects_capture_simulation_replay", TRUE)) {
-        return("simulation replay")
-    }
-    if (inherits(model, c("brmsfit", "bart", "stanreg", "mira", "amest"))) {
-        return("model class")
-    }
-    if (isTRUE(by)) {
-        by_cols <- character(0)
-    } else if (
-        isTRUE(checkmate::check_character(by, min.len = 1, any.missing = FALSE)) &&
-            all(by %in% colnames(mfx@newdata)) &&
-            !aggregate_reserved_by(by)
-    ) {
-        by_cols <- unique(by)
-    } else {
-        return("by")
-    }
-    if (length(variables) == 0) {
-        return("no variables")
-    }
-
-    # Every comparison must be a built-in whose value depends on the hi and lo
-    # predictions only (and on the weights and step size).
-    for (v in variables) {
-        key <- v$fun_key
-        fun <- v[["function"]]
-        if (
-            !is.character(key) || length(key) != 1L || is.na(key) ||
-                !key %in% names(comparison_function_dict) ||
-                !grepl("avg", key, fixed = TRUE)
-        ) {
-            return(sprintf("comparison: %s", toString(key)))
-        }
-        if (any(c("x", "y", "newdata") %in% names(formals(fun)))) {
-            return(sprintf("comparison: %s", key))
-        }
-    }
-
-    if (aggregate_has_matrix_columns(mfx@newdata)) {
-        return("matrix column")
-    }
-    newdata <- aggregate_working_data(mfx@newdata)
+comparisons_aggregate <- function(variables, by, by_cols, pool, newdata, ctx) {
+    mfx <- ctx$mfx
+    beta <- ctx$beta
+    need_se <- !is.null(beta)
     n <- nrow(newdata)
-    if (n == 0) {
-        return("empty newdata")
-    }
-
-    vcov_model <- mfx@vcov_model
-    se_setup <- aggregate_se_setup(mfx, type)
-    if (is.character(se_setup)) {
-        return(se_setup)
-    }
-    need_se <- se_setup$need_se
-    beta <- se_setup$beta
-    spec <- se_setup$spec
-
-    blocks <- aggregate_blocks(mfx, variables, newdata, dots)
-    if (is.character(blocks)) {
-        return(blocks)
-    }
+    blocks <- aggregate_blocks(mfx, variables, newdata)
     # One estimate on one row: the default path does not aggregate it and
     # keeps its unit-level columns.
     if (n * length(blocks) <= 1L) {
         return("single row")
     }
 
-    ctx <- aggregate_context(mfx, newdata, type, dots, need_se, beta, spec)
-
     weighted <- "marginaleffects_wts_internal" %in% colnames(newdata)
     w_all <- if (weighted) newdata[["marginaleffects_wts_internal"]] else NULL
 
-    # Groups of rows: one per distinct combination of the `by` columns, in
-    # order of first appearance.
-    if (length(by_cols) == 0) {
-        group_id <- rep.int(1L, n)
-        group_values <- NULL
-    } else {
-        g <- newdata[, ..by_cols]
-        g[, ".marginaleffects_group" := .GRP, by = by_cols]
-        group_id <- g[[".marginaleffects_group"]]
-        group_values <- unique(g, by = ".marginaleffects_group")[, ..by_cols]
-    }
-    n_groups <- max(group_id)
-    rows_by_group <- if (n_groups == 1L) {
-        list(seq_len(n))
-    } else {
-        split(seq_len(n), factor(group_id, levels = seq_len(n_groups)))
-    }
+    groups <- aggregate_groups(newdata, by_cols)
+    group_id <- groups$id
+    group_values <- groups$values
+    n_groups <- groups$n
+    rows_by_group <- groups$rows
     cache <- new.env(parent = emptyenv())
     evaluate <- function(side) {
         key <- aggregate_side_key(side)
@@ -737,47 +579,7 @@ comparisons_aggregate <- function(
         res
     }
 
-    # Mean form of the Jacobian. For the averaged comparisons the gradient with
-    # respect to the predictions of one side is, within each group, a scalar
-    # times the weights (1/n, or w/sum(w), times a function of the group's
-    # means). The side's contribution is then that scalar times the weighted
-    # column sums of its model matrix, sum(d * w * X), which depend on the side
-    # only: they are computed once per side and reused by every block that
-    # shares it (the reference level of a factor). Any other gradient takes
-    # the general weighted sum.
-    base <- w_all
-    first_rows <- vapply(rows_by_group, function(r) r[1L], integer(1))
-    side_sums <- new.env(parent = emptyenv())
-    mean_form_keys <- c(
-        "differenceavg", "differenceavgwts", "ratioavg", "ratioavgwts",
-        "liftavg", "liftavgwts", "lnratioavg", "lnratioavgwts",
-        "lnoravg", "lnoravgwts", "dydxavg", "dydxavgwts"
-    )
-    # comparison_gradient_exact() returns, for these keys, a scalar per group
-    # times a = w / sum(w) (or 1 / n) within the group; for dydx only when the
-    # step is a single number.
-    mean_form <- function(v) {
-        v$fun_key %in% mean_form_keys &&
-            (!startsWith(v$fun_key, "dydx") || length(v$eps) == 1L)
-    }
-    side_jacobian <- function(side, ev, grad, scalar) {
-        b_first <- if (is.null(base)) 1 else base[first_rows]
-        cg <- grad[first_rows] / b_first
-        if (scalar && all(is.finite(cg))) {
-            key <- aggregate_side_key(side)
-            S <- if (is.null(key)) NULL else side_sums[[key]]
-            if (is.null(S)) {
-                wv <- ev$d %||% rep(1, n)
-                if (!is.null(base)) {
-                    wv <- wv * base
-                }
-                S <- aggregate_side_jacobian(ev$X, wv, group_id, n_groups, names(beta))
-                if (!is.null(key)) {
-                    assign(key, S, envir = side_sums)
-                }
-            }
-            return(cg * S)
-        }
+    side_jacobian <- function(ev, grad) {
         w <- if (is.null(ev$d)) grad else grad * ev$d
         aggregate_side_jacobian(ev$X, w, group_id, n_groups, names(beta))
     }
@@ -796,9 +598,7 @@ comparisons_aggregate <- function(
             return(ev_lo)
         }
         v <- block$variable
-        fun <- v[["function"]]
         key <- v$fun_key
-        fun_formals <- names(formals(fun))
 
         est <- numeric(n_groups)
         grad_hi <- if (need_se && n_groups > 1L) numeric(n) else NULL
@@ -812,10 +612,10 @@ comparisons_aggregate <- function(
             idx <- rows_by_group[[j]]
             hi_j <- take(ev_hi$pred, idx)
             lo_j <- take(ev_lo$pred, idx)
-            args <- list(eps = v$eps, w = if (weighted) take(w_all, idx) else NULL)
-            args <- args[names(args) %in% fun_formals]
-            call_args <- c(list(hi = hi_j, lo = lo_j), args)
-            con <- tryCatch(do_call(fun, call_args), error = function(e) NULL)
+            call <- comparison_call(hi_j, lo_j, NULL, length(idx), v$name,
+                if (weighted) take(w_all, idx), idx, list(variables = variables))
+            args <- call$args
+            con <- call$value
             if (!is.numeric(con) || length(con) != 1L || is.na(con)) {
                 return("comparison value")
             }
@@ -850,9 +650,7 @@ comparisons_aggregate <- function(
         wts_list[[b]] <- wsum
 
         if (need_se) {
-            scalar <- mean_form(v)
-            jac_list[[b]] <- side_jacobian(block$hi, ev_hi, grad_hi, scalar) +
-                side_jacobian(block$lo, ev_lo, grad_lo, scalar)
+            jac_list[[b]] <- side_jacobian(ev_hi, grad_hi) + side_jacobian(ev_lo, grad_lo)
         }
     }
 
@@ -873,8 +671,7 @@ comparisons_aggregate <- function(
     }
     estimate <- unlist(est_list, use.names = FALSE)
 
-    by_s <- sanitize_by(
-        mfx,
+    by_s <- resolve_by_columns(
         by,
         out = out,
         implicit = c("term", "contrast"),
@@ -882,8 +679,7 @@ comparisons_aggregate <- function(
         prune = FALSE
     )
 
-    auto_mean_fun_sub <- any(grepl("^mean\\(", unique(out$contrast)))
-    if (auto_mean_fun_sub) {
+    if (!pool) {
         # The default path skips the aggregation stage here and keeps the
         # order of its comparison groups.
         keys <- unique(c("term", "contrast", by_cols))
@@ -923,31 +719,8 @@ comparisons_aggregate <- function(
 
     if (need_se) {
         J <- do.call(rbind, jac_list)[ord, , drop = FALSE]
-        return(aggregate_attach_se(out, mfx, J, beta, dots))
     }
-
-    list(cmp = out, mfx = mfx)
-}
-
-
-# Standard errors from the Jacobian rows of the aggregated estimates.
-aggregate_attach_se <- function(out, mfx, J, beta, dots) {
-    if (!matrix_all_finite(J)) {
-        return("jacobian")
-    }
-    attributes(J) <- list(dim = dim(J), dimnames = list(NULL, names(beta)))
-    extra <- dots[setdiff(names(dots), c("", names(formals(get_delta_jacobian))))]
-    se <- tryCatch(
-        do_call(std_error_from_jacobian, c(list(J, mfx@vcov_model, mfx@model), extra)),
-        error = function(e) NULL
-    )
-    if (is.null(se) || length(se$std.error) != nrow(out)) {
-        return("std.error")
-    }
-    mfx@jacobian <- se$jacobian
-    mfx@jacobian_method <- "analytic"
-    out[["std.error"]] <- as.vector(se$std.error)
-    list(cmp = out, mfx = mfx)
+    list(cmp = out, J = if (need_se) J)
 }
 
 
@@ -980,69 +753,20 @@ aggregate_groups <- function(newdata, by_cols) {
 # and Jacobian are summed within the groups of the other `by` columns (the
 # cells), and the cells go through the default path's aggregation stage,
 # weighted by their sizes (or weights), which returns the same rows in the
-# same order. Returns list(cmp, mfx), or a reason string.
-predictions_aggregate <- function(
-    mfx,
-    variables,
-    by,
-    hypothesis,
-    unconditional,
-    vcov,
-    type,
-    df,
-    dots) {
-    model <- mfx@model
-    if (!identical(mfx@calling_function, "predictions")) {
-        return("calling function")
-    }
-    if (!is.null(hypothesis)) {
-        return("hypothesis")
-    }
-    if (isTRUE(unconditional)) {
-        return("unconditional vcov")
-    }
-    if (settings_equal("marginaleffects_capture_simulation_replay", TRUE)) {
-        return("simulation replay")
-    }
-    if (inherits(model, c("brmsfit", "bart", "stanreg", "mira", "amest"))) {
-        return("model class")
-    }
-    if (!(isTRUE(checkmate::check_number(df)) || identical(df, "residual"))) {
-        return("df")
-    }
-    if (isTRUE(checkmate::check_choice(vcov, c("satterthwaite", "kenward-roger")))) {
-        return("vcov df")
-    }
-    if (aggregate_has_matrix_columns(mfx@newdata)) {
-        return("matrix column")
-    }
-    newdata <- aggregate_working_data(mfx@newdata)
+# same order. Returns a table and its Jacobian, or a reason string.
+predictions_aggregate <- function(variables, by, by_cols, newdata, ctx) {
+    mfx <- ctx$mfx
+    beta <- ctx$beta
+    need_se <- !is.null(beta)
     n <- nrow(newdata)
-    if (n == 0) {
-        return("empty newdata")
-    }
-
     # The counterfactual combinations, from the same values and the same grid
     # builder as the default path, on one row.
     var_names <- character(0)
     by_allowed <- colnames(newdata)
     sides <- list(list(name = character(0), value = list()))
-    if (!is.null(variables)) {
-        mfx_v <- tryCatch(add_variables(variables = variables, mfx = mfx), error = function(e) NULL)
-        if (is.null(mfx_v)) {
-            return("variables")
-        }
-        var_names <- vapply(mfx_v@variables, function(v) v$name, "")
-        args <- list(
-            model = model,
-            newdata = newdata[1L],
-            grid_type = "counterfactual",
-            marginaleffects_internal = mfx_v
-        )
-        for (v in mfx_v@variables) {
-            args[[v$name]] <- v$value
-        }
-        grid <- tryCatch(do.call("datagrid", args), error = function(e) NULL)
+    if (length(variables)) {
+        var_names <- vapply(variables, function(v) v$name, "")
+        grid <- counterfactual_grid(mfx, variables, newdata[1L])
         if (!is.data.frame(grid) || nrow(grid) == 0 || !all(var_names %in% colnames(grid))) {
             return("counterfactual grid")
         }
@@ -1050,7 +774,6 @@ predictions_aggregate <- function(
             vals <- lapply(var_names, function(nm) grid[[nm]][k])
             list(name = var_names, value = if (length(vals) == 1L) vals[[1L]] else vals)
         })
-        mfx <- mfx_v
         # the default path's grid keeps only some columns of `newdata`: `by`
         # may only name those
         by_allowed <- colnames(grid)
@@ -1059,17 +782,7 @@ predictions_aggregate <- function(
     if (n * length(sides) <= 1L) {
         return("single row")
     }
-    if (isTRUE(by)) {
-        by_cols <- character(0)
-    } else if (
-        isTRUE(checkmate::check_character(by, min.len = 1, any.missing = FALSE)) &&
-            all(by %in% intersect(by_allowed, c(colnames(newdata), var_names))) &&
-            !aggregate_reserved_by(by)
-    ) {
-        by_cols <- unique(by)
-    } else {
-        return("by")
-    }
+    if (!all(by_cols %in% by_allowed)) return("by")
     var_by <- intersect(by_cols, var_names)
     groups <- aggregate_groups(newdata, setdiff(by_cols, var_names))
     group_id <- groups$id
@@ -1084,20 +797,6 @@ predictions_aggregate <- function(
     if (any(!is.finite(cell_w)) || any(cell_w == 0)) {
         return("cell weights")
     }
-
-    if (!isFALSE(vcov)) {
-        mfx@vcov_type <- get_vcov_label(vcov)
-        mfx@vcov_model <- do_call(get_vcov, c(list(mfx@model, vcov = vcov, type = type), dots))
-    }
-    se_setup <- aggregate_se_setup(mfx, type)
-    if (is.character(se_setup)) {
-        return(se_setup)
-    }
-    need_se <- se_setup$need_se
-    beta <- se_setup$beta
-    spec <- se_setup$spec
-
-    ctx <- aggregate_context(mfx, newdata, type, dots, need_se, beta, spec)
 
     est_cells <- vector("list", length(sides))
     jac_cells <- vector("list", length(sides))
@@ -1139,7 +838,7 @@ predictions_aggregate <- function(
     keep <- unique(c(by_cols, "estimate", "marginaleffects_wts_internal"))
     cells <- cells[, ..keep]
 
-    by_s <- sanitize_by(mfx, by, out = cells, implicit = "group")
+    by_s <- resolve_by_columns(by, out = cells, implicit = "group")
     agg <- record_plan_aggregation(
         cells,
         newdata = cells[, "marginaleffects_wts_internal"],
@@ -1170,40 +869,8 @@ predictions_aggregate <- function(
             }
             J
         }
-        res <- aggregate_attach_se(out, mfx, J, beta, dots)
-        if (is.list(res)) {
-            res$X_data <- X_data
-        }
-        return(res)
     }
-    list(cmp = out, mfx = mfx)
-}
-
-
-# The `newdata` the result stores, for predictions of the data itself (no
-# counterfactual `variables`): what the default path stores, that is the data
-# padded with missing factor levels and, with standard errors, its cached
-# model matrix. components() and other packages read both. `X` is the model
-# matrix the aggregate path already has for these rows, if any.
-#
-# Counterfactual averages are different by design: the default path stores
-# the stacked counterfactual grid and its matrix, which this path never
-# builds. Their result stores the original data, without a cached matrix.
-aggregate_stored_newdata <- function(mfx, variables, vcov, X = NULL) {
-    if (!is.null(variables)) {
-        return(mfx@newdata)
-    }
-    mfx <- prediction_prepare_newdata(mfx)
-    n <- nrow(mfx@newdata)
-    mfx@newdata <- pad(mfx@model, mfx@newdata)
-    if (isFALSE(vcov)) {
-        return(mfx@newdata)
-    }
-    if (nrow(mfx@newdata) == n && is_model_matrix(X) && nrow(X) == n) {
-        attr(mfx@newdata, "marginaleffects_model_matrix") <- X
-        return(mfx@newdata)
-    }
-    add_model_matrix_attribute(mfx)
+    list(cmp = out, J = if (need_se) J, X_data = X_data)
 }
 
 
@@ -1281,7 +948,6 @@ aggregate_compare_slots <- function(a, b, se_tol) {
     }
     skip <- c("model", "modeldata", "call_model")
     # Counterfactual averaged predictions store different data by design
-    # (see aggregate_stored_newdata()).
     if (identical(a@calling_function, "predictions") && length(a@variables) > 0L) {
         skip <- c(skip, "newdata")
     }
@@ -1347,4 +1013,54 @@ aggregate_compare_newdata <- function(x, y) {
         check.attributes = FALSE
     ))
     if (ok) TRUE else "values of the cached model matrix"
+}
+
+
+# Execute only reductions that do not require a row-level replay plan.
+aggregate_estimation_plan <- function(request, mfx) {
+    plan <- request$plan
+    setup <- plan$setup
+    vars <- setup$variables
+    if (isFALSE(request$by) || is.null(request$by) || request$unconditional ||
+        !is.null(request$hypothesis) || !setup$capabilities$matrix_cache ||
+        settings_equal("marginaleffects_capture_simulation_replay", TRUE) ||
+        !(isTRUE(checkmate::check_number(request$df)) || identical(request$df, "residual")) ||
+        isTRUE(checkmate::check_choice(request$vcov, c("satterthwaite", "kenward-roger")))) {
+        return("request")
+    }
+    if (plan$kind == "comparisons") {
+        if (setup$custom || setup$cross || plan_needs_y(plan) ||
+            any(setup$reduction == "unit") ||
+            any(vapply(vars, function(v) is.function(v$value), logical(1)))) return("operation")
+    }
+    by <- request$by
+    by_cols <- if (isTRUE(by)) character() else by
+    if (!is.character(by_cols) || aggregate_reserved_by(by_cols) ||
+        !all(by_cols %in% names(mfx@newdata))) return("by")
+    if (aggregate_has_matrix_columns(mfx@newdata) || !nrow(mfx@newdata)) return("data")
+    se <- aggregate_se_setup(mfx, request$type)
+    if (is.character(se)) return(se)
+    newdata <- aggregate_working_data(mfx@newdata)
+    ctx <- aggregate_context(mfx, newdata, request$type, request$dots, se$need_se, se$beta, se$spec)
+    result <- if (plan$kind == "comparisons") {
+        comparisons_aggregate(vars, by, unique(by_cols), setup$pool, newdata, ctx)
+    } else {
+        predictions_aggregate(vars, by, unique(by_cols), newdata, ctx)
+    }
+    if (is.character(result)) return(result)
+    mfx <- add_degrees_of_freedom(mfx, request$df, by, request$hypothesis, request$vcov)
+    if (plan$kind == "predictions" && length(vars)) {
+        attr(mfx, "marginaleffects_deferred_grid") <- TRUE
+    }
+    if (!is.null(result$X_data)) {
+        attr(mfx@newdata, "marginaleffects_model_matrix") <- result$X_data
+    }
+    if (!se$need_se) return(list(estimates = result$cmp, mfx = mfx))
+    J <- result$J
+    if (!matrix_all_finite(J)) return("jacobian")
+    J <- mm_strip(J, names(se$beta))
+    jac <- tryCatch(propagate_plan_jacobian(J, mfx, request$dots), error = function(e) NULL)
+    if (is.null(jac) || length(jac$std.error) != nrow(result$cmp)) return("std.error")
+    jac$method <- "analytic"
+    attach_plan_se(jac, mfx, result$cmp)
 }

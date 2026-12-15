@@ -12,12 +12,16 @@ set_coef.glm <- function(model, coefs, ...) {
 
 #' @rdname set_coef
 #' @export
-set_coef.lm <- function(model, coefs, ...) {
-    model[["coefficients"]] <- sub_named_vector(
-        model[["coefficients"]],
-        coefs
+set_coef.lm <- set_coef.glm
+
+
+# A native prediction failure can be recoverable for a stripped fit (e.g.,
+# qr$qr removed to save memory). Pass the original error to model_matrix_retry.
+try_linear_prediction <- function(model, newdata, type, ...) {
+    tryCatch(
+        get_predict.default(model = model, newdata = newdata, type = type, ...),
+        error = function(e) e
     )
-    model
 }
 
 
@@ -40,31 +44,19 @@ get_predict.lm <- function(
     newdata = get_modeldata(model),
     type = "response",
     ...) {
-    MM <- attr(newdata, "marginaleffects_model_matrix")
-    beta <- get_coef(model)
     # Issue #1803: an explicit `rankdeficient` request (R >= 4.3) is handled
     # by predict.lm(); the cached model matrix shortcut and the model matrix
     # retry would ignore it.
     if ("rankdeficient" %in% ...names()) {
         return(get_predict_rankdeficient(model, newdata, type, ...))
     }
+    MM <- attr(newdata, "marginaleffects_model_matrix")
+    # Plain lm stores the full vector, including aliases, in matrix order.
+    # Subclasses can have their own coefficient layout.
+    beta <- if (identical(class(model), "lm")) model[["coefficients"]] else get_coef(model)
     if (!is_model_matrix(MM) || ncol(MM) != length(beta)) {
-        out <- tryCatch(
-            get_predict.default(
-                model = model,
-                newdata = newdata,
-                type = type,
-                ...
-            ),
-            error = function(e) e
-        )
-        if (!inherits(out, "error")) {
-            return(out)
-        }
-        # `stats::predict()` failed. Linear predictions only need the model
-        # matrix and the coefficients, so retry that way. This rescues fit
-        # objects stripped of components that `predict()` requires, such as
-        # `qr$qr` deleted to save memory.
+        out <- try_linear_prediction(model = model, newdata = newdata, type = type, ...)
+        if (!inherits(out, "error")) return(out)
         newdata <- model_matrix_retry(model, newdata, beta, out)
         MM <- attr(newdata, "marginaleffects_model_matrix")
     }
@@ -72,24 +64,10 @@ get_predict.lm <- function(
     p1 <- seq_len(p)
     piv <- if (p) qr(model)$pivot[p1]
     if (!all(seq_len(ncol(MM)) %in% piv)) {
-        MM <- mm_dense(MM)[, piv, drop = FALSE]
+        MM <- MM[, piv, drop = FALSE]
         beta <- beta[piv]
     }
-    pred <- drop(MM %*% beta)
-
-    # `pred` is a secret argument which re-uses the default get_predict to format a vector a data frame using correct `rowid`
-    out <- get_predict.default(
-        model = model,
-        newdata = newdata,
-        type = type,
-        pred = pred,
-        ...
-    )
-    # Analytic derivatives can reuse this exact linear predictor because the
-    # prediction above was computed from the cached model matrix.
-    attr(out, "marginaleffects_linear_predictor") <- pred
-    attr(out, "marginaleffects_model_matrix_used") <- TRUE
-    return(out)
+    cached_linear_prediction(drop(MM %*% beta), frame = data.frame)
 }
 
 
@@ -100,50 +78,25 @@ get_predict.glm <- function(
     newdata = get_modeldata(model),
     type = "response",
     ...) {
-    out <- NULL
-    link <- isTRUE(checkmate::check_choice(type, "link"))
-    response <- isTRUE(checkmate::check_choice(type, "response")) || is.null(type)
-    MM <- attr(newdata, "marginaleffects_model_matrix")
     if ("rankdeficient" %in% ...names()) {
         return(get_predict_rankdeficient(model, newdata, type, ...))
     }
-    if (is_model_matrix(MM) && (link || response)) {
-        out <- get_predict.lm(model = model, newdata = newdata, ...)
-        if (response) {
-            out$estimate <- stats::family(model)$linkinv(out$estimate)
-        }
+    link <- isTRUE(checkmate::check_choice(type, "link"))
+    response <- isTRUE(checkmate::check_choice(type, "response")) || is.null(type)
+    MM <- attr(newdata, "marginaleffects_model_matrix")
+    if (!(link || response) || !is_model_matrix(MM)) {
+        out <- try_linear_prediction(model = model, newdata = newdata, type = type, ...)
+        if (!inherits(out, "error")) return(out)
+        if (!link && !response) stop(out)
+        newdata <- model_matrix_retry(model, newdata, get_coef(model), out)
     }
 
-    if (is.null(out)) {
-        out <- tryCatch(
-            get_predict.default(
-                model = model,
-                newdata = newdata,
-                type = type,
-                ...
-            ),
-            error = function(e) e
-        )
-        if (inherits(out, "error")) {
-            # See the comment in `get_predict.lm()`: retry through the model
-            # matrix, which only makes sense on the link and response scales.
-            if (!link && !response) {
-                stop(out)
-            }
-            newdata <- model_matrix_retry(
-                model,
-                newdata,
-                get_coef(model),
-                out
-            )
-            out <- get_predict.lm(model = model, newdata = newdata, ...)
-            if (response) {
-                out$estimate <- stats::family(model)$linkinv(out$estimate)
-            }
-        }
+    # Cached and recovered matrices share the same linear predictor.
+    out <- get_predict.lm(model = model, newdata = newdata, ...)
+    if (response) {
+        out$estimate <- stats::family(model)$linkinv(out$estimate)
     }
-
-    return(out)
+    out
 }
 
 #' @include set_coef.R

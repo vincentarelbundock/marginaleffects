@@ -22,16 +22,10 @@ stop_unconditional <- function(reason) {
 }
 
 sanitize_unconditional_vcov_request <- function(vcov, mfx) {
-    if (!inherits(vcov, "marginaleffects_vcov_unconditional")) {
-        stop_sprintf("Internal error: unconditional vcov sanitization requires a `vcovUnconditional()` object.")
-    }
-
-    calling_function <- tryCatch(mfx@calling_function, error = function(e) NULL)
-    validate_unconditional_model_support(mfx@model, kind = calling_function)
-
+    survey <- inherits(mfx@model, "svyglm")
     # The survey design already identifies the clusters, and its own variance
     # estimator is used; see get_unconditional_vcov_survey().
-    if (inherits(mfx@model, "svyglm") && !is.null(vcov$cluster)) {
+    if (survey && !is.null(vcov$cluster)) {
         msg <- paste0(
             "`cluster` cannot be supplied to `vcovUnconditional()` for `svyglm` models. ",
             "The standard errors already account for the clusters, strata, and other ",
@@ -40,12 +34,26 @@ sanitize_unconditional_vcov_request <- function(vcov, mfx) {
         stop_sprintf(msg)
     }
 
+    # WeightIt fits store `cluster` in their call, and use it for their own
+    # `vcov()`, but `estfun()` and `bread()` do not carry it. Ignoring it
+    # would give standard errors which treat the rows as independent.
+    if (inherits(mfx@model, c("glm_weightit", "multinom_weightit", "ordinal_weightit")) &&
+        !is.null(mfx@model[["call"]][["cluster"]]) && is.null(vcov$cluster)) {
+        msg <- paste0(
+            "This model was fitted with `cluster = %s`, which `vcov = \"unconditional\"` ",
+            "does not read from the model. Supply it explicitly, as in ",
+            "`vcov = vcovUnconditional(cluster = %s)`."
+        )
+        cl <- paste(deparse(mfx@model[["call"]][["cluster"]]), collapse = " ")
+        stop_sprintf(msg, cl, cl)
+    }
+
     # The design-based variance targets averages over the population, so the
     # user must say which averaging weights to use. Any explicit `wts` is
     # accepted, but svytotal() applies the calibration adjustment to the whole
     # linearization, which is only valid for averages weighted by the survey
     # weights.
-    if (inherits(mfx@model, "svyglm") && (is.null(mfx@wts) || isFALSE(mfx@wts))) {
+    if (survey && (is.null(mfx@wts) || isFALSE(mfx@wts))) {
         msg <- paste0(
             "`vcov = \"unconditional\"` with `svyglm` models requires the `wts` argument. ",
             "Use `wts = TRUE` or `wts = \"(weights)\"` to average with the survey weights. ",
@@ -55,16 +63,7 @@ sanitize_unconditional_vcov_request <- function(vcov, mfx) {
         stop_sprintf(msg)
     }
 
-    modeldata <- data.table::as.data.table(mfx@modeldata)
-    auxdata <- if (inherits(vcov$cluster, "formula")) {
-        get_unconditional_auxdata(mfx, nrow(modeldata))
-    }
-    vcov_info <- sanitize_unconditional_vcov_arg(
-        type = vcov$type,
-        cluster = vcov$cluster,
-        modeldata = modeldata,
-        auxdata = auxdata
-    )
+    vcov_info <- sanitize_unconditional_vcov_arg(vcov$type, vcov$cluster, mfx)
     structure(
         list(vcov = vcov_info),
         class = "marginaleffects_vcov_unconditional"
@@ -91,17 +90,24 @@ validate_unconditional_model_support <- function(model, kind) {
         stop_sprintf(msg, primary_class)
     }
 
-    # `glm_weightit` (and its `lm_weightit` alias, which shares the class) is
-    # included because `WeightIt` supplies `estfun()` and `bread()` methods
-    # that already fold the weight-estimation correction into the
-    # outcome-coefficient scores, so `scores %*% bread` is a complete influence
-    # function in the convention used by `get_unconditional_beta_dot()`. The
-    # multi-equation siblings `multinom_weightit` and `ordinal_weightit` are
-    # deliberately excluded: their grouped estimate tables index past the
-    # length of the row IDs, which silently drops the empirical-distribution
-    # term for every group after the first. `coxph_weightit` is rejected by the
-    # survival guard above.
-    if (isTRUE(primary_class %in% c("lm", "glm", "svyglm", "glm_weightit"))) {
+    # `glm_weightit` (and its `lm_weightit` alias, which shares the class),
+    # `multinom_weightit`, and `ordinal_weightit` are included because
+    # `WeightIt` supplies `estfun()` and `bread()` methods that already fold
+    # the weight-estimation correction into the outcome-coefficient scores, so
+    # `scores %*% bread` is a complete influence function in the convention
+    # used by `get_unconditional_beta_dot()`. `nnet::multinom()` and
+    # `MASS::polr()` are maximum-likelihood fits whose `sandwich` scores and
+    # breads are named like their coefficients, cutpoints included for `polr`.
+    # Multinomial and ordinal models return one block of predictions per
+    # outcome level; `sanitize_unconditional_plan()` maps each block back to
+    # the source rows. `coxph_weightit` is rejected by the survival guard above.
+    weightit_classes <- c("glm_weightit", "multinom_weightit", "ordinal_weightit")
+    categorical_classes <- c("multinom", "polr")
+    supported <- c("lm", "glm", "svyglm", weightit_classes, categorical_classes)
+    if (isTRUE(primary_class %in% categorical_classes)) {
+        validate_unconditional_categorical_fit(model)
+    }
+    if (isTRUE(primary_class %in% supported)) {
         return(invisible(TRUE))
     }
 
@@ -132,27 +138,135 @@ validate_unconditional_model_support <- function(model, kind) {
     reason <- paste0(
         "only explicitly validated model classes are supported. ",
         "Currently supported classes include `lm`, `glm`, `svyglm`, ",
-        "`glm_weightit`, and selected `fixest` models"
+        "`glm_weightit`, `multinom_weightit`, `ordinal_weightit`, `multinom`, ",
+        "`polr`, and selected `fixest` models"
     )
     msg <- paste0(
         "`vcov = \"unconditional\"` is not currently supported for models ",
         "of class \"%s\": %s. Use a bootstrap method instead."
     )
-    stop_sprintf(
-        msg,
-        class(model)[1],
-        reason
-    )
+    stop_sprintf(msg, primary_class, reason)
+}
+
+
+# `nnet::multinom()` and `MASS::polr()` are supported by class, but some
+# options give a fit whose `sandwich` scores or bread do not describe the
+# estimator which was fitted, so `scores %*% bread` is not its influence
+# function. These options are rejected by name: checking that the scores sum
+# to zero would miss a penalized estimate which coincides with the unpenalized
+# one, and weights which are all equal.
+validate_unconditional_categorical_fit <- function(model) {
+    stop_fit <- function(what, why) {
+        stop_sprintf(
+            "`vcov = \"unconditional\"` does not support %s: %s",
+            what,
+            why
+        )
+    }
+
+    if (identical(class(model)[1], "multinom")) {
+        # A matrix response holds counts per level, and `lev` is empty.
+        # `sandwich::estfun()` assumes one categorical outcome per row.
+        if (length(model[["lev"]]) == 0L) {
+            stop_fit(
+                "`nnet::multinom()` models with a matrix response",
+                "the scores assume one categorical outcome per row. Reshape the data to one row per observation, with case weights if needed."
+            )
+        }
+
+        # The scores and the Hessian are those of the unpenalized likelihood.
+        # `decay = TRUE` is stored as a logical, so compare its numeric value.
+        decay <- model[["decay"]]
+        if (!is.null(decay) && isTRUE(any(as.numeric(decay) != 0))) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with a `decay` penalty",
+                "the scores and Hessian behind the standard errors ignore the penalty. Use a bootstrap method instead."
+            )
+        }
+
+        # `summ` sorts or collapses the observations before fitting, so the
+        # residuals in the scores are not in the order of the model data. It
+        # is only stored in the call, and a variable may have changed since
+        # the fit, so anything but a literal 0 is treated as set.
+        summ <- model[["call"]][["summ"]]
+        if (!is.null(summ)) {
+            if (!(is.numeric(summ) && length(summ) == 1L && isTRUE(summ == 0))) {
+                stop_fit(
+                    "`nnet::multinom()` models fitted with the `summ` argument",
+                    "it sorts or collapses the observations, so the scores no longer match the rows of the data. Refit with `summ = 0`, the default."
+                )
+            }
+        }
+
+        # `predict.multinom()` drops the offset from the inputs when `newdata`
+        # is supplied, so the predictions themselves are wrong.
+        if (model_has_effective_offset(model)) {
+            stop_fit(
+                "`nnet::multinom()` models with an offset",
+                "`predict.multinom()` ignores the offset when `newdata` is supplied."
+            )
+        }
+
+        # `sandwich::estfun()` rebuilds the design with the default
+        # contrasts, but labels its columns with the fitted coefficients, so
+        # non-default contrasts give scores in the wrong basis.
+        x_fit <- tryCatch(
+            stats::model.matrix(
+                stats::terms(model),
+                stats::model.frame(model),
+                contrasts.arg = model[["contrasts"]]
+            ),
+            error = function(e) NULL
+        )
+        x_sw <- tryCatch(stats::model.matrix(model), error = function(e) NULL)
+        if (!is.null(x_fit) && !is.null(x_sw) &&
+            !isTRUE(all.equal(unname(x_fit), unname(x_sw), check.attributes = FALSE))) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with non-default `contrasts`",
+                "the scores are computed with the default contrasts. Refit with the default contrasts."
+            )
+        }
+
+        # With `na.exclude`, `residuals()` is padded with `NA` for the dropped
+        # rows, and the scores no longer line up with the design.
+        if (inherits(model[["na.action"]], "exclude")) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with `na.action = na.exclude`",
+                "the scores are misaligned with the rows used in the fit. Refit with `na.action = na.omit`."
+            )
+        }
+    }
+
+    if (identical(class(model)[1], "polr")) {
+        # `sandwich::estfun.polr()` builds the link with `make.link()`, which
+        # has no log-log link.
+        if (identical(model[["method"]], "loglog")) {
+            stop_fit(
+                "`MASS::polr()` models with `method = \"loglog\"`",
+                "`sandwich::estfun()` does not support this link. Use a bootstrap method instead."
+            )
+        }
+        # `sandwich::estfun.polr()` reads the model frame.
+        if (is.null(model[["model"]])) {
+            stop_fit(
+                "`MASS::polr()` models fitted with `model = FALSE`",
+                "the scores need the stored model frame. Refit with `model = TRUE`, the default."
+            )
+        }
+    }
+
+    invisible(TRUE)
 }
 
 
 validate_unconditional_plan_target <- function(plan) {
-    scalar_comparison <- identical(plan$kind, "comparisons") &&
-        any(vapply(plan$groups, function(group) {
-            isTRUE(group$scalar) && length(group$idx) > 1L
-        }, logical(1)))
+    if (!is.null(plan$agg)) return(invisible(TRUE))
 
-    if (!is.null(plan$agg) || scalar_comparison) {
+    scalar_comparison <- any(vapply(plan$groups, function(group) {
+        group$scalar && length(group$idx) > 1L
+    }, logical(1)))
+
+    if (scalar_comparison) {
         return(invisible(TRUE))
     }
 
@@ -201,7 +315,7 @@ validate_unconditional_fixest_plan <- function(model, plan) {
         key <- group$fun_key
         if (length(key) != 1L || is.na(key)) NA_character_ else key
     }, character(1))
-    invalid <- unique(fun_keys[is.na(fun_keys) | !fun_keys %in% allowed])
+    invalid <- unique(fun_keys[!fun_keys %in% allowed])
     if (length(invalid) > 0L) {
         labels <- ifelse(is.na(invalid), "custom function", sprintf("`%s`", invalid))
         stop_sprintf(
@@ -264,21 +378,11 @@ validate_unconditional_fixest_plan <- function(model, plan) {
 }
 
 
-sanitize_unconditional_plan <- function(
-    plan,
-    model,
-    modeldata,
-    n,
-    n_estimates,
-    allow_mismatch = character()) {
-
-    source <- if (identical(plan$kind, "predictions")) {
-        plan$predict_args$newdata
-    } else {
-        plan$predict_args$original
-    }
-    if (identical(plan$kind, "predictions") && !is.null(plan$keep)) {
-        source <- source[plan$keep, , drop = FALSE]
+sanitize_unconditional_plan <- function(plan, mfx) {
+    # Match the unpadded reference once, before repeating it for interventions.
+    overwritten <- mfx@variable_names_datagrid
+    if (plan$kind == "predictions") {
+        overwritten <- union(overwritten, names(mfx@variables))
     }
 
     msg <- paste0(
@@ -290,34 +394,23 @@ sanitize_unconditional_plan <- function(
         "matched by value: supply full rows (including the response) when units ",
         "share predictor values."
     )
+
     rowid <- resolve_unconditional_rowid(
-        source,
-        n,
-        modeldata = modeldata,
-        allow_mismatch = allow_mismatch,
-        message = msg
+        mfx@newdata,
+        nrow(mfx@modeldata),
+        modeldata = mfx@modeldata,
+        allow_mismatch = overwritten,
+        message = msg,
+        model = mfx@model
     )
 
     validate_unconditional_plan_target(plan)
-    validate_unconditional_fixest_plan(model, plan)
+    validate_unconditional_fixest_plan(mfx@model, plan)
 
-    rowid
-}
-
-
-get_unconditional_allow_mismatch <- function(mfx, variables = NULL) {
-    out <- character()
-
-    if (isTRUE(checkmate::check_list(variables))) {
-        for (v in variables) {
-            if (isTRUE(checkmate::check_string(v$name))) {
-                out <- c(out, v$name)
-            }
-        }
-    }
-
-    out <- c(out, tryCatch(mfx@variable_names_datagrid, error = function(e) character()))
-    unique(stats::na.omit(out))
+    # Comparison groups index the raw predictions. Prediction aggregation
+    # indexes only the rows retained after removing padding.
+    rowid <- compose_rows(rowid, plan$source_rows)
+    if (plan$kind == "predictions") plan_output_rows(plan, rowid) else rowid
 }
 
 
@@ -329,11 +422,12 @@ resolve_unconditional_rowid <- function(
     n,
     modeldata = NULL,
     allow_mismatch = character(),
-    message = NULL) {
+    message = NULL,
+    model = NULL) {
     if (is.null(message)) {
         message <- "`vcov = \"unconditional\"` currently requires evaluation rows to map to the original model data."
     }
-    out <- modeldata_row_index(x, modeldata, overwritten = allow_mismatch)
+    out <- modeldata_row_index(x, modeldata, overwritten = allow_mismatch, model = model)
     if (is.null(out) || any(out < 1L | out > n)) {
         stop_sprintf(message)
     }
@@ -341,27 +435,17 @@ resolve_unconditional_rowid <- function(
 }
 
 
-sanitize_unconditional_vcov_arg <- function(type, cluster, modeldata, auxdata) {
-    type_choices <- c("HC0", "HC1")
-    type_message <- paste0(
-        "`type` must be one of ",
-        paste(sprintf("\"%s\"", type_choices), collapse = ", "),
-        "."
-    )
-    if (!isTRUE(checkmate::check_character(type, len = 1, any.missing = FALSE))) {
-        stop_sprintf(type_message)
-    }
-    if (toupper(type) %in% c("HC2", "HC3", "HC4", "HC4M", "HC5")) {
+sanitize_unconditional_vcov_arg <- function(type, cluster, mfx) {
+    normalized <- if (isTRUE(checkmate::check_string(type))) toupper(type) else NA_character_
+    if (normalized %in% c("HC2", "HC3", "HC4", "HC4M", "HC5")) {
         stop_sprintf(
             "`type = \"%s\"` is not available for unconditional inference because regression-leverage adjustments are not defined for the combined influence function. Use `type = \"HC0\"` or `type = \"HC1\"`.",
             type
         )
     }
-    idx <- match(tolower(type), tolower(type_choices))
-    if (is.na(idx)) {
-        stop_sprintf(type_message)
+    if (!normalized %in% c("HC0", "HC1")) {
+        stop_sprintf('`type` must be one of "HC0", "HC1".')
     }
-    type <- type_choices[idx]
 
     cluster_var <- NULL
     cluster_values <- NULL
@@ -382,22 +466,20 @@ sanitize_unconditional_vcov_arg <- function(type, cluster, modeldata, auxdata) {
         # `~floor(id / 10)` and then silently extract the untransformed `id`.
         # Requiring a symbol makes the formula an unambiguous column reference.
         cluster_var <- as.character(cluster[[2L]])
-        if (cluster_var %in% colnames(modeldata)) {
-            cluster_values <- modeldata[[cluster_var]]
-        } else if (cluster_var %in% colnames(auxdata)) {
-            cluster_values <- auxdata[[cluster_var]]
-        } else {
+        n <- nrow(mfx@modeldata)
+        cluster_values <- get_unconditional_cluster(mfx, cluster_var, n)
+        if (is.null(cluster_values)) {
             stop_sprintf(
                 "Cluster variable \"%s\" was not found in the model data.",
                 cluster_var
             )
         }
-        if (length(cluster_values) != nrow(modeldata)) {
+        if (length(cluster_values) != n) {
             stop_sprintf(
                 "Cluster variable \"%s\" has length %d, but the model data have %d rows.",
                 cluster_var,
                 length(cluster_values),
-                nrow(modeldata)
+                n
             )
         }
         if (anyNA(cluster_values)) {
@@ -408,45 +490,34 @@ sanitize_unconditional_vcov_arg <- function(type, cluster, modeldata, auxdata) {
         }
     }
 
-    list(type = type, cluster = cluster_values, cluster_var = cluster_var)
+    list(type = normalized[[1L]], cluster = cluster_values, cluster_var = cluster_var)
 }
 
 
-get_unconditional_auxdata <- function(mfx, n) {
-    auxdata <- data.table::as.data.table(mfx@newdata)
-    if ("rowid" %in% colnames(auxdata)) {
-        auxdata <- auxdata[!duplicated(rowid)]
-    } else if (nrow(auxdata) > n) {
-        auxdata <- auxdata[seq_len(n)]
-    }
-    if (nrow(auxdata) != n) {
-        auxdata <- data.table::as.data.table(mfx@modeldata)
-    } else {
-        # Issue #1803: `newdata` rows can come in any order, but auxiliary
-        # columns (e.g., cluster labels) must follow the model-data rows.
+get_unconditional_cluster <- function(mfx, variable, n) {
+    if (variable %in% names(mfx@modeldata)) return(mfx@modeldata[[variable]])
+
+    # Auxiliary labels must follow model-data order. Counterfactual scenarios
+    # may repeat a fitted observation, but must agree on its cluster.
+    auxdata <- mfx@newdata
+    if (nrow(auxdata) >= n && variable %in% names(auxdata)) {
         ids <- modeldata_row_index(
             auxdata,
             mfx@modeldata,
-            overwritten = mfx@variable_names_datagrid)
-        if (is.null(ids) || !setequal(ids, seq_len(n))) {
+            overwritten = mfx@variable_names_datagrid,
+            model = mfx@model)
+        first <- match(seq_len(n), ids)
+        labels <- auxdata[[variable]]
+        if (anyNA(first) || !identical(labels[first[ids]], labels)) {
             stop_sprintf(paste0(
-                "`vcovUnconditional(cluster = ~...)` could not align the rows of `newdata` ",
-                "with the rows of the model data. Supply full rows of the model data."))
+                "`vcovUnconditional(cluster = ~...)` could not align cluster labels ",
+                "with the rows of the model data. Supply one label per fitted observation."))
         }
-        # a bare symbol in `i` is evaluated in the calling scope, so a user
-        # column named `ids` cannot shadow it
-        model_order <- order(ids)
-        auxdata <- auxdata[model_order]
+        return(labels[first])
     }
-    additional_data <- tryCatch(
-        data.table::as.data.table(get_modeldata(mfx@model, additional_variables = TRUE)),
+    additional <- tryCatch(
+        get_modeldata(mfx@model, additional_variables = TRUE),
         error = function(e) NULL
     )
-    if (!is.null(additional_data) && nrow(additional_data) == n) {
-        additional_columns <- setdiff(colnames(additional_data), colnames(auxdata))
-        if (length(additional_columns) > 0) {
-            auxdata <- cbind(auxdata, additional_data[, additional_columns, with = FALSE])
-        }
-    }
-    auxdata
+    if (!is.null(additional) && nrow(additional) == n) additional[[variable]]
 }

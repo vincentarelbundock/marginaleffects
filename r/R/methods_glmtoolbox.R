@@ -23,11 +23,9 @@ set_coef.glmgee <- function(model, coefs, ...) {
 #' @rdname get_predict
 #' @export
 get_predict.glmgee <- function(model, newdata, type = "response", ...) {
-    type <- sanitize_type(model, type, calling_function = "predictions")
+    type <- prediction_type(model, type)
     Yhat <- stats::predict(model, newdata = newdata, type = type)
-    out <- data.table(estimate = as.vector(Yhat))
-    out <- add_rowid(out, newdata)
-    return(out)
+    prediction_table(as.vector(Yhat))
 }
 
 
