@@ -54,7 +54,7 @@
 #'      one-way clustered unconditional inference.
 #'    - Mixed-Models degrees of freedom: "satterthwaite", "kenward-roger"
 #'    - Other: `"NeweyWest"`, `"KernHAC"`, `"OPG"`. See the `sandwich` package documentation.
-#'    - `"rsample"`, `"boot"`, `"fwb"`, or `"simulation"`: forward the result to `inferences()` using that method.
+#'    - `"rsample"`, `"boot"`, `"fwb"`, or `"simulation"`: forward the result to `inferences()` using that method. The `R`, `conf_type`, and `data_train` arguments are passed to `inferences()`. Ex: `vcov = "boot", R = 500`
 #'
 #'  * One-sided formula which indicates the name of cluster variables (e.g., `~unit_id`). This formula is passed to the `cluster` argument of the `sandwich::vcovCL` function.
 #'  * Square covariance matrix

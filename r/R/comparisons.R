@@ -233,6 +233,12 @@ comparisons <- function(
 ) {
     vcov <- sanitize_vcov_request(vcov)
 
+    # `vcov = "boot"` and other shorthands for `inferences()`
+    shorthand <- inferences_shorthand(vcov, model)
+    if (!is.null(shorthand)) {
+        return(shorthand)
+    }
+
     # init
     mfx <- marginaleffects_init(
         model = model,
@@ -259,15 +265,17 @@ comparisons <- function(
         cross = cross,
         comparison = comparison)
 
-    # sanity checks
-    dots <- list(...)
-    sanity_dots(mfx@model, ...)
-
     # multiple imputation
+    # before sanity_dots(): the call is evaluated again for each imputed
+    # dataset, where `...` is checked against the class of the fitted model
     if (inherits(mfx@model, c("mira", "amest"))) {
         out <- process_imputation(mfx)
         return(out)
     }
+
+    # sanity checks
+    dots <- list(...)
+    sanity_dots(mfx@model, ...)
 
     # inferences() dispatch
     inferences_dispatch <- sanitize_inferences_method(vcov)

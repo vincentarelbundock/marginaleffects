@@ -191,6 +191,12 @@ predictions <- function(
 ) {
     vcov <- sanitize_vcov_request(vcov)
 
+    # `vcov = "boot"` and other shorthands for `inferences()`
+    shorthand <- inferences_shorthand(vcov, model)
+    if (!is.null(shorthand)) {
+        return(shorthand)
+    }
+
     # init
     mfx <- marginaleffects_init(
         model = model,
