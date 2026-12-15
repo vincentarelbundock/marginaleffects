@@ -65,7 +65,9 @@ get_predict.brmsfit <- function(
 
     if (type == "average") {
         insight::check_if_installed("brms")
-        draws <- do.call(brms::pp_average, c(list(model, newdata = newdata, summary = FALSE), dots))
+        # pp_average() deparses its arguments to name the models. do.call() would
+        # inline the full objects, and exceed the maximum length of a name.
+        draws <- do_call(brms::pp_average, c(list(model, newdata = newdata, summary = FALSE), dots))
     } else {
         insight::check_if_installed("rstantools")
         fun <- switch(type,

@@ -290,6 +290,7 @@ Collate:
     'methods_glmx.R'
     'methods_ivreg.R'
     'methods_lme4.R'
+    'methods_logistf.R'
     'methods_mclogit.R'
     'methods_mgcv.R'
     'methods_mhurdle.R'

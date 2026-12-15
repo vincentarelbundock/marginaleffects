@@ -2,7 +2,7 @@
 % Please edit documentation in R/get_vcov.R, R/methods_MASS.R,
 %   R/methods_MCMCglmm.R, R/methods_afex.R, R/methods_aod.R, R/methods_biglm.R,
 %   R/methods_brms.R, R/methods_dbarts.R, R/methods_gamlss.R,
-%   R/methods_glmmTMB.R, R/methods_mhurdle.R, R/methods_mlr3.R,
+%   R/methods_glmmTMB.R, R/methods_logistf.R, R/methods_mhurdle.R, R/methods_mlr3.R,
 %   R/methods_mmrm.R, R/methods_nestedLogit.R, R/methods_nnet.R,
 %   R/methods_ordinal.R,
 %   R/methods_rms.R, R/methods_rstpm2.R, R/methods_scam.R, R/methods_svyVGAM.R,
@@ -19,6 +19,7 @@
 \alias{get_vcov.bart}
 \alias{get_vcov.gamlss}
 \alias{get_vcov.glmmTMB}
+\alias{get_vcov.flac}
 \alias{get_vcov.mhurdle}
 \alias{get_vcov.Learner}
 \alias{get_vcov.mmrm}
@@ -59,6 +60,8 @@ get_vcov(model, ...)
 \method{get_vcov}{gamlss}(model, ...)
 
 \method{get_vcov}{glmmTMB}(model, vcov, ...)
+
+\method{get_vcov}{flac}(model, vcov = NULL, ...)
 
 \method{get_vcov}{mhurdle}(model, vcov = NULL, ...)
 
