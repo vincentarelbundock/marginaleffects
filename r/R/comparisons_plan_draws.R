@@ -11,8 +11,7 @@
 # unsupported shapes so the caller can evaluate each draw separately.
 comparison_fast_path_draws <- function(call, hi, lo, n_out) {
     key <- call$fun_key
-    rowwise <- c("difference", "ratio", "lnratio", "lift", "dydx", "expdydx")
-    if (n_out == call$n && isTRUE(key %in% rowwise)) {
+    if (n_out == call$n && isTRUE(key %in% comparison_draw_keys)) {
         fun <- comparison_function_dict[[key]]
     } else if (n_out == 1L && isTRUE(key %in% names(comparison_draw_means))) {
         fun <- comparison_draw_means[[key]]

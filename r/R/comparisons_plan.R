@@ -136,11 +136,8 @@ comparison_validate_result <- function(con, n) {
 }
 
 
-prepare_elasticities <- function(variables, original, out, by, elasticity_names) {
-    needs_x <- function(variable) {
-        (is.character(variable$comparison) && variable$comparison %in% elasticity_names) ||
-            (is.function(variable$comparison) && "x" %in% names(formals(variable$comparison)))
-    }
+prepare_elasticities <- function(variables, original, out, by) {
+    needs_x <- function(variable) "x" %in% names(formals(variable[["function"]]))
     elasticities <- Filter(needs_x, variables)
 
     if (length(elasticities) == 0) {
@@ -237,21 +234,12 @@ comparison_plan_build <- function(
     matrix_used_hi <- isTRUE(attr(pred_hi, "marginaleffects_model_matrix_used"))
     out <- data.table(pred_lo)
 
-    # The `*avgwts` variants are what sanitize_variables() rewrites the `*avg`
-    # shorthands into when `wts` is supplied. Omitting them here left `need_y`
-    # false, so `y` and the elasticity column were never prepared and the
-    # weighted comparison functions returned NA.
-    elasticity_names <- c(
-        "eyex", "eydx", "dyex",
-        "eyexavg", "eydxavg", "dyexavg",
-        "eyexavgwts", "eydxavgwts", "dyexavgwts"
-    )
-    fun <- function(x) {
-        isTRUE(checkmate::check_choice(x$comparison, choices = elasticity_names))
-    }
-    n_elasticities <- length(Filter(fun, variables))
+    # Preserve original predictions for all requested elasticities, including
+    # dyex and categorical terms whose resolved function is a difference.
     custom_fun <- any(vapply(variables, function(v) is.function(v[["comparison"]]), logical(1)))
-    need_y <- n_elasticities > 0 || custom_fun
+    need_y <- custom_fun || any(vapply(variables, function(v) {
+        isTRUE(v[["comparison"]] %in% comparison_elasticity_keys)
+    }, logical(1)))
 
     if (isTRUE(need_y)) {
         if (isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
@@ -366,7 +354,7 @@ comparison_plan_build <- function(
     }
 
     fun_list <- sapply(names(variables), function(x) variables[[x]][["function"]])
-    elasticities <- prepare_elasticities(variables, original, out, by, elasticity_names)
+    elasticities <- prepare_elasticities(variables, original, out, by)
     comparison_context <- list(
         cross = cross,
         newdata = newdata,

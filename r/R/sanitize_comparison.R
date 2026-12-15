@@ -2,26 +2,17 @@ wmean <- function(x, w) {
     stats::weighted.mean(x, w)
 }
 
-# These averages transform group means instead of averaging unit comparisons.
-comparison_nonlinear_keys <- c("ratio", "lnratio", "lnor", "lift")
-
-comparison_nonlinear_avg <- function(variables) {
-    keys <- unlist(lapply(variables, function(v) v[["fun_key"]]), use.names = FALSE)
-    nonlinear <- paste0(comparison_nonlinear_keys, "avg")
-    length(keys) > 0 && all(keys %in% c(nonlinear, paste0(nonlinear, "wts")))
-}
-
-# Build the three variants once. Keep ordinary functions with explicit formals
-# because the plan uses them to decide which predictions and arguments to supply.
-comparison_family <- function(...) {
-    unit <- list(...)
-    average <- function(fun, key, weighted) {
+# Compile ordinary functions with explicit formals. The plan uses the formals
+# to decide which predictions and arguments to supply. Nonlinear comparisons
+# operate on group means, whereas the others average the unit comparisons.
+comparison_spec <- function(fun, label, nonlinear = FALSE, avg_label = label,
+                            avg = NULL, avgwts = NULL) {
+    average <- function(weighted) {
         reduce <- function(expr) {
             if (weighted) call("wmean", expr, quote(w)) else call("mean", expr)
         }
         if (weighted) formals(fun) <- c(formals(fun), alist(w = ))
-        if (key %in% comparison_nonlinear_keys) {
-            # Ratio of means, not mean of ratios.
+        if (nonlinear) {
             inputs <- list(hi = reduce(quote(hi)), lo = reduce(quote(lo)))
             body(fun) <- do.call(substitute, list(body(fun), inputs))
         } else {
@@ -29,37 +20,78 @@ comparison_family <- function(...) {
         }
         fun
     }
-    variants <- function(weighted, suffix) {
-        out <- Map(average, unit, names(unit), weighted)
-        names(out) <- paste0(names(unit), suffix)
-        out
-    }
-    c(unit, variants(FALSE, "avg"), variants(TRUE, "avgwts"))
+    list(
+        unit = list(fun = fun, label = label, nonlinear = nonlinear),
+        avg = list(fun = if (is.null(avg)) average(FALSE) else avg, label = avg_label),
+        avgwts = list(fun = if (is.null(avgwts)) average(TRUE) else avgwts, label = avg_label)
+    )
 }
 
-comparison_function_dict <- c(
-    comparison_family(difference = function(hi, lo) hi - lo),
+# Keep the public shorthand order, including the block of four slopes.
+comparison_family <- function(...) {
+    specs <- list(...)
+    variants <- function(key) {
+        out <- lapply(specs, `[[`, key)
+        names(out) <- paste0(names(specs), key)
+        out
+    }
+    c(lapply(specs, `[[`, "unit"), variants("avg"), variants("avgwts"))
+}
+
+comparison_registry <- c(
+    comparison_family(difference = comparison_spec(function(hi, lo) hi - lo, "%s - %s")),
     comparison_family(
-        dydx = function(hi, lo, eps) (hi - lo) / eps,
-        eyex = function(hi, lo, eps, y, x) (hi - lo) / eps * (x / y),
-        eydx = function(hi, lo, eps, y, x) ((hi - lo) / eps) / y,
-        dyex = function(hi, lo, eps, x) ((hi - lo) / eps) * x
+        dydx = comparison_spec(function(hi, lo, eps) (hi - lo) / eps, "dY/dX"),
+        eyex = comparison_spec(function(hi, lo, eps, y, x) (hi - lo) / eps * (x / y), "eY/eX"),
+        eydx = comparison_spec(function(hi, lo, eps, y, x) ((hi - lo) / eps) / y, "eY/dX"),
+        dyex = comparison_spec(function(hi, lo, eps, x) ((hi - lo) / eps) * x, "dY/eX")
     ),
-    comparison_family(ratio = function(hi, lo) hi / lo),
-    comparison_family(lnratio = function(hi, lo) log(hi / lo)),
-    comparison_family(lnor = function(hi, lo) log((hi / (1 - hi)) / (lo / (1 - lo)))),
-    # Preserve the order of operations for lift, including cancellation in hi - lo.
-    list(
-        lift = function(hi, lo) (hi - lo) / lo,
-        liftavg = function(hi, lo) mean(hi - lo) / mean(lo),
-        liftavgwts = function(hi, lo, w) wmean(hi - lo, w) / wmean(lo, w)
-    ),
-    comparison_family(expdydx = function(hi, lo, eps) (exp(hi) - exp(lo)) / eps)
+    comparison_family(ratio = comparison_spec(
+        function(hi, lo) hi / lo, "%s / %s",
+        nonlinear = TRUE, avg_label = "mean(%s) / mean(%s)"
+    )),
+    comparison_family(lnratio = comparison_spec(
+        function(hi, lo) log(hi / lo), "ln(%s / %s)",
+        nonlinear = TRUE, avg_label = "ln(mean(%s) / mean(%s))"
+    )),
+    comparison_family(lnor = comparison_spec(
+        function(hi, lo) log((hi / (1 - hi)) / (lo / (1 - lo))),
+        "ln(odds(%s) / odds(%s))", nonlinear = TRUE
+    )),
+    # Preserve subtraction before averaging for lift.
+    comparison_family(lift = comparison_spec(
+        function(hi, lo) (hi - lo) / lo, "lift(%s, %s)", nonlinear = TRUE,
+        avg = function(hi, lo) mean(hi - lo) / mean(lo),
+        avgwts = function(hi, lo, w) wmean(hi - lo, w) / wmean(lo, w)
+    )),
+    comparison_family(expdydx = comparison_spec(
+        function(hi, lo, eps) (exp(hi) - exp(lo)) / eps, "d exp(Y)/dX"
+    ))
 )
 
+comparison_function_dict <- lapply(comparison_registry, `[[`, "fun")
+comparison_label_dict <- lapply(comparison_registry, `[[`, "label")
+comparison_nonlinear_keys <- names(Filter(function(x) isTRUE(x$nonlinear), comparison_registry))
+
+comparison_nonlinear_avg <- function(variables) {
+    keys <- unlist(lapply(variables, function(v) v[["fun_key"]]), use.names = FALSE)
+    nonlinear <- paste0(comparison_nonlinear_keys, "avg")
+    length(keys) > 0 && all(keys %in% c(nonlinear, paste0(nonlinear, "wts")))
+}
+
+comparison_arguments <- lapply(comparison_function_dict, function(fun) names(formals(fun)))
+comparison_elasticity_keys <- names(Filter(function(args) {
+    any(c("x", "y") %in% args)
+}, comparison_arguments))
+# Comparisons requiring the observed outcome use numerical differentiation.
+comparison_gradient_excluded <- names(Filter(function(args) "y" %in% args, comparison_arguments))
+
 # Draws are columns. Only the reduction changes for scalar comparisons.
+comparison_draw_keys <- names(Filter(function(args) {
+    all(args %in% c("hi", "lo", "eps"))
+}, comparison_arguments[!endsWith(names(comparison_arguments), "avg")]))
 comparison_draw_means <- lapply(
-    comparison_function_dict[c("differenceavg", "ratioavg", "lnratioavg", "liftavg", "dydxavg")],
+    comparison_function_dict[paste0(comparison_draw_keys, "avg")],
     function(fun) {
         body(fun) <- do.call(substitute, list(body(fun), list(mean = quote(colMeans))))
         fun
@@ -167,39 +199,6 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
   )
 }
 
-
-# Comparison keys the derivative table above is not expected to handle: `eyex`
-# and `eydx` and their averaged variants divide by the predicted outcome `y`,
-# which marks their groups `uses_y` and disqualifies the analytic path
-# upstream, so no closed form is recorded for them by design. Kept as data so
-# the registry test can assert the exclusion rather than hardcode it twice.
-comparison_gradient_excluded <- c(
-    "eyex", "eydx",
-    "eyexavg", "eydxavg",
-    "eyexavgwts", "eydxavgwts"
-)
-
-
-comparison_label_dict <- local({
-    labels <- list(
-        difference = "%s - %s",
-        dydx = "dY/dX",
-        eyex = "eY/eX",
-        eydx = "eY/dX",
-        dyex = "dY/eX",
-        ratio = "%s / %s",
-        lnratio = "ln(%s / %s)",
-        lnor = "ln(odds(%s) / odds(%s))",
-        lift = "lift(%s, %s)",
-        expdydx = "d exp(Y)/dX"
-    )
-    keys <- names(comparison_function_dict)
-    out <- labels[sub("avg(wts)?$", "", keys)]
-    names(out) <- keys
-    out$ratioavg <- out$ratioavgwts <- "mean(%s) / mean(%s)"
-    out$lnratioavg <- out$lnratioavgwts <- "ln(mean(%s) / mean(%s))"
-    out
-})
 
 sanity_comparison <- function(comparison) {
     # wts versions are used internally but not available directly to users
