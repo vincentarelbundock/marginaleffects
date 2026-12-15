@@ -49,6 +49,25 @@ simulation_full_draws <- function(x, R, seed) {
 }
 
 mod_replay <- lm(mpg ~ hp + cyl, data = mtcars)
+# Exercise replay directly so a fallback to full calls cannot hide a regression.
+capture_replay <- function(expr) {
+    key <- "marginaleffects_capture_simulation_replay"
+    marginaleffects:::settings_set(key, TRUE)
+    on.exit(marginaleffects:::settings_rm(key))
+    expr
+}
+for (fun in list(avg_predictions, avg_comparisons)) {
+    fit <- capture_replay(fun(mod_replay, by = "cyl", vcov = FALSE))
+    replay <- attr(attr(fit, "marginaleffects"), "marginaleffects_simulation_replay")
+    values <- marginaleffects:::simulation_replay_predict(replay, mod_replay)
+    expect_equivalent(marginaleffects:::simulation_replay_apply(replay, values), fit$estimate)
+    stacked <- marginaleffects:::simulation_replay_stack(list(values, values))
+    expect_equivalent(
+        marginaleffects:::simulation_replay_apply(replay, stacked),
+        cbind(fit$estimate, fit$estimate)
+    )
+}
+
 pred_replay <- avg_predictions(mod_replay, by = "cyl", transform = exp)
 seed_replay <- 918
 expected_replay <- simulation_full_draws(pred_replay, R = 8, seed = seed_replay)

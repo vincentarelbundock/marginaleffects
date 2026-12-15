@@ -296,26 +296,10 @@ simulation_replay_store <- function(mfx, plan, transforms = list(), enabled = FA
 
     # The inference-free estimate path does not need model-matrix caches. Build
     # them once here because simulation replay will reuse them for every draw.
-    if (identical(plan$kind, "predictions")) {
-        newdata <- plan$predict_args$newdata
-        if (is.null(attr(newdata, "marginaleffects_model_matrix"))) {
-            plan$predict_args$newdata <- add_model_matrix_attribute(mfx, newdata)
-        }
-    } else if (identical(plan$kind, "comparisons")) {
-        if (is.null(attr(plan$predict_args$hi, "marginaleffects_model_matrix"))) {
-            plan$predict_args$hi <- add_model_matrix_attribute(mfx, plan$predict_args$hi)
-        }
-        if (is.null(attr(plan$predict_args$lo, "marginaleffects_model_matrix"))) {
-            plan$predict_args$lo <- add_model_matrix_attribute(mfx, plan$predict_args$lo)
-        }
-        if (
-            plan_needs_y(plan) &&
-                is.null(attr(plan$predict_args$original, "marginaleffects_model_matrix"))
-        ) {
-            plan$predict_args$original <- add_model_matrix_attribute(
-                mfx,
-                plan$predict_args$original
-            )
+    for (name in plan_input_names(plan)) {
+        grid <- plan$predict_args[[name]]
+        if (is.null(attr(grid, "marginaleffects_model_matrix"))) {
+            plan$predict_args[[name]] <- add_model_matrix_attribute(mfx, grid)
         }
     }
 
@@ -331,14 +315,7 @@ simulation_replay_store <- function(mfx, plan, transforms = list(), enabled = FA
 # Model evaluation for one simulation draw: the predictions which feed the
 # plan, without applying any stage.
 simulation_replay_predict <- function(replay, model) {
-    plan <- replay$plan
-    if (identical(plan$kind, "predictions")) {
-        list(pred = prediction_plan_predict(plan, model))
-    } else if (identical(plan$kind, "comparisons")) {
-        comparison_plan_predict(plan, model)
-    } else {
-        stop_sprintf("Unknown simulation replay plan: %s", plan$kind %||% "NULL")
-    }
+    plan_predict(replay$plan, model)
 }
 
 
@@ -346,12 +323,7 @@ simulation_replay_predict <- function(replay, model) {
 # draw (vectors) or of every draw at once (n_pred x R matrices, built by
 # simulation_replay_stack()). Returns a vector or an n_est x R matrix.
 simulation_replay_apply <- function(replay, pred) {
-    plan <- replay$plan
-    if (identical(plan$kind, "predictions")) {
-        estimate <- prediction_plan_apply(plan, pred$pred)
-    } else {
-        estimate <- comparison_plan_apply(plan, pred$hi, pred$lo, pred$or)
-    }
+    estimate <- plan_apply_stages(replay$plan, pred)$post
 
     for (transform in replay$transforms) {
         if (is.list(transform)) {

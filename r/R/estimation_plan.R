@@ -261,14 +261,18 @@ predict_inputs <- function(model, grids, type, dots, replay = FALSE, joint = FAL
 
 # Older plans recorded the original prediction as a separate flag.
 plan_needs_y <- function(plan) {
-    if (is.null(plan$inputs)) return(isTRUE(plan$need_y))
-    "or" %in% names(plan$inputs)
+    "or" %in% names(plan_input_names(plan))
+}
+
+
+plan_input_names <- function(plan) {
+    # Serialized plans from earlier versions did not record the grid mapping.
+    plan$inputs %||% plan_inputs(plan$kind, plan$need_y)
 }
 
 
 plan_grids <- function(plan, initial = FALSE) {
-    # Serialized plans from earlier versions did not record the grid mapping.
-    inputs <- plan$inputs %||% plan_inputs(plan$kind, plan$need_y)
+    inputs <- plan_input_names(plan)
     # Keep low-first sampling on the first pass and historical replay order.
     if (initial && "lo" %in% names(inputs)) inputs <- inputs[c("lo", setdiff(names(inputs), "lo"))]
     stats::setNames(plan$predict_args[inputs], names(inputs))
