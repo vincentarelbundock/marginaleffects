@@ -191,6 +191,12 @@ predictions <- function(
 ) {
     vcov <- sanitize_vcov_request(vcov)
 
+    # `vcov = "boot"` and other shorthands for `inferences()`
+    shorthand <- inferences_shorthand(vcov, model)
+    if (!is.null(shorthand)) {
+        return(shorthand)
+    }
+
     # init
     mfx <- marginaleffects_init(
         model = model,
@@ -213,10 +219,6 @@ predictions <- function(
         return(out)
     }
 
-    # inferences() dispatch
-    inferences_dispatch <- sanitize_inferences_method(vcov)
-    vcov <- inferences_dispatch$vcov
-    inferences_method <- inferences_dispatch$method
     unconditional <- inherits(vcov, "marginaleffects_vcov_unconditional")
     if (unconditional) {
         vcov <- sanitize_unconditional_vcov_request(vcov, mfx)
@@ -349,8 +351,7 @@ predictions <- function(
     conf_int <- (!isFALSE(vcov) || unconditional) &&
         ("std.error" %in% colnames(out) || !is.null(mfx@draws))
 
-    capture_replay <- identical(inferences_method, "simulation") ||
-        settings_equal("marginaleffects_capture_simulation_replay", TRUE)
+    capture_replay <- settings_equal("marginaleffects_capture_simulation_replay", TRUE)
     mfx <- simulation_replay_store(
         mfx,
         built$plan,
@@ -365,7 +366,6 @@ predictions <- function(
         transform = transform,
         equivalence = equivalence,
         class_name = "predictions",
-        inferences_method = inferences_method,
         drop_group = TRUE,
         conf_int = conf_int,
         pre_transform = linv,

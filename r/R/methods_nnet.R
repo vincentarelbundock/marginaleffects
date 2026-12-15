@@ -31,6 +31,44 @@ set_coef.multinom <- function(model, coefs, ...) {
 }
 
 
+#' @include get_vcov.R
+#' @rdname get_vcov
+#' @export
+get_vcov.multinom <- function(model, vcov = NULL, ...) {
+    out <- get_vcov.default(model, vcov = vcov, ...)
+    # `vcov.multinom()` inverts the Hessian with `MASS::ginv()`, whose relative
+    # tolerance drops directions when predictors are on very different scales
+    # (e.g., income in dollars). The matrix is then singular, and the standard
+    # errors are too small. `sandwich` estimators share the bread. A matrix
+    # supplied by the user is left alone.
+    if (!isTRUE(checkmate::check_matrix(vcov)) && multinom_vcov_is_singular(out)) {
+        warn_sprintf(paste(
+            "The variance-covariance matrix of this `nnet::multinom()` model is singular,",
+            "which usually means that predictors are on very different scales (e.g., income",
+            "in dollars): `vcov.multinom()` then drops some directions, and the standard",
+            "errors are too small. Rescale the predictors (e.g., income in thousands) and refit."
+        ))
+    }
+    out
+}
+
+
+# TRUE when `V`, rescaled to a unit diagonal, does not have full rank.
+multinom_vcov_is_singular <- function(V) {
+    if (!isTRUE(checkmate::check_matrix(V, min.rows = 1)) || nrow(V) != ncol(V)) {
+        return(FALSE)
+    }
+    d <- sqrt(abs(diag(V)))
+    if (!all(is.finite(d))) {
+        return(FALSE)
+    }
+    if (any(d <= 0)) {
+        return(TRUE)
+    }
+    qr(V / tcrossprod(d), tol = 1e-8)$rank < ncol(V)
+}
+
+
 #' @include get_coef.R
 #' @rdname get_coef
 #' @export
