@@ -24,8 +24,9 @@ comparison_fast_path_draws <- function(call, hi, lo, n_out) {
         v <- call$args[[arg]]
         if (!is.numeric(v) || is.object(v) || !is.null(dim(v)) ||
             !length(v) %in% c(1L, nrow(hi))) return(NULL)
+        if (arg == "w" && (length(v) != nrow(hi) || !all(is.finite(v)))) return(NULL)
     }
-    out <- fun(hi, lo, call$args$eps, call$args$x)
+    out <- fun(hi, lo, call$args$eps, call$args$x, call$args$w)
     dim(out) <- c(n_out, ncol(hi))
     if (anyNA(out)) {
         idx <- which(colSums(is.na(out)) > 0L)[[1]]

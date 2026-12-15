@@ -2,35 +2,54 @@ wmean <- function(x, w) {
     stats::weighted.mean(x, w)
 }
 
-# Compile ordinary functions with explicit formals. The plan uses the formals
-# to decide which predictions and arguments to supply. Nonlinear comparisons
-# operate on group means, whereas the others average the unit comparisons.
+# Match weighted.mean.default: zero-weight rows contribute nothing, even
+# when a prediction is missing or infinite. Each column holds one draw.
+comparison_col_wmean <- function(x, w) {
+    if (any(w == 0)) {
+        x <- x[w != 0, , drop = FALSE]
+        w <- w[w != 0]
+    }
+    colSums(x * w) / sum(w)
+}
+
+# Compile the same arithmetic for point estimates and draw matrices. A
+# reduction either applies to each input or to the completed comparison.
 comparison_spec <- function(fun, label, nonlinear = FALSE, avg_label = label,
-                            avg = NULL, avgwts = NULL, keep_layout = NULL) {
-    average <- function(weighted) {
+                            inputs = alist(hi = hi, lo = lo), keep_layout = NULL) {
+    compile <- function(reducer = NULL, weighted = FALSE) {
         reduce <- function(expr) {
-            if (weighted) call("wmean", expr, quote(w)) else call("mean", expr)
+            if (is.null(reducer)) return(expr)
+            if (weighted) call(reducer, expr, quote(w)) else call(reducer, expr)
         }
         if (weighted) formals(fun) <- c(formals(fun), alist(w = ))
         if (nonlinear) {
-            inputs <- list(hi = reduce(quote(hi)), lo = reduce(quote(lo)))
-            body(fun) <- do.call(substitute, list(body(fun), inputs))
+            body(fun) <- do.call(substitute, list(body(fun), lapply(inputs, reduce)))
         } else {
             body(fun) <- reduce(body(fun))
         }
         fun
     }
-    avg_entry <- function(fn) {
-        list(
-            fun = fn, label = avg_label,
-            reduction = if (nonlinear) "inputs" else "outputs",
-            keep_layout = keep_layout
+    variant <- function(point = NULL, draw = NULL, weighted = FALSE) {
+        unit <- is.null(point)
+        fn <- compile(point, weighted)
+        arguments <- names(formals(fn))
+        entry <- list(
+            fun = fn, arguments = arguments, label = if (unit) label else avg_label,
+            reduction = if (unit) "unit" else if (nonlinear) "inputs" else "outputs"
         )
+        if (unit) entry$nonlinear <- nonlinear else entry$keep_layout <- keep_layout
+        if (all(arguments %in% c("hi", "lo", "eps", "x", "w"))) {
+            entry$draw_args <- setdiff(arguments, c("hi", "lo"))
+            matrix_fun <- compile(draw, weighted)
+            formals(matrix_fun) <- alist(hi = , lo = , eps = , x = , w = )
+            entry$draw_fun <- matrix_fun
+        }
+        entry
     }
     list(
-        unit = list(fun = fun, label = label, reduction = "unit", nonlinear = nonlinear),
-        avg = avg_entry(if (is.null(avg)) average(FALSE) else avg),
-        avgwts = avg_entry(if (is.null(avgwts)) average(TRUE) else avgwts)
+        unit = variant(),
+        avg = variant("mean", "colMeans"),
+        avgwts = variant("wmean", "comparison_col_wmean", weighted = TRUE)
     )
 }
 
@@ -40,26 +59,11 @@ comparison_family <- function(...) {
     variants <- function(variant, suffix = variant) {
         out <- Map(function(spec, key) {
             entry <- spec[[variant]]
-            entry$arguments <- names(formals(entry$fun))
             # Slopes of categorical variables are discrete differences.
             categorical <- if ("eps" %in% entry$arguments) "difference" else key
             entry$categorical <- paste0(categorical, suffix)
             entry$average <- paste0(key, "avg")
             entry$weighted <- paste0(key, "avgwts")
-
-            # Each draw is a column. Rowwise arithmetic works unchanged,
-            # and a group mean reduces each column independently.
-            if (all(entry$arguments %in% c("hi", "lo", "eps", "x"))) {
-                entry$draw_args <- setdiff(entry$arguments, c("hi", "lo"))
-                fun <- entry$fun
-                if (entry$reduction != "unit") {
-                    body(fun) <- do.call(substitute, list(body(fun), list(mean = quote(colMeans))))
-                }
-                # A uniform signature lets the matrix evaluator pass row
-                # arguments lazily, including those unused by this family.
-                formals(fun) <- alist(hi = , lo = , eps = , x = )
-                entry$draw_fun <- fun
-            }
             entry
         }, specs, names(specs))
         names(out) <- paste0(names(specs), suffix)
@@ -94,9 +98,8 @@ comparison_registry <- c(
     )),
     # Preserve subtraction before averaging for lift.
     comparison_family(lift = comparison_spec(
-        function(hi, lo) (hi - lo) / lo, "lift(%s, %s)", nonlinear = TRUE,
-        avg = function(hi, lo) mean(hi - lo) / mean(lo),
-        avgwts = function(hi, lo, w) wmean(hi - lo, w) / wmean(lo, w)
+        function(hi, lo) hi / lo, "lift(%s, %s)", nonlinear = TRUE,
+        inputs = alist(hi = (hi - lo), lo = lo)
     )),
     comparison_family(expdydx = comparison_spec(
         function(hi, lo, eps) (exp(hi) - exp(lo)) / eps, "d exp(Y)/dX"
