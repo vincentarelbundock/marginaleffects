@@ -18,13 +18,14 @@ comparison_fast_path_draws <- function(call, hi, lo, n_out) {
     expected <- if (entry$reduction == "unit") call$n else 1L
     if (n_out != expected) return(NULL)
 
-    if ("eps" %in% entry$arguments) {
-        eps <- call$args$eps
-        if (!length(eps) %in% c(1L, nrow(hi))) return(NULL)
-        out <- fun(hi, lo, eps)
-    } else {
-        out <- fun(hi, lo)
+    # Plain row vectors recycle down each column. Leave class-specific
+    # arithmetic and irregular lengths to the per-draw evaluator.
+    for (arg in entry$draw_args) {
+        v <- call$args[[arg]]
+        if (!is.numeric(v) || is.object(v) || !is.null(dim(v)) ||
+            !length(v) %in% c(1L, nrow(hi))) return(NULL)
     }
+    out <- fun(hi, lo, call$args$eps, call$args$x)
     dim(out) <- c(n_out, ncol(hi))
     if (anyNA(out)) {
         idx <- which(colSums(is.na(out)) > 0L)[[1]]

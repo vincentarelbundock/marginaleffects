@@ -49,11 +49,15 @@ comparison_family <- function(...) {
 
             # Each draw is a column. Rowwise arithmetic works unchanged,
             # and a group mean reduces each column independently.
-            if (all(entry$arguments %in% c("hi", "lo", "eps"))) {
+            if (all(entry$arguments %in% c("hi", "lo", "eps", "x"))) {
+                entry$draw_args <- setdiff(entry$arguments, c("hi", "lo"))
                 fun <- entry$fun
                 if (entry$reduction != "unit") {
                     body(fun) <- do.call(substitute, list(body(fun), list(mean = quote(colMeans))))
                 }
+                # A uniform signature lets the matrix evaluator pass row
+                # arguments lazily, including those unused by this family.
+                formals(fun) <- alist(hi = , lo = , eps = , x = )
                 entry$draw_fun <- fun
             }
             entry
@@ -107,56 +111,30 @@ comparison_public_keys <- comparison_keys(function(x) !"w" %in% x$arguments)
 comparison_elasticity_keys <- comparison_keys(function(x) any(c("x", "y") %in% x$arguments))
 comparison_gradient_excluded <- comparison_keys(function(x) "y" %in% x$arguments)
 
-# Exact derivatives of the built-in comparison functions.
-#
-# Every entry mirrors one closed-form definition in
-# `comparison_function_dict` directly above, differentiated by hand with
-# respect to the `hi` and `lo` prediction vectors. The two tables sit in one
-# file so that a shorthand cannot be added or edited here without its
-# derivative in view; R/inst/tinytest/test-comparison-registry.R asserts that
-# they stay in step. Closed forms carry no step size, no structural
-# assumption, and no verification burden: they are correct wherever they are
-# finite, and where they are not finite the caller's finiteness check rejects
-# the group and the estimand falls back to the numeric path.
-#
-# Only recorded built-ins are differentiated. A user-supplied comparison
-# closure is arbitrary code, and no finite set of probe evaluations can prove
-# structural facts about arbitrary code -- a function built to agree with the
-# probes and disagree elsewhere defeats any such scheme. Unknown keys
-# therefore return NULL and keep the whole estimand on the numeric
-# whole-pipeline path.
-#
-# `eyex` and `eydx` never reach this table because their `y` formal marks
-# their groups `uses_y`, which disqualifies the analytic path upstream.
+# One closed form per family. The chain rule supplies the normalized
+# weights for either reduction, but only input reductions change the
+# point at which the derivative is evaluated. Unknown comparisons and
+# elasticities requiring a baseline prediction use numerical derivatives.
 comparison_gradient_exact <- function(fun_key, hi, lo, args) {
   n <- length(hi)
 
-  # The derivative of an input is one for a row, or its normalized
-  # weight when differentiating a mean.
   entry <- comparison_registry[[fun_key]]
   if (is.null(entry)) return(NULL)
-  reduction <- entry$reduction
   arguments <- entry$arguments
+  unit <- entry$reduction == "unit"
   a <- 1
-  if (reduction != "unit") {
-    if ("w" %in% arguments) {
-      w <- args[["w"]]
-      if (
-        !is.numeric(w) || length(w) != n || !all(is.finite(w)) || sum(w) == 0
-      ) {
-        return(NULL)
-      }
-      a <- w / sum(w)
-    } else {
-      a <- rep.int(1 / n, n)
-    }
-
-    # Ratios and odds transform the means. Slopes average the transformed
-    # values, so their derivatives still use the original predictions.
-    if (reduction == "inputs") {
-      hi <- sum(a * hi)
-      lo <- sum(a * lo)
-    }
+  if ("w" %in% arguments) {
+    w <- args[["w"]]
+    if (!is.numeric(w) || length(w) != n || !all(is.finite(w))) return(NULL)
+    total <- sum(w)
+    if (total == 0) return(NULL)
+    a <- w / total
+  } else if (!unit) {
+    a <- rep.int(1 / n, n)
+  }
+  if (entry$reduction == "inputs") {
+    hi <- sum(a * hi)
+    lo <- sum(a * lo)
   }
 
   if ("eps" %in% arguments) {
@@ -171,20 +149,14 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
 
   # Differences and linear slopes have opposite partial derivatives.
   opposite <- function(d) {
-    if (reduction == "unit") d <- rep_len(d, n)
+    if (unit) d <- rep_len(d, n)
     list(hi = d, lo = -d)
   }
 
   switch(fun_key,
-    difference = ,
-    differenceavg = ,
-    differenceavgwts = opposite(a),
-    dydx = ,
-    dydxavg = ,
-    dydxavgwts = opposite(a / eps),
-    dyex = ,
-    dyexavg = ,
-    dyexavgwts = {
+    difference = , differenceavg = , differenceavgwts = opposite(a),
+    dydx = , dydxavg = , dydxavgwts = opposite(a / eps),
+    dyex = , dyexavg = , dyexavgwts = {
       x <- args[["x"]]
       if (!is.numeric(x) || !length(x) %in% c(1L, n)) {
         return(NULL)
@@ -192,21 +164,11 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
       opposite(a * x / eps)
     },
     # Lift is a ratio minus one and therefore has the same derivative.
-    ratio = ,
-    lift = ,
-    ratioavg = ,
-    ratioavgwts = ,
-    liftavg = ,
-    liftavgwts = list(hi = a / lo, lo = -a * hi / lo^2),
-    lnratio = ,
-    lnratioavg = ,
-    lnratioavgwts = list(hi = a / hi, lo = -a / lo),
-    lnor = ,
-    lnoravg = ,
-    lnoravgwts = list(hi = a / (hi * (1 - hi)), lo = -a / (lo * (1 - lo))),
-    expdydx = ,
-    expdydxavg = ,
-    expdydxavgwts = list(hi = a * exp(hi) / eps, lo = -a * exp(lo) / eps),
+    ratio = , ratioavg = , ratioavgwts = ,
+    lift = , liftavg = , liftavgwts = list(hi = a / lo, lo = -a * hi / lo^2),
+    lnratio = , lnratioavg = , lnratioavgwts = list(hi = a / hi, lo = -a / lo),
+    lnor = , lnoravg = , lnoravgwts = list(hi = a / (hi * (1 - hi)), lo = -a / (lo * (1 - lo))),
+    expdydx = , expdydxavg = , expdydxavgwts = list(hi = a * exp(hi) / eps, lo = -a * exp(lo) / eps),
     NULL
   )
 }
