@@ -88,34 +88,13 @@ get_predict.svyglm <- function(
     ndraws = NULL,
     se.fit = FALSE,
     ...) {
-    estimate <- stats::predict(
-        model,
-        newdata = newdata,
-        type = type,
-        se.fit = se.fit
-    )
+    # predict.svyglm() ignores offsets, and rebuilds data-dependent bases such
+    # as splines::ns(), poly(), and scale() from `newdata` instead of using the
+    # basis of the fitted model. predict.glm() uses the fitted terms.
+    estimate <- stats::predict.glm(model, newdata = newdata, type = type)
     out <- data.frame(estimate = as.numeric(estimate))
     row.names(out) <- NULL
     return(out)
-}
-
-
-#' @rdname get_model_matrix
-#' @export
-get_model_matrix.svyglm <- function(model, newdata, mfx = NULL) {
-    # Match predict.svyglm() exactly. In particular, terms(formula(model))
-    # differs from terms(model) for data-dependent bases such as splines.
-    tt <- stats::delete.response(stats::terms(stats::formula(model)))
-    mf <- stats::model.frame(
-        tt,
-        data = newdata,
-        xlev = model$xlevels
-    )
-    stats::model.matrix(
-        tt,
-        mf,
-        contrasts.arg = model$contrasts
-    )
 }
 
 
@@ -152,3 +131,28 @@ sanitize_model_specific.svyolr <- function(
 #' @rdname sanitize_model_specific
 #' @export
 sanitize_model_specific.svyglm <- sanitize_model_specific.svyolr
+
+
+# insight::get_data() can take the data of svyglm models from the model frame,
+# where `z` is the first column of `splines::ns(z, 3)` or the values of `I(z^2)`.
+# The survey design holds the original variables. Keep the other columns which
+# insight found, such as weights.
+restore_survey_variables <- function(model, modeldata) {
+    if (!isTRUE(class(model)[1] %in% c("svyglm", "svrepglm"))) {
+        return(modeldata)
+    }
+    dat <- model[["survey.design"]][["variables"]]
+    frame <- tryCatch(stats::model.frame(model), error = function(e) NULL)
+    if (!is.data.frame(dat) || !is.data.frame(frame)) {
+        return(modeldata)
+    }
+    idx <- match(row.names(frame), row.names(dat))
+    cols <- union(colnames(modeldata), all.vars(stats::terms(model)))
+    cols <- intersect(cols, colnames(dat))
+    if (anyNA(idx) || length(cols) == 0) {
+        return(modeldata)
+    }
+    out <- as.data.frame(dat)[idx, cols, drop = FALSE]
+    out[["(weights)"]] <- frame[["(weights)"]]
+    out
+}
