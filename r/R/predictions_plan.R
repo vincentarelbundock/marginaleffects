@@ -72,10 +72,6 @@ prediction_plan_build <- function(
 
     draws <- attr(out, "posterior_draws")
     raw_estimate <- out[["estimate"]]
-    # Posterior draws (n_pred x ndraws) are replayed through the same plan
-    # as the point estimates, including the `keep` step which drops padding.
-    raw_draws <- draws
-
     keep <- NULL
     if ("rowid" %in% colnames(out)) {
         idx_keep <- out$rowid > 0
@@ -112,50 +108,10 @@ prediction_plan_build <- function(
 
     by <- sanitize_by(mfx, by, out = out, implicit = "group")
 
-    prediction_plan_record(
-        out = out,
-        raw_estimate = raw_estimate,
-        raw_draws = raw_draws,
-        linear_predictor = linear_predictor,
-        model_matrix_used = model_matrix_used,
-        keep = keep,
-        newdata = newdata,
-        type = type,
-        mfx = mfx,
-        dots = dots,
-        by = by,
-        hypothesis = hypothesis,
-        verbose = verbose,
-        ...
-    )
-}
-
-
-# Record the prediction plan on point estimates, then push posterior draws
-# (when the model supplies them) through the very same stages. There is a
-# single plan for point estimates and Bayesian draws.
-prediction_plan_record <- function(
-    out,
-    raw_estimate,
-    raw_draws,
-    linear_predictor,
-    model_matrix_used,
-    keep,
-    newdata,
-    type,
-    mfx,
-    dots,
-    by = NULL,
-    hypothesis = NULL,
-    verbose = TRUE,
-    ...) {
     data.table::setattr(out, "posterior_draws", NULL)
-    draws <- if (is.null(raw_draws) || is.null(keep)) {
-        raw_draws
-    } else {
-        raw_draws[keep, , drop = FALSE]
-    }
-
+    # A metadata join should preserve the unpadded prediction order.
+    pred <- if (is.null(keep)) raw_estimate else raw_estimate[keep]
+    aligned <- identical(pred, out[["estimate"]])
     agg <- record_plan_aggregation(
         out,
         newdata = newdata,
@@ -163,24 +119,6 @@ prediction_plan_record <- function(
         verbose = verbose,
         ...
     )
-    out <- agg$out
-    tmp <- plan_draws_aggregate(out, draws, agg$agg)
-    out <- tmp$out
-    draws <- tmp$draws
-
-    plan_draws_check_hypothesis(hypothesis, draws)
-    hyp <- hypothesis_compile(
-        hypothesis,
-        out,
-        by = by,
-        newdata = newdata,
-        mfx = mfx
-    )
-    out <- hyp$cmp
-    tmp <- plan_draws_hypothesis(out, draws, hyp$hyp, hypothesis)
-    out <- tmp$out
-    draws <- tmp$draws
-
     plan <- list(
         kind = "predictions",
         n_pred = length(raw_estimate),
@@ -195,21 +133,9 @@ prediction_plan_record <- function(
         ),
         keep = keep,
         agg = agg$agg,
-        hyp = hyp$hyp,
-        has_na = anyNA(if (is.null(keep)) raw_estimate else raw_estimate[keep])
+        has_na = anyNA(pred)
     )
-
-    if (!is.null(draws)) {
-        # Posterior draws carry their own uncertainty: no delta method, no
-        # simulation replay, so the plan is not exported.
-        attr(out, "posterior_draws") <- draws
-        return(list(cmp = out, plan = NULL))
-    }
-
-    baseline <- prediction_plan_apply(plan, raw_estimate)
-    validate_plan_replay("prediction", baseline, out[["estimate"]])
-
-    list(cmp = out, plan = plan)
+    plan_complete(plan, agg$out, draws, hypothesis, by, newdata, mfx, aligned)
 }
 
 

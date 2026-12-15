@@ -325,13 +325,7 @@ comparison_plan_predict <- function(.plan, model_perturbed, ...) {
 # Apply one comparison-plan group's function to its slice of `hi`, `lo`, and
 # (optionally) `y`, checking that the output has the planned length.
 comparison_plan_group_eval <- function(g, hi, lo, y) {
-    args <- g$args
-    args$hi <- hi[g$idx]
-    args$lo <- lo[g$idx]
-    if (isTRUE(g$uses_y)) {
-        args$y <- y[g$idx]
-    }
-    con <- do_call(g$fun, args)
+    con <- comparison_eval(g, hi[g$idx], lo[g$idx], y[g$idx])
     if (length(con) != length(g$out_idx)) {
         stop_sprintf("Internal error: comparison plan group changed shape.")
     }

@@ -223,13 +223,39 @@ plan_draws_center <- function(draws, how = c("median", "option", "collapse")) {
 }
 
 
-plan_draws_aggregate <- function(out, draws, agg) {
-    if (is.null(draws) || is.null(agg)) {
-        return(list(out = out, draws = draws))
+# Finish both plan kinds after recording aggregation on point estimates.
+plan_complete <- function(plan, out, draws, hypothesis, by, newdata, mfx, aligned, y = NULL) {
+    if (!is.null(draws) && !is.null(plan$agg)) {
+        draws <- apply_plan_aggregation(plan$agg, draws)
+        out[, estimate := plan_draws_center(draws, "collapse")]
     }
-    draws <- apply_plan_aggregation(agg, draws)
-    out[, estimate := plan_draws_center(draws, "collapse")]
-    list(out = out, draws = draws)
+
+    plan_draws_check_hypothesis(hypothesis, draws)
+    hyp <- hypothesis_compile(hypothesis, out, by = by, newdata = newdata, mfx = mfx)
+    out <- hyp$cmp
+    plan$hyp <- hyp$hyp
+
+    if (!is.null(draws)) {
+        # Draws carry their own uncertainty, so the plan is not exported.
+        tmp <- plan_draws_hypothesis(out, draws, hyp$hyp, hypothesis)
+        out <- tmp$out
+        attr(out, "posterior_draws") <- tmp$draws
+        return(list(cmp = out, plan = NULL))
+    }
+
+    # Built-ins already used the replay arithmetic and recorded row mapping.
+    # Retain the end-to-end guard for custom functions, uncertain alignment
+    # and non-matrix hypotheses (which can invoke arbitrary functions).
+    if (!aligned || (!is.null(hyp$hyp) && !identical(hyp$hyp$source, "matrix"))) {
+        if (identical(plan$kind, "predictions")) {
+            baseline <- prediction_plan_apply(plan, plan$baseline_prediction)
+            validate_plan_replay("prediction", baseline, out[["estimate"]])
+        } else {
+            baseline <- comparison_plan_apply(plan, plan$baseline_hi, plan$baseline_lo, y)
+            validate_plan_replay("comparison", baseline, out[["estimate"]])
+        }
+    }
+    list(cmp = out, plan = plan)
 }
 
 

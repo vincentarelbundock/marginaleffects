@@ -103,15 +103,21 @@ comparison_call_value <- function(call, hi, lo, y) {
         return(numeric(0))
     }
 
+    con <- try(comparison_eval(call, hi, lo, y), silent = TRUE)
+    comparison_validate_result(con, call$n)
+    con
+}
+
+
+# Replay checks the recorded shape but lets errors from perturbed inputs propagate.
+comparison_eval <- function(call, hi, lo, y) {
     value_args <- call$args
     value_args$hi <- hi
     value_args$lo <- lo
     if (isTRUE(call$uses_y)) {
         value_args$y <- y
     }
-    con <- try(do_call(call$fun, value_args), silent = TRUE)
-    comparison_validate_result(con, call$n)
-    con
+    do_call(call$fun, value_args)
 }
 
 
@@ -447,6 +453,13 @@ comparison_plan_build <- function(
         point = point,
         preserve_order = !is.null(point)
     )
+    # Group recording and replay share the input mapping and evaluator.
+    # Verify that joining grouping metadata preserved the raw predictions.
+    builtin <- function(v) isTRUE(v[["fun_key"]] %in% names(comparison_function_dict))
+    aligned <- !custom_fun && all(vapply(variables, builtin, logical(1))) &&
+        identical(out[["predicted_hi"]], pred_hi[["estimate"]]) &&
+        identical(out[["predicted_lo"]], pred_lo[["estimate"]]) &&
+        (is.null(pred_or) || identical(out[["predicted"]], pred_or[["estimate"]]))
     out <- built$out
     plan <- built$plan
 
@@ -470,9 +483,6 @@ comparison_plan_build <- function(
         )
         out <- agg$out
         plan$agg <- agg$agg
-        tmp <- plan_draws_aggregate(out, draws, agg$agg)
-        out <- tmp$out
-        draws <- tmp$draws
     }
 
     if (
@@ -499,35 +509,9 @@ comparison_plan_build <- function(
         }
     }
 
-    plan_draws_check_hypothesis(hypothesis, draws)
-    hyp <- hypothesis_compile(
-        hypothesis,
-        out,
-        by = by,
-        newdata = original,
-        mfx = mfx
+    plan_complete(plan, out, draws, hypothesis, by, original, mfx, aligned,
+        y = pred_or[["estimate"]]
     )
-    out <- hyp$cmp
-    plan$hyp <- hyp$hyp
-
-    if (!is.null(draws)) {
-        tmp <- plan_draws_hypothesis(out, draws, hyp$hyp, hypothesis)
-        out <- tmp$out
-        attr(out, "posterior_draws") <- tmp$draws
-        # Posterior draws carry their own uncertainty: no delta method, no
-        # simulation replay, so the plan is not exported.
-        return(list(cmp = out, plan = NULL))
-    }
-
-    baseline <- comparison_plan_apply(
-        plan,
-        pred_hi[["estimate"]],
-        pred_lo[["estimate"]],
-        if (!is.null(pred_or)) pred_or[["estimate"]] else NULL
-    )
-    validate_plan_replay("comparison", baseline, out[["estimate"]])
-
-    list(cmp = out, plan = plan)
 }
 
 
