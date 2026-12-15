@@ -314,7 +314,7 @@ simulation_replay_store <- function(mfx, plan, transforms = list(), enabled = FA
             plan$predict_args$lo <- add_model_matrix_attribute_data(mfx, plan$predict_args$lo)
         }
         if (
-            isTRUE(plan$need_y) &&
+            plan_needs_y(plan) &&
                 is.null(attr(plan$predict_args$original, "marginaleffects_model_matrix"))
         ) {
             plan$predict_args$original <- add_model_matrix_attribute_data(

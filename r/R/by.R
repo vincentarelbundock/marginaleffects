@@ -100,6 +100,8 @@ plan_group_rows <- function(data, keys, preserve_order = FALSE) {
     } else {
         eval(substitute(data[, list(list(.I)), keyby = B], list(B = keys)))
     }
-    rows <- groups[[length(keys) + 1L]]
-    list(rows = rows, labels = groups[, seq_along(keys), with = FALSE])
+    index <- length(keys) + 1L
+    rows <- groups[[index]]
+    data.table::set(groups, j = index, value = NULL)
+    list(rows = rows, labels = groups)
 }

@@ -485,7 +485,7 @@ compute_analytic_plan_jacobian <- function(
       }
 
       # Plans saved before the derivative strategy was recorded use kind.
-      if (identical(plan$derivative, "numeric")) return(NULL)
+      if (identical(plan$derivative, "numeric") || isTRUE(plan$has_na)) return(NULL)
       is_comparison <- if (is.null(plan$derivative)) identical(plan$kind, "comparisons") else
         identical(plan$derivative, "contrast")
       if (is_comparison) {
@@ -504,8 +504,6 @@ compute_analytic_plan_jacobian <- function(
           direct_difference <- direct_difference && identical(key, "difference") &&
             length(g$idx) == length(g$out_idx)
         }
-      } else {
-        if (isTRUE(plan$has_na)) return(NULL)
       }
       grids <- plan_grids(plan)
       grids$or <- NULL
@@ -519,10 +517,12 @@ compute_analytic_plan_jacobian <- function(
       }
 
       # Keep each inverse-link derivative as a vector until aggregation.
+      # Earlier plans always stored eta and carried a separate reuse flag.
+      reuse <- plan$model_matrix_used %||% !is.null(plan$eta)
       scales <- Map(function(X, key) {
         jacobian_analytic_scale(
           X, beta, plan$baseline[[key]], plan$eta[[key]],
-          plan$model_matrix_used, response_scale, family
+          reuse, response_scale, family
         )
       }, matrices, names(matrices))
       values <- lapply(scales, `[[`, "pred")

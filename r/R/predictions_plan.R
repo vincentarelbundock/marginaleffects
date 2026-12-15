@@ -81,7 +81,7 @@ align_prediction_rows <- function(plan, frames, newdata, request, draws) {
     data.table::setattr(out, "posterior_draws", NULL)
     plan$keep <- tmp$keep
     pred <- plan_evaluate(plan, plan$baseline)
-    plan$has_na <- anyNA(pred)
+    if (anyNA(pred)) plan$derivative <- "numeric"
     list(out = out, plan = plan, by = by, aggregate = TRUE, aligned = identical(pred, out[["estimate"]]))
 }
 

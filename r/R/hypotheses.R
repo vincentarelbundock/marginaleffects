@@ -180,8 +180,6 @@ hypotheses <- function(
         stop_unconditional("hypotheses")
     }
 
-    # Early returns for special cases - removed mice check, moved later
-
     # Issue #1803: raw Bayesian models returned posterior medians without
     # uncertainty (or one row per draw), and `equivalence` silently used the
     # frequentist test. Applying hypotheses to posterior draws of the

@@ -143,8 +143,7 @@ compile_estimand <- function(kind, variables, cross = FALSE) {
         return(list(
             kind = kind, variables = variables, inputs = plan_inputs(kind, FALSE),
             intervene = prediction_interventions, align = align_prediction_rows, keys = "rowid",
-            evaluate = identity_estimate, derivative = "identity",
-            custom = FALSE
+            evaluate = identity_estimate, derivative = "identity"
         ))
     }
 
@@ -190,23 +189,25 @@ build_estimation_plan <- function(request, model, newdata, grids) {
         variables = spec$variables,
         inputs = spec$inputs,
         derivative = spec$derivative, evaluate = spec$evaluate,
-        predict_args = c(list(type = type, dots = dots), grids),
-        need_y = "or" %in% names(spec$inputs)
+        predict_args = c(list(type = type, dots = dots), grids)
     )
 
     frames <- predict_inputs(model, plan_grids(plan, initial = TRUE), type, dots)
     # Capture diagnostics before padding, joins or grouping.
     plan$baseline <- lapply(frames, `[[`, "estimate")
     plan$n_pred <- length(plan$baseline[[1L]])
-    plan$eta <- lapply(frames, attr, which = "marginaleffects_linear_predictor")
-    used_matrix <- function(x) isTRUE(attr(x, "marginaleffects_model_matrix_used"))
-    # Only the primary inputs participate in the analytic shortcut.
-    primary <- frames[names(frames) != "or"]
-    plan$model_matrix_used <- all(vapply(primary, used_matrix, logical(1)))
-
     # Capture draws before alignment can remove attributes by reference.
     draws <- if (!is.null(attr(frames[[1L]], "posterior_draws"))) {
         lapply(frames, attr, which = "posterior_draws")
+    }
+    # Only primary inputs evaluated with the model matrix can supply
+    # cached linear predictors for the analytic derivative.
+    if (is.null(draws) && plan$derivative != "numeric") {
+        primary <- frames[names(frames) != "or"]
+        used_matrix <- function(x) isTRUE(attr(x, "marginaleffects_model_matrix_used"))
+        if (all(vapply(primary, used_matrix, logical(1)))) {
+            plan$eta <- lapply(primary, attr, which = "marginaleffects_linear_predictor")
+        }
     }
     rows <- spec$align(plan, frames, newdata, request, draws)
     plan <- rows$plan
@@ -222,7 +223,7 @@ build_estimation_plan <- function(request, model, newdata, grids) {
     }
     original <- grids$original
     if (is.null(hypothesis) && length(rows$extra_cols)) {
-        out <- restore_comparison_columns(out, original, rows$extra_cols, plan$need_y)
+        out <- restore_comparison_columns(out, original, rows$extra_cols, plan_needs_y(plan))
     }
     plan_complete(plan, out, draws, hypothesis, rows$by,
         original %||% newdata, request$grid_vars, rows$aligned && !isTRUE(spec$custom))
@@ -246,6 +247,13 @@ predict_inputs <- function(model, grids, type, dots, replay = FALSE) {
         out <- do_call(predict_fun, args)
         if (replay) out[["estimate"]] else out
     })
+}
+
+
+# Older plans recorded the original prediction as a separate flag.
+plan_needs_y <- function(plan) {
+    if (is.null(plan$inputs)) return(isTRUE(plan$need_y))
+    "or" %in% names(plan$inputs)
 }
 
 

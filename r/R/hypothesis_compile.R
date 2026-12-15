@@ -179,10 +179,7 @@ hypothesis_expression_coefficients <- function(expr, labels, idx, n_estimates) {
 #             derivative of the stage is exactly H.
 #   pullback  optional: structured exact pullback for dense linear shortcuts.
 #
-# The displayed estimates are `apply()` of the estimates the stage was
-# compiled against (see `hypothesis_frame()`), the plan replay calls the same
-# `apply()` to differentiate, and the plan applies the same stage to
-# posterior draws (see `apply_plan_hypothesis()`). There is no second implementation for the results to drift from.
+# The display, replay, and posterior draws share this compiled stage.
 hypothesis_compile <- function(
     hypothesis,
     cmp_skeleton,
@@ -219,7 +216,8 @@ hypothesis_compile <- function(
         # is the displayed result.
         cmp <- hyp$template
     } else {
-        cmp <- hypothesis_frame(hyp, hyp$apply(cmp_skeleton[["estimate"]]))
+        cmp <- data.table::copy(hyp$template)
+        cmp[["estimate"]] <- hyp$apply(cmp_skeleton[["estimate"]])
     }
     list(cmp = cmp, hyp = hyp)
 }
@@ -241,15 +239,6 @@ hypothesis_check_deprecated <- function(hypothesis) {
         stop(msg, call. = FALSE)
     }
     invisible(NULL)
-}
-
-
-# The output rows of a compiled stage for a given vector of hypothesis
-# estimates: the label template with the estimates filled in.
-hypothesis_frame <- function(hyp, estimate) {
-    out <- data.table::copy(hyp$template)
-    out[["estimate"]] <- estimate
-    out
 }
 
 

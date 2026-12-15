@@ -72,7 +72,7 @@ comparison_plan_record_groups <- function(
         out_rows[[j]] <- if (call$scalar) rows[1L] else rows
         out_wts[[j]] <- if (call$scalar) sum(group_wts) else group_wts
         estimates[[j]] <- call$value
-        call$value <- NULL
+        call[c("value", "n")] <- NULL
         call$idx <- source_rows
         call$out_idx <- if (call$scalar) n_comp + 1L else seq.int(n_comp + 1L, n_comp + size)
         n_comp <- n_comp + size
@@ -119,13 +119,9 @@ comparison_plan_record_groups <- function(
     }
 
     if ("rowid_dedup" %in% colnames(out)) out[, rowid_dedup := NULL]
-    plan <- c(plan, list(
-        groups = plan_groups,
-        n_comp = n_comp,
-        keep = compose_rows(order_store, est_keep),
-        agg = NULL,
-        hyp = NULL
-    ))
+    plan$groups <- plan_groups
+    plan$n_comp <- n_comp
+    plan$keep <- compose_rows(order_store, est_keep)
     list(out = out, plan = plan)
 }
 
