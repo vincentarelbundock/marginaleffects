@@ -132,9 +132,6 @@ new_marginaleffects_internal <- function(
         }
     }
 
-    variable_class <- detect_variable_class(modeldata, model = model)
-    modeldata <- add_modeldata_rowid(modeldata)
-
     variable_names_response <- hush(insight::find_response(model,
         combine = TRUE, component = "all", flatten = TRUE))
 
@@ -145,6 +142,16 @@ new_marginaleffects_internal <- function(
     variable_names_wts <- hush(insight::find_weights(model))
 
     variable_names_predictors <- hush(insight::find_predictors(model, flatten = TRUE, verbose = FALSE))
+
+    # Ordinary lm/glm fits have no random effects. Reuse the names above
+    # for a single response. A cbind response needs its separate variables.
+    known <- NULL
+    if ((identical(class(model), "lm") || identical(class(model), c("glm", "lm"))) &&
+        is.symbol(model$terms[[2L]])) {
+        known <- c(variable_names_response, variable_names_predictors)
+    }
+    variable_class <- detect_variable_class(modeldata, model, known)
+    modeldata <- add_modeldata_rowid(modeldata)
 
     # Extract calling function from call
     calling_function <- extract_calling_function(call)

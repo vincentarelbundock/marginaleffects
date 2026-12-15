@@ -44,15 +44,17 @@ get_predict.lm <- function(
     newdata = get_modeldata(model),
     type = "response",
     ...) {
-    MM <- attr(newdata, "marginaleffects_model_matrix")
-    beta <- get_coef(model)
     # Issue #1803: an explicit `rankdeficient` request (R >= 4.3) is handled
     # by predict.lm(); the cached model matrix shortcut and the model matrix
     # retry would ignore it.
     if ("rankdeficient" %in% ...names()) {
         return(get_predict_rankdeficient(model, newdata, type, ...))
     }
-    if (!isTRUE(checkmate::check_matrix(MM)) || ncol(MM) != length(beta)) {
+    MM <- attr(newdata, "marginaleffects_model_matrix")
+    # Plain lm stores the full vector, including aliases, in matrix order.
+    # Subclasses can have their own coefficient layout.
+    beta <- if (identical(class(model), "lm")) model[["coefficients"]] else get_coef(model)
+    if (!is.matrix(MM) || ncol(MM) != length(beta)) {
         out <- try_linear_prediction(model = model, newdata = newdata, type = type, ...)
         if (!inherits(out, "error")) return(out)
         newdata <- model_matrix_retry(model, newdata, beta, out)

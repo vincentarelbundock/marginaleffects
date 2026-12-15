@@ -366,29 +366,22 @@ add_variables <- function(
 }
 
 
-detect_variable_class <- function(modeldata, model = NULL) {
+detect_variable_class <- function(modeldata, model = NULL, known = NULL) {
     if (is.null(modeldata)) {
         return(character())
     }
 
-    # this can be costly on large datasets, when only a portion of
-    # variables are used in the model
-    variables <- NULL
-    variables_list <- NULL
-    if (!is.null(model)) {
-        variables_list <- tryCatch(
+    clusters <- NULL
+    if (!is.null(model) && is.null(known)) {
+        vars <- tryCatch(
             insight::find_variables(model, flatten = FALSE, verbose = FALSE),
             error = function(e) NULL
         )
-        variables <- unlist(variables_list, use.names = FALSE)
-        # Always include all columns that are actually present in modeldata
-        # This ensures that variables used in 'by' arguments get properly classified
-        if (!is.null(variables)) {
-            variables <- union(variables, colnames(modeldata))
-        }
+        known <- unlist(vars, use.names = FALSE)
+        clusters <- c(vars[["cluster"]], hush(insight::find_random(model, flatten = TRUE)))
     }
-    if (is.null(variables)) variables <- colnames(modeldata)
-
+    # Include columns used for grouping even when absent from the formula.
+    variables <- union(known, colnames(modeldata))
     out <- modeldata
 
     cl <- NULL
@@ -446,14 +439,7 @@ detect_variable_class <- function(modeldata, model = NULL) {
         cl[f] <- "cluster"
     }
 
-    # random effects groups
-    re <- hush(insight::find_random(model, flatten = TRUE))
-    cl[names(cl) %in% re] <- "cluster"
-
-    # cluster variables reported by insight (e.g., fixest fixed effects via `|`)
-    if (!is.null(variables_list[["cluster"]])) {
-        cl[names(cl) %in% variables_list[["cluster"]]] <- "cluster"
-    }
+    cl[names(cl) %in% clusters] <- "cluster"
 
     return(cl)
 }
