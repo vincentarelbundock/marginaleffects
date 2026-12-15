@@ -67,15 +67,5 @@ get_predict.betareg <- function(model, newdata, type = "response", ...) {
     )
     args[["at"]] <- dots[["at"]]
     out <- do_call(stats::predict, args)
-    out <- data.table(estimate = out)
-    out <- add_rowid(out, newdata)
-    return(out)
-}
-
-
-#' @rdname sanitize_model_specific
-#' @export
-sanitize_model_specific.betareg <- function(model, ...) {
-    insight::check_if_installed("insight", minimum_version = "0.17.1")
-    return(model)
+    prediction_table(out)
 }

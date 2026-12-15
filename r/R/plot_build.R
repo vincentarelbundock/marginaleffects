@@ -1,3 +1,64 @@
+# Capture calls in the public frame so inline grids can use the fitted model.
+plot_prepare <- function(model, condition, by, newdata, wts, vcov, ...,
+                         .kind, .scall, .variables = NULL) {
+    if (inherits(model, c("mira", "amest"))) {
+        stop_sprintf(
+            "This function does not support multiple imputation. Call `%s()` or `avg_%s()` instead. These functions return easy to plot data frames.",
+            .kind, .kind
+        )
+    }
+    call <- construct_call(model, .kind, env = parent.frame())
+    model <- sanitize_model(model, call = call, newdata = newdata, wts = wts, vcov = vcov, by = by, ...)
+    mfx <- new_marginaleffects_internal(call = call, model = model)
+    newdata <- sanitize_newdata_call(.scall, newdata, mfx = mfx, by = by)
+    if (!isFALSE(wts) && is.null(by)) {
+        stop_sprintf("The `wts` argument requires a `by` argument.")
+    }
+    contrast <- identical(.kind, "comparisons")
+    checkmate::assert_character(by, null.ok = TRUE, max.len = if (contrast) 3 else 4,
+        min.len = 1, names = "unnamed")
+    if (is.null(condition) == is.null(by)) {
+        stop_sprintf("One of the `condition` and `by` arguments must be supplied, but not both.")
+    }
+    if (contrast) {
+        checkmate::assert(
+            checkmate::check_character(.variables, names = "unnamed"),
+            checkmate::check_list(.variables, names = "unique"),
+            .var.name = "variables"
+        )
+    }
+
+    # Learners without recoverable training data rely on the supplied frame.
+    if (is.null(mfx@modeldata) || nrow(mfx@modeldata) == 0) mfx@modeldata <- newdata
+    if (!is.null(condition)) {
+        condition <- sanitize_condition(mfx, condition)
+        newdata <- condition$newdata
+    } else {
+        newdata <- sanitize_newdata(mfx = mfx, newdata = newdata, by = by, wts = wts)
+        if (is.null(mfx@modeldata)) mfx@modeldata <- newdata
+    }
+    list(mfx = mfx, newdata = newdata, by = by %||% FALSE, condition = condition)
+}
+
+
+plot_finish <- function(dat, setup, draw, rug, gray, label, dv = NULL, points = 0, transform = NULL) {
+    axes <- names(setup$condition$condition) %||% setup$by
+    x <- axes[[1L]]
+    color <- hush(axes[[2L]])
+    facet1 <- hush(axes[[3L]])
+    facet2 <- hush(axes[[4L]])
+    x_values <- dat[[x]]
+    dat <- plot_preprocess(dat, x, color, facet1, facet2, setup$condition, setup$mfx)
+    attr(dat$estimate, "label") <- label
+    if (isFALSE(draw)) return(as.data.frame(dat))
+
+    insight::check_if_installed("ggplot2", minimum_version = "4.0.0")
+    plot_build(dat, x, color, facet1, facet2, x_values = x_values, dv = dv, points = points,
+        rug = rug, gray = gray, mfx = setup$mfx, transform = transform,
+        type = if (!is.null(dv)) tryCatch(components(dat, "type"), error = function(e) NULL))
+}
+
+
 plot_preprocess <- function(
     dat,
     v_x,
@@ -45,14 +106,8 @@ plot_preprocess <- function(
         dat[[v_x]] <- factor(dat[[v_x]])
     }
     # colors, linetypes, and facets are categorical attributes
-    if (isTRUE(v_color %in% colnames(dat))) {
-        dat[[v_color]] <- factor(dat[[v_color]])
-    }
-    if (isTRUE(v_facet_1 %in% colnames(dat))) {
-        dat[[v_facet_1]] <- factor(dat[[v_facet_1]])
-    }
-    if (isTRUE(v_facet_2 %in% colnames(dat))) {
-        dat[[v_facet_2]] <- factor(dat[[v_facet_2]])
+    for (v in intersect(c(v_color, v_facet_1, v_facet_2), names(dat))) {
+        dat[[v]] <- factor(dat[[v]])
     }
 
     if (!is.null(mfx) && !is.null(mfx@modeldata)) {
@@ -79,7 +134,8 @@ plot_build <- function(
     gray = FALSE,
     mfx = NULL,
     transform = NULL,
-    type = NULL
+    type = NULL,
+    x_values = dat[[v_x]]
 ) {
     checkmate::assert_flag(rug)
     checkmate::assert_flag(gray)
@@ -181,34 +237,47 @@ plot_build <- function(
     }
 
     if (isTRUE(rug)) {
-        p <- p + ggplot2::geom_rug(data = mfx@modeldata, ggplot2::aes(x = .data[[v_x]]))
+        rug_data <- mfx@modeldata
+        # Match observations to the unlabelled values before using the
+        # displayed factor levels. A summary axis may omit observed values.
+        if (is.factor(dat[[v_x]]) && is.numeric(rug_data[[v_x]])) {
+            observed <- rug_data[[v_x]]
+            idx <- match(observed, x_values)
+            if (any(is.na(idx) & !is.na(observed))) {
+                warn_sprintf("The x-axis rug was omitted because the displayed levels do not cover all observed values.")
+                rug_data <- NULL
+            } else {
+                rug_data[[v_x]] <- dat[[v_x]][idx]
+            }
+        }
+        if (!is.null(rug_data)) {
+            p <- p + ggplot2::geom_rug(data = rug_data, ggplot2::aes(x = .data[[v_x]]))
+        }
         if (isTRUE(y_rug)) {
             p <- p +
                 ggplot2::geom_rug(data = mfx@modeldata, ggplot2::aes(y = .data[[dv_plot]]))
         }
     }
 
+    # Resolve the axis names here, independent of the caller's local names.
     aes_args <- list(
-        x = substitute(.data[[v_x]]),
-        y = substitute(estimate)
+        x = quote(.data[[v_x]]),
+        y = quote(estimate)
     )
 
     if ("conf.low" %in% colnames(dat)) {
-        aes_args$ymin <- substitute(conf.low)
-        aes_args$ymax <- substitute(conf.high)
+        aes_args$ymin <- quote(conf.low)
+        aes_args$ymax <- quote(conf.high)
     }
 
-    aes_args_ribbon <- aes_args
-    aes_args_ribbon$fill <- aes_args$color
-    aes_args_ribbon$color <- NULL
 
     # discrete x-axis
     if (x_is_discrete) {
         if (!is.null(v_color)) {
             if (gray) {
-                aes_args$shape <- substitute(.data[[v_color]])
+                aes_args$shape <- quote(.data[[v_color]])
             } else {
-                aes_args$color <- substitute(.data[[v_color]])
+                aes_args$color <- quote(.data[[v_color]])
             }
         }
         aes_obj <- do.call(ggplot2::aes, aes_args)
@@ -228,13 +297,14 @@ plot_build <- function(
 
         # continuous x-axis
     } else {
+        aes_args_ribbon <- aes_args
         if (!is.null(v_color)) {
             if (gray) {
-                aes_args$linetype <- substitute(.data[[v_color]])
-                aes_args_ribbon$linetype <- substitute(.data[[v_color]])
+                aes_args$linetype <- quote(.data[[v_color]])
+                aes_args_ribbon$linetype <- quote(.data[[v_color]])
             } else {
-                aes_args$color <- substitute(.data[[v_color]])
-                aes_args_ribbon$fill <- substitute(.data[[v_color]])
+                aes_args$color <- quote(.data[[v_color]])
+                aes_args_ribbon$fill <- quote(.data[[v_color]])
             }
         }
         aes_obj_ribbon <- do.call(ggplot2::aes, aes_args_ribbon)

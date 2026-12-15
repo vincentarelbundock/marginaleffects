@@ -1,3 +1,17 @@
+# Output columns which describe uncertainty rather than rows or estimates.
+reserved_inference_names <- function() {
+    c(
+        "std.error",
+        "statistic",
+        "conf.low",
+        "conf.high",
+        "p.value",
+        "p.value.nonsup",
+        "p.value.noninf"
+    )
+}
+
+
 sanity_reserved <- function(mfx) {
     if ("marginaleffects_wts_internal" %in% mfx@variable_names_predictors) {
         stop_sprintf(
@@ -18,13 +32,7 @@ sanity_reserved <- function(mfx) {
         "term",
         "contrast",
         "estimate",
-        "std.error",
-        "statistic",
-        "conf.low",
-        "conf.high",
-        "p.value",
-        "p.value.nonsup",
-        "p.value.noninf",
+        reserved_inference_names(),
         "by"
     )
     bad <- unique(intersect(names(modeldata), reserved))

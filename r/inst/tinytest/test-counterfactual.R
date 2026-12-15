@@ -58,7 +58,10 @@ res <- datagrid(
     grid_type = "counterfactual"
 )
 expect_inherits(res, "data.frame")
-expect_equivalent(dim(res), c(128, 7))
+expect_equivalent(dim(res), c(128, 6))
+expect_true("rowidcf" %in% names(res))
+expect_equivalent(sort(unique(res$rowidcf)), 1:32)
+expect_false("rowid" %in% names(res))
 
 
 # datagrid(): factor, logical, numeric
@@ -67,10 +70,10 @@ tmp$am <- as.logical(tmp$am)
 tmp$gear <- as.factor(tmp$gear)
 res <- datagrid(newdata = tmp)
 expect_inherits(res, "data.frame")
-expect_equivalent(dim(res), c(1, 12))
+expect_equivalent(dim(res), c(1, 11))
 expect_equivalent(sum(sapply(res, is.logical)), 1)
 expect_equivalent(sum(sapply(res, is.factor)), 1)
-expect_equivalent(sum(sapply(res, is.numeric)), 10)
+expect_equivalent(sum(sapply(res, is.numeric)), 9)
 
 
 # typical number of rows

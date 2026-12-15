@@ -1502,7 +1502,7 @@ for (b in c("bycols", "B", "V1")) {
     expect_equal(avg_comparisons(m, variables = "wt", by = b, newdata = d)$estimate, ref)
 }
 d2 <- transform(d, rowid_dedup = am)
-expect_error(avg_comparisons(m, variables = "wt", by = "rowid_dedup", newdata = d2), pattern = "reserved")
+expect_equal(avg_comparisons(m, variables = "wt", by = "rowid_dedup", newdata = d2)$estimate, ref)
 
 # Issue #1803: a `df` column of `newdata` became inferential degrees of
 # freedom, and grouping by `predicted` collapsed strata
@@ -1520,9 +1520,14 @@ expect_error(avg_predictions(m, by = "predicted", newdata = d), pattern = "reser
 # Issue #1803: zero-based row IDs silently discarded observations
 d <- transform(mtcars, rowid = 0:31)
 m <- lm(mpg ~ wt * hp, d)
-expect_error(predictions(m), pattern = "positive")
-expect_error(avg_predictions(m, newdata = d), pattern = "positive")
-expect_error(predictions(m, newdata = transform(mtcars, rowid = as.character(1:32))), pattern = "numeric")
+expect_equivalent(predictions(m)$estimate, predict(m))
+expect_equivalent(avg_predictions(m, newdata = d)$estimate, mean(predict(m)))
+d$rowid <- rep(c("a", "b"), 16)
+p <- predictions(m, newdata = d)
+expect_equal(p$rowid, seq_len(nrow(d)))
+expect_equal(p$rowid_predictor, d$rowid)
+expect_equivalent(avg_predictions(m, newdata = d, by = "rowid")$estimate,
+    as.numeric(tapply(predict(m), d$rowid, mean)))
 # padded newdata re-evaluated by inferences() still works
 d <- transform(mtcars, cyl = factor(cyl))
 m <- lm(mpg ~ wt + cyl, d[1:20, ])

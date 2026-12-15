@@ -22,16 +22,10 @@ stop_unconditional <- function(reason) {
 }
 
 sanitize_unconditional_vcov_request <- function(vcov, mfx) {
-    if (!inherits(vcov, "marginaleffects_vcov_unconditional")) {
-        stop_sprintf("Internal error: unconditional vcov sanitization requires a `vcovUnconditional()` object.")
-    }
-
-    calling_function <- tryCatch(mfx@calling_function, error = function(e) NULL)
-    validate_unconditional_model_support(mfx@model, kind = calling_function)
-
+    survey <- inherits(mfx@model, "svyglm")
     # The survey design already identifies the clusters, and its own variance
     # estimator is used; see get_unconditional_vcov_survey().
-    if (inherits(mfx@model, "svyglm") && !is.null(vcov$cluster)) {
+    if (survey && !is.null(vcov$cluster)) {
         msg <- paste0(
             "`cluster` cannot be supplied to `vcovUnconditional()` for `svyglm` models. ",
             "The standard errors already account for the clusters, strata, and other ",
@@ -45,7 +39,7 @@ sanitize_unconditional_vcov_request <- function(vcov, mfx) {
     # accepted, but svytotal() applies the calibration adjustment to the whole
     # linearization, which is only valid for averages weighted by the survey
     # weights.
-    if (inherits(mfx@model, "svyglm") && (is.null(mfx@wts) || isFALSE(mfx@wts))) {
+    if (survey && (is.null(mfx@wts) || isFALSE(mfx@wts))) {
         msg <- paste0(
             "`vcov = \"unconditional\"` with `svyglm` models requires the `wts` argument. ",
             "Use `wts = TRUE` or `wts = \"(weights)\"` to average with the survey weights. ",
@@ -55,16 +49,7 @@ sanitize_unconditional_vcov_request <- function(vcov, mfx) {
         stop_sprintf(msg)
     }
 
-    modeldata <- data.table::as.data.table(mfx@modeldata)
-    auxdata <- if (inherits(vcov$cluster, "formula")) {
-        get_unconditional_auxdata(mfx, nrow(modeldata))
-    }
-    vcov_info <- sanitize_unconditional_vcov_arg(
-        type = vcov$type,
-        cluster = vcov$cluster,
-        modeldata = modeldata,
-        auxdata = auxdata
-    )
+    vcov_info <- sanitize_unconditional_vcov_arg(vcov$type, vcov$cluster, mfx)
     structure(
         list(vcov = vcov_info),
         class = "marginaleffects_vcov_unconditional"
@@ -101,7 +86,7 @@ validate_unconditional_model_support <- function(model, kind) {
     # length of the row IDs, which silently drops the empirical-distribution
     # term for every group after the first. `coxph_weightit` is rejected by the
     # survival guard above.
-    if (isTRUE(primary_class %in% c("lm", "glm", "svyglm", "glm_weightit"))) {
+    if (primary_class %in% c("lm", "glm", "svyglm", "glm_weightit")) {
         return(invisible(TRUE))
     }
 
@@ -138,21 +123,18 @@ validate_unconditional_model_support <- function(model, kind) {
         "`vcov = \"unconditional\"` is not currently supported for models ",
         "of class \"%s\": %s. Use a bootstrap method instead."
     )
-    stop_sprintf(
-        msg,
-        class(model)[1],
-        reason
-    )
+    stop_sprintf(msg, primary_class, reason)
 }
 
 
 validate_unconditional_plan_target <- function(plan) {
-    scalar_comparison <- identical(plan$kind, "comparisons") &&
-        any(vapply(plan$groups, function(group) {
-            isTRUE(group$scalar) && length(group$idx) > 1L
-        }, logical(1)))
+    if (!is.null(plan$agg)) return(invisible(TRUE))
 
-    if (!is.null(plan$agg) || scalar_comparison) {
+    scalar_comparison <- any(vapply(plan$groups, function(group) {
+        group$scalar && length(group$idx) > 1L
+    }, logical(1)))
+
+    if (scalar_comparison) {
         return(invisible(TRUE))
     }
 
@@ -201,7 +183,7 @@ validate_unconditional_fixest_plan <- function(model, plan) {
         key <- group$fun_key
         if (length(key) != 1L || is.na(key)) NA_character_ else key
     }, character(1))
-    invalid <- unique(fun_keys[is.na(fun_keys) | !fun_keys %in% allowed])
+    invalid <- unique(fun_keys[!fun_keys %in% allowed])
     if (length(invalid) > 0L) {
         labels <- ifelse(is.na(invalid), "custom function", sprintf("`%s`", invalid))
         stop_sprintf(
@@ -264,21 +246,11 @@ validate_unconditional_fixest_plan <- function(model, plan) {
 }
 
 
-sanitize_unconditional_plan <- function(
-    plan,
-    model,
-    modeldata,
-    n,
-    n_estimates,
-    allow_mismatch = character()) {
-
-    source <- if (identical(plan$kind, "predictions")) {
-        plan$predict_args$newdata
-    } else {
-        plan$predict_args$original
-    }
-    if (identical(plan$kind, "predictions") && !is.null(plan$keep)) {
-        source <- source[plan$keep, , drop = FALSE]
+sanitize_unconditional_plan <- function(plan, mfx) {
+    # Match the unpadded reference once, before repeating it for interventions.
+    overwritten <- mfx@variable_names_datagrid
+    if (plan$kind == "predictions") {
+        overwritten <- union(overwritten, names(mfx@variables))
     }
 
     msg <- paste0(
@@ -291,33 +263,20 @@ sanitize_unconditional_plan <- function(
         "share predictor values."
     )
     rowid <- resolve_unconditional_rowid(
-        source,
-        n,
-        modeldata = modeldata,
-        allow_mismatch = allow_mismatch,
+        mfx@newdata,
+        nrow(mfx@modeldata),
+        modeldata = mfx@modeldata,
+        allow_mismatch = overwritten,
         message = msg
     )
 
     validate_unconditional_plan_target(plan)
-    validate_unconditional_fixest_plan(model, plan)
+    validate_unconditional_fixest_plan(mfx@model, plan)
 
-    rowid
-}
-
-
-get_unconditional_allow_mismatch <- function(mfx, variables = NULL) {
-    out <- character()
-
-    if (isTRUE(checkmate::check_list(variables))) {
-        for (v in variables) {
-            if (isTRUE(checkmate::check_string(v$name))) {
-                out <- c(out, v$name)
-            }
-        }
-    }
-
-    out <- c(out, tryCatch(mfx@variable_names_datagrid, error = function(e) character()))
-    unique(stats::na.omit(out))
+    # Comparison groups index the raw predictions. Prediction aggregation
+    # indexes only the rows retained after removing padding.
+    rowid <- compose_rows(rowid, plan$source_rows)
+    if (plan$kind == "predictions") plan_output_rows(plan, rowid) else rowid
 }
 
 
@@ -341,27 +300,17 @@ resolve_unconditional_rowid <- function(
 }
 
 
-sanitize_unconditional_vcov_arg <- function(type, cluster, modeldata, auxdata) {
-    type_choices <- c("HC0", "HC1")
-    type_message <- paste0(
-        "`type` must be one of ",
-        paste(sprintf("\"%s\"", type_choices), collapse = ", "),
-        "."
-    )
-    if (!isTRUE(checkmate::check_character(type, len = 1, any.missing = FALSE))) {
-        stop_sprintf(type_message)
-    }
-    if (toupper(type) %in% c("HC2", "HC3", "HC4", "HC4M", "HC5")) {
+sanitize_unconditional_vcov_arg <- function(type, cluster, mfx) {
+    normalized <- if (isTRUE(checkmate::check_string(type))) toupper(type) else NA_character_
+    if (normalized %in% c("HC2", "HC3", "HC4", "HC4M", "HC5")) {
         stop_sprintf(
             "`type = \"%s\"` is not available for unconditional inference because regression-leverage adjustments are not defined for the combined influence function. Use `type = \"HC0\"` or `type = \"HC1\"`.",
             type
         )
     }
-    idx <- match(tolower(type), tolower(type_choices))
-    if (is.na(idx)) {
-        stop_sprintf(type_message)
+    if (!normalized %in% c("HC0", "HC1")) {
+        stop_sprintf('`type` must be one of "HC0", "HC1".')
     }
-    type <- type_choices[idx]
 
     cluster_var <- NULL
     cluster_values <- NULL
@@ -382,22 +331,20 @@ sanitize_unconditional_vcov_arg <- function(type, cluster, modeldata, auxdata) {
         # `~floor(id / 10)` and then silently extract the untransformed `id`.
         # Requiring a symbol makes the formula an unambiguous column reference.
         cluster_var <- as.character(cluster[[2L]])
-        if (cluster_var %in% colnames(modeldata)) {
-            cluster_values <- modeldata[[cluster_var]]
-        } else if (cluster_var %in% colnames(auxdata)) {
-            cluster_values <- auxdata[[cluster_var]]
-        } else {
+        n <- nrow(mfx@modeldata)
+        cluster_values <- get_unconditional_cluster(mfx, cluster_var, n)
+        if (is.null(cluster_values)) {
             stop_sprintf(
                 "Cluster variable \"%s\" was not found in the model data.",
                 cluster_var
             )
         }
-        if (length(cluster_values) != nrow(modeldata)) {
+        if (length(cluster_values) != n) {
             stop_sprintf(
                 "Cluster variable \"%s\" has length %d, but the model data have %d rows.",
                 cluster_var,
                 length(cluster_values),
-                nrow(modeldata)
+                n
             )
         }
         if (anyNA(cluster_values)) {
@@ -408,45 +355,33 @@ sanitize_unconditional_vcov_arg <- function(type, cluster, modeldata, auxdata) {
         }
     }
 
-    list(type = type, cluster = cluster_values, cluster_var = cluster_var)
+    list(type = normalized[[1L]], cluster = cluster_values, cluster_var = cluster_var)
 }
 
 
-get_unconditional_auxdata <- function(mfx, n) {
-    auxdata <- data.table::as.data.table(mfx@newdata)
-    if ("rowid" %in% colnames(auxdata)) {
-        auxdata <- auxdata[!duplicated(rowid)]
-    } else if (nrow(auxdata) > n) {
-        auxdata <- auxdata[seq_len(n)]
-    }
-    if (nrow(auxdata) != n) {
-        auxdata <- data.table::as.data.table(mfx@modeldata)
-    } else {
-        # Issue #1803: `newdata` rows can come in any order, but auxiliary
-        # columns (e.g., cluster labels) must follow the model-data rows.
+get_unconditional_cluster <- function(mfx, variable, n) {
+    if (variable %in% names(mfx@modeldata)) return(mfx@modeldata[[variable]])
+
+    # Auxiliary labels must follow model-data order. Counterfactual scenarios
+    # may repeat a fitted observation, but must agree on its cluster.
+    auxdata <- mfx@newdata
+    if (nrow(auxdata) >= n && variable %in% names(auxdata)) {
         ids <- modeldata_row_index(
             auxdata,
             mfx@modeldata,
             overwritten = mfx@variable_names_datagrid)
-        if (is.null(ids) || !setequal(ids, seq_len(n))) {
+        first <- match(seq_len(n), ids)
+        labels <- auxdata[[variable]]
+        if (anyNA(first) || !identical(labels[first[ids]], labels)) {
             stop_sprintf(paste0(
-                "`vcovUnconditional(cluster = ~...)` could not align the rows of `newdata` ",
-                "with the rows of the model data. Supply full rows of the model data."))
+                "`vcovUnconditional(cluster = ~...)` could not align cluster labels ",
+                "with the rows of the model data. Supply one label per fitted observation."))
         }
-        # a bare symbol in `i` is evaluated in the calling scope, so a user
-        # column named `ids` cannot shadow it
-        model_order <- order(ids)
-        auxdata <- auxdata[model_order]
+        return(labels[first])
     }
-    additional_data <- tryCatch(
-        data.table::as.data.table(get_modeldata(mfx@model, additional_variables = TRUE)),
+    additional <- tryCatch(
+        get_modeldata(mfx@model, additional_variables = TRUE),
         error = function(e) NULL
     )
-    if (!is.null(additional_data) && nrow(additional_data) == n) {
-        additional_columns <- setdiff(colnames(additional_data), colnames(auxdata))
-        if (length(additional_columns) > 0) {
-            auxdata <- cbind(auxdata, additional_data[, additional_columns, with = FALSE])
-        }
-    }
-    auxdata
+    if (!is.null(additional) && nrow(additional) == n) additional[[variable]]
 }

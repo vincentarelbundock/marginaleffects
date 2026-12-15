@@ -180,8 +180,6 @@ hypotheses <- function(
         stop_unconditional("hypotheses")
     }
 
-    # Early returns for special cases - removed mice check, moved later
-
     # Issue #1803: raw Bayesian models returned posterior medians without
     # uncertainty (or one row per draw), and `equivalence` silently used the
     # frequentist test. Applying hypotheses to posterior draws of the
@@ -292,12 +290,7 @@ hypotheses <- function(
 
     # bayesian posterior
     mfx@draws <- attr(b, "posterior_draws")
-    if (!is.null(mfx@draws)) {
-        J <- NULL
-        se <- rep(NA, length(b))
-
-        # standard errors via delta method
-    } else if (!vcov_false && isTRUE(checkmate::check_matrix(vcov))) {
+    if (is.null(mfx@draws) && !vcov_false && isTRUE(checkmate::check_matrix(vcov))) {
         args <- list(
             mfx = mfx,
             model_perturbed = model,
@@ -327,11 +320,7 @@ hypotheses <- function(
             J <- propagated$jacobian
         }
         mfx@jacobian <- J
-        mfx@draws <- NULL
-
-        # no standard error
     } else {
-        J <- mfx@draws <- NULL
         se <- rep(NA, length(b))
     }
 
@@ -418,7 +407,7 @@ hypotheses_exact_jacobian <- function(mfx, model, hyp, n_post, estimate_pre = NU
         return(NULL)
     }
     # The delta method does not apply to these models.
-    if (inherits(model, c("brmsfit", "stanreg", "bart"))) {
+    if (!model_capabilities(model)$delta_method) {
         return(NULL)
     }
 

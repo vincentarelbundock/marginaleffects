@@ -179,16 +179,13 @@ hypothesis_expression_coefficients <- function(expr, labels, idx, n_estimates) {
 #             derivative of the stage is exactly H.
 #   pullback  optional: structured exact pullback for dense linear shortcuts.
 #
-# The displayed estimates are `apply()` of the estimates the stage was
-# compiled against (see `hypothesis_frame()`), the plan replay calls the same
-# `apply()` to differentiate, and the plan applies the same stage to
-# posterior draws (see `apply_plan_hypothesis()`). There is no second implementation for the results to drift from.
+# The display, replay, and posterior draws share this compiled stage.
 hypothesis_compile <- function(
     hypothesis,
     cmp_skeleton,
     by = NULL,
     newdata = NULL,
-    mfx = NULL) {
+    grid_vars = NULL) {
     hypothesis_check_deprecated(hypothesis)
 
     if (is.null(hypothesis)) {
@@ -200,7 +197,7 @@ hypothesis_compile <- function(
     mat <- isTRUE(checkmate::check_matrix(hypothesis))
 
     if (isTRUE(checkmate::check_formula(hypothesis))) {
-        hyp <- hypothesis_compile_formula(hypothesis, cmp_skeleton, by = by, newdata = newdata, mfx = mfx)
+        hyp <- hypothesis_compile_formula(hypothesis, cmp_skeleton, by = by, newdata = newdata, grid_vars = grid_vars)
     } else if (isTRUE(checkmate::check_function(hypothesis))) {
         hyp <- hypothesis_compile_function(hypothesis, cmp_skeleton, by = by, newdata = newdata)
     } else if (vec || mat) {
@@ -219,7 +216,8 @@ hypothesis_compile <- function(
         # is the displayed result.
         cmp <- hyp$template
     } else {
-        cmp <- hypothesis_frame(hyp, hyp$apply(cmp_skeleton[["estimate"]]))
+        cmp <- data.table::copy(hyp$template)
+        cmp[["estimate"]] <- hyp$apply(cmp_skeleton[["estimate"]])
     }
     list(cmp = cmp, hyp = hyp)
 }
@@ -241,15 +239,6 @@ hypothesis_check_deprecated <- function(hypothesis) {
         stop(msg, call. = FALSE)
     }
     invisible(NULL)
-}
-
-
-# The output rows of a compiled stage for a given vector of hypothesis
-# estimates: the label template with the estimates filled in.
-hypothesis_frame <- function(hyp, estimate) {
-    out <- data.table::copy(hyp$template)
-    out[["estimate"]] <- estimate
-    out
 }
 
 
@@ -496,7 +485,7 @@ hypothesis_compile_string <- function(hypothesis, cmp_skeleton) {
 # Formula hypotheses: `~pairwise`, `ratio ~ reference | group`,
 # `~ I(fun(x))`, etc. The estimates are split into groups (one for the
 # whole vector without `| group`), and the shortcut is applied within each.
-hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newdata = NULL, mfx = NULL) {
+hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newdata = NULL, grid_vars = NULL) {
     form <- sanitize_hypothesis_formula(hypothesis)
     group <- form$group
     x <- data.table::as.data.table(cmp_skeleton)
@@ -506,19 +495,11 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
     } else {
         bycols <- by
     }
-    if (!isTRUE(checkmate::check_character(bycols)) && !is.null(mfx) && length(mfx@variable_names_datagrid) > 0) {
-        bycols <- intersect(mfx@variable_names_datagrid, colnames(x))
+    if (!isTRUE(checkmate::check_character(bycols)) && length(grid_vars) > 0) {
+        bycols <- intersect(grid_vars, colnames(x))
     }
-    # Issue #1803: group variables from newdata are not columns of the
-    # estimates; supply them for the label uniqueness check.
-    x_lab <- x
-    if (length(group) > 0) {
-        gv <- hypothesis_formula_groups(x, newdata, group)
-        for (g in setdiff(colnames(gv), colnames(x))) {
-            x_lab[[g]] <- gv[[g]]
-        }
-    }
-    labels <- get_labels(x_lab, by = bycols, hypothesis_by = group)
+    groupval <- hypothesis_formula_groups(x, newdata, group)
+    labels <- get_labels(x, by = bycols, hypothesis_by = group)
     if (is.null(labels)) {
         labels <- paste("Row", seq_len(nrow(x)))
     }
@@ -537,7 +518,6 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
     }
 
     # Groups, in sorted key order, and the key values of each group.
-    groupval <- hypothesis_formula_groups(x, newdata, group)
     if (is.null(groupval)) {
         groups <- list(seq_len(nrow(x)))
         keys <- NULL

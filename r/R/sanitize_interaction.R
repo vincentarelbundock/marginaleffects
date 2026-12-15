@@ -1,4 +1,4 @@
-sanitize_cross <- function(cross, variables, model) {
+sanitize_cross <- function(cross, variables) {
     checkmate::assert_flag(cross, null.ok = FALSE)
 
     if (isTRUE(cross) && is.null(variables)) {
