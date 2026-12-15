@@ -60,10 +60,7 @@ get_predict.svy_vglm <- function(
         out <- data.frame(estimate = as.vector(pred))
     } else if (is.matrix(pred) || is.data.frame(pred)) {
         pred <- as.matrix(pred)
-        if (is.null(colnames(pred))) {
-            colnames(pred) <- seq_len(ncol(pred))
-        }
-        out <- grouped_prediction_frame(pred, model, frame = data.frame)
+        out <- grouped_prediction_frame(pred, model, frame = data.frame, labels = seq_len(ncol(pred)))
     } else {
         stop_sprintf(
             "Unable to extract predictions of type %s from a model of class %s.",

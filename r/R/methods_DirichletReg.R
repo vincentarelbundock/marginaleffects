@@ -23,18 +23,11 @@ set_coef.DirichletRegModel <- function(model, coefs, ...) {
 get_predict.DirichletRegModel <- function(model, newdata, ...) {
     pred <- stats::predict(model, newdata = newdata, ...)
     if (is.matrix(pred)) {
-        if (is.null(colnames(pred))) {
-            if ("varnames" %in% names(model)) {
-                colnames(pred) <- model$varnames
-            } else {
-                colnames(pred) <- seq_len(ncol(pred))
-            }
-        }
-        out <- data.frame(
-            group = rep(colnames(pred), each = nrow(pred)),
+        out <- grouped_prediction_frame(
+            pred, model, frame = data.frame,
+            labels = if ("varnames" %in% names(model)) model$varnames else seq_len(ncol(pred)),
             estimate = as.vector(pred)
         )
-        out$group <- group_to_factor(out$group, model)
     } else if (is.atomic(pred)) {
         out <- data.frame(estimate = as.vector(pred))
     } else {

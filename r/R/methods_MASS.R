@@ -13,12 +13,7 @@ get_coef.polr <- function(model, ...) {
 #' @rdname set_coef
 #' @export
 set_coef.polr <- function(model, coefs, ...) {
-    # in basic model classes coefficients are named vector
-    idx <- match(names(model$coefficients), names(coefs))
-    model[["coefficients"]] <- coefs[idx]
-    idx <- match(names(model$zeta), names(coefs))
-    model[["zeta"]] <- coefs[idx]
-    model
+    set_ordinal_coef(model, coefs)
 }
 
 

@@ -320,7 +320,7 @@ get_predict.sdmTMB <- function(
     ...,
     re_form = NA,
     re_form_iid = NA) {
-    type <- sanitize_type(model, type, calling_function = "predictions")
+    type <- prediction_type(model, type)
     newdata <- as.data.frame(newdata)
 
     # The mean of these families depends on parameters outside `b_j`.

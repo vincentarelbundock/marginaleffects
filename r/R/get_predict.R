@@ -44,7 +44,7 @@ model_capabilities <- function(model) {
 
 # Adapters choose when a supplied type needs validation. Direct calls lack
 # the request context and use the predictions() defaults.
-prediction_type <- function(model, type, mfx) {
+prediction_type <- function(model, type, mfx = NULL) {
     caller <- if (is.null(mfx)) "predictions" else mfx@calling_function
     sanitize_type(model, type, calling_function = caller)
 }
@@ -52,10 +52,15 @@ prediction_type <- function(model, type, mfx) {
 
 # Each column contains one outcome for all input rows. Keep this order so
 # add_rowid() and the corresponding posterior draws align with the estimates.
-grouped_prediction_frame <- function(pred, model, frame = data.table) {
+grouped_prediction_frame <- function(
+    pred, model, frame = data.table, labels, estimate = c(pred)
+) {
+    if (!missing(labels) && is.null(colnames(pred))) {
+        colnames(pred) <- labels
+    }
     out <- frame(
         group = rep(colnames(pred), each = nrow(pred)),
-        estimate = c(pred)
+        estimate = estimate
     )
     out$group <- group_to_factor(out$group, model)
     out
@@ -117,20 +122,12 @@ get_predict.default <- function(
         pred <- suppressWarnings(do_call(stats::predict, c(list(model), dots)))
     }
 
-    # 1-d array to vector (e.g., {mgcv})
-    if (is.array(pred) && length(dim(pred)) == 1) {
-        pred <- as.vector(pred)
-    }
-
-    # 1-d array to vector (e.g., Gam from {gam})
-    if (
-        is.array(pred) &&
-            length(dim(pred)) == 3 &&
-            dim(pred)[1] == 1 &&
-            dim(pred)[2] == 1 &&
-            dim(pred)[3] > 1
-    ) {
-        pred <- as.vector(pred)
+    # mgcv returns a 1-D array and Gam can return a 1 x 1 x n array.
+    if (is.array(pred)) {
+        shape <- dim(pred)
+        if (length(shape) == 1L || (length(shape) == 3L && all(shape[1:2] == 1L) && shape[3] > 1L)) {
+            pred <- as.vector(pred)
+        }
     }
 
     # phylolm
@@ -152,10 +149,7 @@ get_predict.default <- function(
 
         # matrix with outcome levels as columns
     } else if (is.matrix(pred)) {
-        if (is.null(colnames(pred))) {
-            colnames(pred) <- seq_len(ncol(pred))
-        }
-        out <- grouped_prediction_frame(pred, model, frame = data.frame)
+        out <- grouped_prediction_frame(pred, model, frame = data.frame, labels = seq_len(ncol(pred)))
     } else {
         stop(
             sprintf(

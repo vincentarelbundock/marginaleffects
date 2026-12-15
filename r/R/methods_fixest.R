@@ -31,10 +31,7 @@ get_predict.fixest <- function(
         return(pred)
     }
 
-    out <- data.table(estimate = as.numeric(pred))
-    out <- add_rowid(out, newdata)
-
-    return(out)
+    prediction_table(as.numeric(pred), newdata)
 }
 
 
