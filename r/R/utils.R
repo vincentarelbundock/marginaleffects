@@ -284,59 +284,61 @@ do_call <- function(what, args) {
 }
 
 
-# Columns that identify what each row estimates. Combining estimates by
-# position (pooling imputations, bootstrap draws) is valid only if these are
-# identical across fits. Numeric grid values are excluded on purpose: means or
-# quantiles legitimately change across resamples. A grid which holds every
-# observed value of a variable holds its levels, and these are kept.
+# Across fits, observed levels and fixed grid values identify rows by value.
+# Numeric summaries identify rows by their positions before sorting or
+# collapsing ties. Keep their displayed values too for within-fit checks.
 estimate_row_keys <- function(x) {
     mfx <- attr(x, "marginaleffects", exact = TRUE)
-    by <- positions <- NULL
+    by <- summaries <- NULL
     if (!is.null(mfx)) {
-        # a numeric grid variable (e.g., `variables = list(x = "threenum")`)
-        # holds positions on the grid, not groups of observations
-        grid <- mfx@variable_names_datagrid
-        if (identical(mfx@calling_function, "predictions")) {
-            grid <- c(grid, names(mfx@variables))
-        }
         by <- mfx@variable_names_by
-        position <- vapply(
-            by,
-            function(v) {
-                v %in% grid && is.numeric(x[[v]]) && !setequal(x[[v]], stats::na.omit(mfx@modeldata[[v]]))
-            },
-            logical(1)
-        )
-        positions <- by[position]
-        by <- by[!position]
+        summaries <- attr(mfx@newdata, "marginaleffects_grid_summaries", exact = TRUE)
     }
+    grid <- intersect(intersect(by, names(summaries)), names(x))
+    positions <- list()
+    for (v in grid) positions[[v]] <- summary_row_positions(x, v, summaries[[v]])
     cols <- c(
         "rowidcf", "term", "contrast", "group", "hypothesis",
         grep("^contrast_", colnames(x), value = TRUE),
-        by
+        setdiff(by, grid)
     )
     values <- function(cols) {
         lapply(as.data.frame(x)[intersect(unique(cols), colnames(x))], as.character)
     }
-    # `grid` holds the positions: see same_row_keys()
-    list(nrow = nrow(x), keys = values(cols), grid = values(positions), source = result_rows(x))
+    list(nrow = nrow(x), keys = values(cols), grid = values(grid),
+        positions = positions, source = result_rows(x))
 }
 
 
-# Two fits estimate the same rows when they hold as many rows and the same
-# keys. A numeric grid variable can be a key in one fit only (e.g., a fixed
-# grid, and a resample which lacks one of its values): the other fit must then
-# hold the same values.
-same_row_keys <- function(a, b) {
-    keys <- function(x, other) {
-        cols <- setdiff(intersect(names(x$grid), names(other$keys)), names(x$keys))
-        c(x$keys, x$grid[cols])
+summary_row_positions <- function(x, variable, values) {
+    groups <- attr(values, "groups")
+    if (is.null(groups)) {
+        return(list(ties = match(values, values), index = match(x[[variable]], values)))
     }
-    keys_a <- keys(a, b)
-    keys_b <- keys(b, a)
+    by <- names(groups[[1L]])
+    if (!all(by %in% names(x))) {
+        # Pooling over groups can combine summary positions across strata.
+        return(summary_row_positions(x, variable, unlist(values, use.names = FALSE)))
+    }
+    labels <- data.table::rbindlist(groups)
+    observed <- as.data.frame(x)[by]
+    rows <- labels[observed, on = by, which = TRUE]
+    index <- integer(nrow(x))
+    indices <- split(seq_along(rows), rows)
+    for (i in names(indices)) {
+        idx <- indices[[i]]
+        index[idx] <- match(x[[variable]][idx], values[[as.integer(i)]])
+    }
+    list(ties = lapply(values, function(v) match(v, v)), index = index)
+}
+
+
+same_row_keys <- function(a, b) {
     identical(a$nrow, b$nrow) && identical(a$source, b$source) &&
-        setequal(names(keys_a), names(keys_b)) &&
-        identical(keys_a[names(keys_b)], keys_b)
+        setequal(names(a$keys), names(b$keys)) &&
+        identical(a$keys[names(b$keys)], b$keys) &&
+        setequal(names(a$positions), names(b$positions)) &&
+        identical(a$positions[names(b$positions)], b$positions)
 }
 
 
