@@ -98,9 +98,18 @@ msg_rows_modified <- paste(
 )
 
 
-set_row_keys <- function(x) {
+result_rows <- function(x) {
+    rows <- attr(x, "marginaleffects_rows", exact = TRUE)
+    if (!is.null(rows)) return(rows)
+    mfx <- attr(x, "marginaleffects", exact = TRUE)
+    if (!is.null(mfx) && methods::.hasSlot(mfx, "row_keys")) mfx@row_keys$source
+}
+
+
+set_row_keys <- function(x, source = NULL) {
     mfx <- attr(x, "marginaleffects", exact = TRUE)
     mfx@row_keys <- c(estimate_row_keys(x), list(estimate = x[["estimate"]]))
+    mfx@row_keys$source <- source
     attr(x, "marginaleffects") <- mfx
     x
 }
@@ -127,8 +136,12 @@ check_inference_available <- function(x, mfx) {
     # a row whose keys are now those of another original row with the same
     # estimate may be that row, moved or copied: this is not a relabelling
     rows <- function(keys, estimate) do.call(paste, c(unname(keys), list(estimate), sep = "\r"))
-    moved <- FALSE
-    if (relabelled && same_est) {
+    # Base subsetting permutes row names even when all estimates are tied.
+    # Unit results start with automatic row names. Display IDs are editable.
+    moved <- !is.null(ref$source) && same_est && anyDuplicated(est) > 0L &&
+        !identical(row.names(x), as.character(seq_len(cur$nrow))) &&
+        setequal(row.names(x), as.character(seq_len(cur$nrow)))
+    if (!moved && relabelled && same_est) {
         row_cur <- rows(cur$keys[cols], est)
         row_ref <- rows(ref$keys[cols], est_ref)
         moved <- any(row_cur[row_cur != row_ref] %in% row_ref)

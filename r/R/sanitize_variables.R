@@ -333,7 +333,7 @@ sanitize_internal_variables <- function(predictors, mfx) {
 
     # internal variables are not predictors
     predictors <- predictors[
-        !names(predictors) %in% c("marginaleffects_wts_internal", "rowid_dedup")
+        names(predictors) != "marginaleffects_wts_internal"
     ]
     if (length(predictors) == 0 && mfx@calling_function == "comparisons") {
         stop_sprintf("No valid predictor variable.")

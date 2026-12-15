@@ -174,13 +174,6 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         newdata <- unpack_matrix_cols(newdata)
     }
 
-    # A supplied public identifier is a label, never a model-grid index.
-    # A predictor with that name belongs to the model and is left untouched.
-    if (!"rowid" %in% mfx@variable_names_predictors && "rowid" %in% names(newdata)) {
-        ids <- newdata[["rowid"]]
-        if (!is.numeric(ids)) stop_sprintf("The `rowid` column of `newdata` must be numeric.")
-        if (any(ids <= 0, na.rm = TRUE)) stop_sprintf("The `rowid` column of `newdata` must contain positive numbers.")
-    }
     # setDT() below must not modify the caller's object.
     newdata <- data.table::copy(newdata)
 

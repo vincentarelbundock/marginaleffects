@@ -274,10 +274,6 @@ datagrid <- function(
     })
     out <- data.frame(data.table::rbindlist(out_split), check.names = FALSE)
 
-    if (!internal && !"rowid" %in% colnames(out) && nrow(out) > 0) {
-        out <- cbind(data.frame(rowid = seq_len(nrow(out))), out)
-    }
-
     attr(out, "variable_names_datagrid") <- unique(c(previous_datagrid, focal))
     attr(out, "marginaleffects_variable_class") <- variable_class
 

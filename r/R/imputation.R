@@ -6,19 +6,6 @@ process_imputation <- function(mfx) {
 
     micedata <- tryCatch(get_modeldata_mids(model), error = function(e) NULL)
 
-    # Issue #1803: mice::pool() matches estimates by position. Tag rows with
-    # their index in the completed data so that, when `newdata` selects rows
-    # using imputed values, we can verify that row k is the same observation in
-    # every imputation. sanitize_newdata() keeps an existing `rowid` column.
-    if (!is.null(micedata)) {
-        micedata <- lapply(micedata, function(d) {
-            if (is.data.frame(d) && !"rowid" %in% colnames(d)) {
-                d[["rowid"]] <- seq_len(nrow(d))
-            }
-            d
-        })
-    }
-
     # issue #1269: transforms must be applied after pooling
     if ("transform" %in% names(mfxcall)) {
         tr <- eval.parent(mfxcall[["transform"]])
@@ -49,6 +36,7 @@ process_imputation <- function(mfx) {
     for (i in seq_along(modellist)) {
         calltmp <- mfxcall
         calltmp[["model"]] <- modellist[[i]]
+        selected <- NULL
 
         # Issue #1682: When newdata is NULL, provide the correct completed dataset
         # so individual models don't fall back on insight::get_data() which can
@@ -63,7 +51,8 @@ process_imputation <- function(mfx) {
             if (!is.null(subcall)) {
                 fallback_env <- parent.frame()
                 enclos <- tryCatch(environment(stats::formula(modellist[[i]])), error = function(e) fallback_env)
-                nd <- nd[which(eval(subcall, envir = nd, enclos = enclos)), , drop = FALSE]
+                selected <- which(eval(subcall, envir = nd, enclos = enclos))
+                nd <- nd[selected, , drop = FALSE]
             }
             calltmp[["newdata"]] <- nd
         }
@@ -71,17 +60,16 @@ process_imputation <- function(mfx) {
         # Handle deferred newdata processing for calls like subset(treat == 1)
         if ("newdata" %in% names(calltmp) && rlang::is_call(calltmp[["newdata"]])) {
             newdata_call <- calltmp[["newdata"]]
-            if (rlang::call_name(newdata_call) == "subset") {
-                # Add the model data as the 'x' argument for subset
-                if (!"x" %in% rlang::call_args_names(newdata_call)) {
-                    newdata_call <- rlang::call_modify(newdata_call, x = micedata[[i]])
-                }
-            } else if (rlang::call_name(newdata_call) == "filter") {
-                # Add the model data as the '.data' argument for filter
-                if (!".data" %in% rlang::call_args_names(newdata_call)) {
-                    newdata_call <- rlang::call_modify(newdata_call, .data = micedata[[i]])
-                }
-            } else if (grepl("^datagrid", rlang::call_name(newdata_call))) {
+            fn <- rlang::call_name(newdata_call)
+            arg <- switch(fn, subset = "x", filter = ".data")
+            track <- !is.null(arg) && !arg %in% rlang::call_args_names(newdata_call)
+            if (track) {
+                # Explicit row names survive dplyr::filter(), unlike automatic
+                # row names. Keep identifiers out of column-wise predicates.
+                nd <- micedata[[i]]
+                row.names(nd) <- row.names(nd)
+                newdata_call <- rlang::call_modify(newdata_call, !!arg := nd)
+            } else if (grepl("^datagrid", fn)) {
                 # datagrid() needs the individual model to recover its data
                 if (!any(c("model", "newdata") %in% rlang::call_args_names(newdata_call))) {
                     newdata_call <- rlang::call_modify(newdata_call, model = modellist[[i]])
@@ -89,6 +77,9 @@ process_imputation <- function(mfx) {
             }
             # Evaluate the newdata call with the individual model's data
             calltmp[["newdata"]] <- eval(newdata_call)
+            if (track) {
+                selected <- match(row.names(calltmp[["newdata"]]), row.names(nd))
+            }
         }
 
         mfxlist[[i]] <- eval.parent(calltmp)
@@ -100,6 +91,14 @@ process_imputation <- function(mfx) {
 
         # before `term` is overwritten below
         keylist[[i]] <- estimate_row_keys(mfxlist[[i]])
+        # Pool unit estimates only when they refer to the same completed-data
+        # observations, even if two subsets have the same length (#1803).
+        rows <- keylist[[i]]$source
+        if (!is.null(selected) && !is.null(rows)) {
+            # Compare the selection and the evaluation positions separately,
+            # since counterfactual grids can expand the selected data.
+            keylist[[i]]$source <- list(selected = selected, rows = rows)
+        }
 
         # needed for mice::pool(); after saving `out`
         mfxlist[[i]]$term <- seq_len(nrow(mfxlist[[i]]))

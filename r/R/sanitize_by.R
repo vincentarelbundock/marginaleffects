@@ -2,7 +2,7 @@
 # grouping by a user variable with the same name gave wrong groups. `df` holds
 # the degrees of freedom used for inference (#1803).
 by_reserved_columns <- c(
-    "predicted", "predicted_lo", "predicted_hi", "rowid_dedup",
+    "predicted", "predicted_lo", "predicted_hi",
     "marginaleffects_wts_internal", "df"
 )
 
@@ -25,7 +25,6 @@ sanitize_by <- function(
         "by",
         "group",
         "term",
-        "rowid",
         "rowidcf",
         "contrast",
         colnames(mfx@newdata)
@@ -56,7 +55,7 @@ sanitize_by <- function(
     if (flag) {
         bycols <- toString(setdiff(
             colnames(mfx@newdata),
-            c("rowid", "rowidcf", "term", "group")
+            c("rowidcf", "term", "group")
         ))
         msg <- c(
             "The `by` argument must be either:",

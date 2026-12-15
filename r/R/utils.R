@@ -54,7 +54,7 @@ finalize_estimates <- function(
     conf_int = TRUE,
     pre_transform = NULL,
     ...,
-    .plan = NULL, .unconditional = FALSE) {
+    .source = NULL, .plan = NULL, .unconditional = FALSE) {
     transforms <- list(pre_transform, transform)
     mfx <- simulation_replay_store(
         mfx,
@@ -67,6 +67,14 @@ finalize_estimates <- function(
         out <- get_ci(out, mfx)
     }
 
+    # Only the public result needs a generated observation identifier.
+    if (!is.null(.source)) {
+        if ("rowid" %in% names(out)) {
+            alias <- utils::tail(make.unique(c(names(out), "rowid_predictor")), 1L)
+            data.table::setnames(out, "rowid", alias)
+        }
+        out[["rowid"]] <- .source
+    }
     # Preserve the prediction grid's column order even when the stored
     # reference data omit the model's factor padding.
     out <- sort_columns(out, .plan$predict_args$newdata %||% mfx@newdata, by)
@@ -109,7 +117,7 @@ finalize_estimates <- function(
     if (isTRUE(drop_group)) {
         out <- drop_trivial_group(out)
     }
-    out <- set_row_keys(out)
+    out <- set_row_keys(out, .source)
 
     return(out)
 }
@@ -165,41 +173,6 @@ row_metadata_columns <- function(by, source, grid_vars = NULL) {
     unique(c("rowidcf", "marginaleffects_wts_internal", groups, grid_vars))
 }
 
-
-merge_original_data <- function(
-    out,
-    original,
-    keys = "rowid",
-    payload = NULL,
-    deduplicate = FALSE) {
-    payload <- intersect(setdiff(payload %||% names(original), names(out)), names(original))
-    bycols <- intersect(keys, intersect(names(original), names(out)))
-    if (!length(payload) || !"rowid" %in% bycols) return(out)
-
-    # Unit-level predictions usually preserve exact key order. Avoid a full
-    # duplicate scan and join when the payload can be attached positionally.
-    if (
-        !isTRUE(deduplicate) &&
-            nrow(out) == nrow(original) &&
-            all(vapply(bycols, function(col) identical(out[[col]], original[[col]]), logical(1)))
-    ) {
-        return(cbind(out, as_data_table_select(original, payload)))
-    }
-
-    tmp <- as_data_table_select(original, c(bycols, payload))
-    if (isTRUE(deduplicate)) {
-        tmp <- unique(tmp, by = bycols)
-    } else if (anyDuplicated(tmp, by = bycols) > 0) {
-        # Duplicate keys are safe only when rows still align positionally.
-        if (nrow(tmp) > nrow(out)) tmp <- tmp[rowid %in% out[["rowid"]]]
-        if (nrow(tmp) != nrow(out)) return(out)
-        outkeys <- as_data_table_select(out, bycols)
-        if (!isTRUE(all.equal(outkeys, tmp[, ..bycols], check.attributes = FALSE))) return(out)
-        return(cbind(out, tmp[, ..payload]))
-    }
-
-    merge(out, tmp, all.x = TRUE, by = bycols, sort = FALSE)
-}
 
 # faster than all(x %in% 0:1)
 is_binary <- function(x) {
@@ -338,7 +311,7 @@ estimate_row_keys <- function(x) {
         by <- by[!position]
     }
     cols <- c(
-        "rowid", "rowidcf", "term", "contrast", "group", "hypothesis",
+        "rowidcf", "term", "contrast", "group", "hypothesis",
         grep("^contrast_", colnames(x), value = TRUE),
         by
     )
@@ -346,7 +319,7 @@ estimate_row_keys <- function(x) {
         lapply(as.data.frame(x)[intersect(unique(cols), colnames(x))], as.character)
     }
     # `grid` holds the positions: see same_row_keys()
-    list(nrow = nrow(x), keys = values(cols), grid = values(positions))
+    list(nrow = nrow(x), keys = values(cols), grid = values(positions), source = result_rows(x))
 }
 
 
@@ -361,7 +334,7 @@ same_row_keys <- function(a, b) {
     }
     keys_a <- keys(a, b)
     keys_b <- keys(b, a)
-    identical(a$nrow, b$nrow) &&
+    identical(a$nrow, b$nrow) && identical(a$source, b$source) &&
         setequal(names(keys_a), names(keys_b)) &&
         identical(keys_a[names(keys_b)], keys_b)
 }

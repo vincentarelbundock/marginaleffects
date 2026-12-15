@@ -104,7 +104,6 @@ comparison_plan_record_groups <- function(
         out <- out[est_keep]
     }
 
-    if ("rowid_dedup" %in% colnames(out)) out[, rowid_dedup := NULL]
     plan$groups <- plan_groups
     plan$n_comp <- n_comp
     plan$keep <- compose_rows(order_store, est_keep)

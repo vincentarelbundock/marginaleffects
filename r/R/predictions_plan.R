@@ -53,11 +53,6 @@ align_estimate_rows <- function(plan, frame, evaluation, request, draws) {
     } else {
         grid_vars <- NULL
     }
-    keys <- if (is.data.frame(request$by)) names(request$by) else request$by
-    if ("rowid" %in% c(keys, grid_vars)) {
-        ids <- newdata[["rowid"]] %||% seq_len(nrow(newdata))
-        data.table::set(out, j = "rowid", value = compose_rows(ids, source))
-    }
     if (!is.null(original)) {
         return(record_contrast_rows(out, plan, newdata, request$by, grid_vars, draws, rows))
     }
@@ -74,12 +69,8 @@ align_estimate_rows <- function(plan, frame, evaluation, request, draws) {
 
 
 # Only unit-level results have one reference observation per output row.
-restore_source_columns <- function(out, newdata, rows, rowid_predictor, need_y, columns) {
+restore_source_columns <- function(out, newdata, rows, need_y, columns) {
     cols <- setdiff(columns, names(out))
-    if (rowid_predictor) {
-        alias <- utils::tail(make.unique(c(names(newdata), names(out), "rowid_predictor")), 1L)
-        data.table::set(out, j = alias, value = compose_rows(newdata[["rowid"]], rows))
-    }
     if (!length(cols)) return(out)
     extra <- if (is.null(rows)) {
         as_data_table_select(newdata, cols)

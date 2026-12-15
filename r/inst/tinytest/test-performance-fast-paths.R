@@ -113,20 +113,3 @@ expect_equal(h_dyn$estimate, p_dyn$estimate[10])
 h_dyn <- predictions(mod_dyn, newdata = nd_dyn, hypothesis = "do.call('get', list('b10')) = 0")
 expect_equal(h_dyn$estimate, p_dyn$estimate[10])
 expect_equal(h_dyn$std.error, p_dyn$std.error[10], tolerance = 1e-6)
-
-# Aligned unit-level keys use positional attachment without changing join semantics.
-merge_out <- data.table::data.table(rowid = 1:4, estimate = c(0.1, 0.2, 0.3, 0.4))
-merge_original <- data.table::data.table(
-    rowid = 1:4,
-    x = c("a", "b", "c", "d"),
-    z = factor(c("u", "v", "u", "v"))
-)
-actual <- marginaleffects:::merge_original_data(merge_out, merge_original)
-expected <- merge(merge_out, merge_original, all.x = TRUE, by = "rowid", sort = FALSE)
-expect_equivalent(actual, expected)
-
-# Shuffled and duplicated keys retain the general merge behavior.
-merge_original_shuffled <- merge_original[c(4, 2, 1, 3)]
-actual <- marginaleffects:::merge_original_data(merge_out, merge_original_shuffled)
-expected <- merge(merge_out, merge_original_shuffled, all.x = TRUE, by = "rowid", sort = FALSE)
-expect_equivalent(actual, expected)

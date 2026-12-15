@@ -37,7 +37,7 @@ estimate_request <- function(
     plan <- compile_estimand(mfx@calling_function, mfx@variables, mfx@cross)
     plan$setup$capabilities <- capabilities
     request <- list(
-        plan = plan, rowid_predictor = "rowid" %in% mfx@variable_names_predictors,
+        plan = plan,
         hypothesis = mfx@hypothesis, grid_vars = mfx@variable_names_datagrid,
         by = by, vcov = vcov, dots = dots, df = df,
         type = type, inverse_link = link, unconditional = unconditional
@@ -73,7 +73,7 @@ format_estimation_result <- function(
     finalize_estimates(
         out = out, mfx = mfx, by = by, transform = transform,
         equivalence = equivalence, class_name = plan$kind, drop_group = drop_group,
-        conf_int = conf_int, pre_transform = pre_transform, ..., .plan = .result$plan, .unconditional = .request$unconditional
+        conf_int = conf_int, pre_transform = pre_transform, ..., .source = .result$display, .plan = .result$plan, .unconditional = .request$unconditional
     )
 }
 
@@ -104,6 +104,7 @@ run_estimation_plan <- function(request, mfx) {
     }
     result <- plan_std_error(built, mfx, vcov = request$vcov,
         dots = request$dots)
+    result$display <- built$display
     result$plan <- built$plan
     result
 }
@@ -205,29 +206,21 @@ build_estimation_plan <- function(request, model, evaluation) {
         out <- agg$out
         plan$agg <- agg$agg
     }
-    # Materialize public labels only after unit-level rows are known.
-    if (is.null(plan$agg) && !rows$reduced) {
-        if (!"rowid" %in% names(out)) {
-            ids <- newdata[["rowid"]]
-            if (request$rowid_predictor || is.null(ids) || anyNA(ids) || anyDuplicated(ids)) {
-                ids <- seq_len(nrow(newdata))
-            }
-            data.table::set(out, j = "rowid", value = compose_rows(ids, rows$display))
-        }
-        if (isFALSE(request$by) || is.function(hypothesis)) {
-            columns <- if (isTRUE(plan$setup$cross)) {
-                intersect(names(grids$original), names(newdata))
-            } else names(newdata)
-            out <- restore_source_columns(out, newdata, rows$display, request$rowid_predictor,
-                plan_needs_y(plan), columns)
-        }
+    unit <- is.null(plan$agg) && !rows$reduced
+    if (unit && (isFALSE(request$by) || is.function(hypothesis))) {
+        columns <- if (isTRUE(plan$setup$cross)) {
+            intersect(names(grids$original), names(newdata))
+        } else names(newdata)
+        out <- restore_source_columns(out, newdata, rows$display, plan_needs_y(plan), columns)
     }
     # Replay starts at prediction, after intervention and alignment.
     aligned <- rows$aligned && !isTRUE(plan$setup$custom)
     plan$setup <- NULL
     result <- plan_complete(plan, out, draws, hypothesis, rows$by,
         grids$original %||% newdata, request$grid_vars, aligned)
-    if (is.null(plan$agg) && is.null(hypothesis)) result$display <- rows$display
+    if (unit && isFALSE(request$by) && is.null(hypothesis)) {
+        result$display <- rows$display %||% seq_len(nrow(out))
+    }
     result
 }
 

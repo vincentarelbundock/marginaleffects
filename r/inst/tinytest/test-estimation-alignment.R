@@ -62,7 +62,8 @@ local({
     mod$identity <- FALSE
     mod$subset_rows <- TRUE
     part <- predictions(mod, newdata = d, vcov = FALSE, df = 11:14)
-    expect_equal(part$rowid, d$rowid[c(3, 1)])
+    expect_equal(part$rowid, c(3L, 1L))
+    expect_equal(part$rowid_predictor, d$rowid[c(3, 1)])
     expect_equal(part$wt, d$wt[c(3, 1)])
     expect_equal(part$df, c(13L, 11L))
     mod$subset_rows <- FALSE
@@ -108,3 +109,22 @@ ref <- components(p, "newdata")
 expect_equal(nrow(ref), nrow(nd))
 expect_equal(nrow(attr(ref, "marginaleffects_model_matrix")), nrow(nd))
 expect_equivalent(p$estimate, predict(fit, nd))
+
+# Editing display IDs does not change inference or expose IDs to hypotheses.
+V <- vcov(p)
+p$rowid <- NA_character_
+expect_equal(vcov(p), V)
+check_id <- function(x) {
+    stopifnot(!"rowid" %in% names(x))
+    data.frame(term = "mean", estimate = mean(x$estimate))
+}
+expect_equivalent(predictions(fit, newdata = nd, hypothesis = check_id)$estimate, mean(p$estimate))
+nd$rowid <- c("a", "a")
+check_data <- function(x) {
+    stopifnot(identical(x$rowid, c("a", "a")))
+    data.frame(term = "mean", estimate = mean(x$estimate))
+}
+expect_equivalent(predictions(fit, newdata = nd, hypothesis = check_data)$estimate, mean(p$estimate))
+
+tied <- predictions(lm(mpg ~ 1, mtcars), newdata = nd)
+expect_error(vcov(tied[2:1, ]), pattern = "subset or reordered")
