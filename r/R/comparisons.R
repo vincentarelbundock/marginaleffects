@@ -245,8 +245,7 @@ comparisons <- function(
 
     estimate_request(
         mfx, variables, type, by, vcov, conf_level, transform, hypothesis,
-        equivalence, df, numderiv, ..., .kind = "comparisons",
-        .comparison = comparison, .cross = cross, .eps = eps
+        equivalence, df, numderiv, ..., .kind = "comparisons"
     )
 }
 

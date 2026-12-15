@@ -9,12 +9,13 @@
 
 # Apply matrix-compatible built-ins once across all draws. Return NULL for
 # unsupported shapes so the caller can evaluate each draw separately.
-comparison_fast_path_draws <- function(call, hi, lo, n_out) {
+comparison_fast_path_draws <- function(call, hi, lo, n_out, y = NULL) {
     key <- call$fun_key
     if (!is.character(key) || length(key) != 1L) return(NULL)
     entry <- comparison_registry[[key]]
     fun <- entry$draw_fun
     if (is.null(fun)) return(NULL)
+    if ("y" %in% entry$arguments && !identical(dim(y), dim(hi))) return(NULL)
     expected <- if (entry$reduction == "unit") call$n else 1L
     if (n_out != expected) return(NULL)
 
@@ -26,7 +27,7 @@ comparison_fast_path_draws <- function(call, hi, lo, n_out) {
             !length(v) %in% c(1L, nrow(hi))) return(NULL)
         if (arg == "w" && (length(v) != nrow(hi) || !all(is.finite(v)))) return(NULL)
     }
-    out <- fun(hi, lo, call$args$eps, call$args$x, call$args$w)
+    out <- fun(hi, lo, call$args$eps, call$args$x, call$args$w, y)
     dim(out) <- c(n_out, ncol(hi))
     if (anyNA(out)) {
         idx <- which(colSums(is.na(out)) > 0L)[[1]]
@@ -49,7 +50,7 @@ comparison_plan_group_eval_draws <- function(g, hi, lo, y) {
     n_out <- length(g$out_idx)
     if (is.null(g$n)) g$n <- length(g$idx)
 
-    fast <- comparison_fast_path_draws(g, hi, lo, n_out)
+    fast <- comparison_fast_path_draws(g, hi, lo, n_out, y)
     if (!is.null(fast)) return(fast)
 
     cols <- lapply(seq_len(ncol(hi)), function(i) {

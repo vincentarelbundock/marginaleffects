@@ -2,7 +2,7 @@
 # The two estimands share the remaining validation, execution and reporting.
 estimate_request <- function(
     mfx, variables, type, by, vcov, conf_level, transform, hypothesis,
-    equivalence, df, numderiv, ..., .kind, .comparison = NULL, .cross = FALSE, .eps = NULL) {
+    equivalence, df, numderiv, ..., .kind) {
     paired <- identical(.kind, "comparisons")
     unconditional <- inherits(vcov, "marginaleffects_vcov_unconditional")
     dots <- list(...)
@@ -11,17 +11,16 @@ estimate_request <- function(
     mfx@conf_level <- sanitize_conf_level(conf_level, ...)
     mfx <- add_numderiv(mfx, numderiv)
     if (paired) {
-        eps <- .eps
-        checkmate::assert_number(eps, lower = 1e-10, null.ok = TRUE)
+        checkmate::assert_number(mfx@eps, lower = 1e-10, null.ok = TRUE)
     }
     mfx <- add_by(mfx, by)
     sanity_reserved(mfx)
 
     cross <- FALSE
     if (paired) {
-        cross <- sanitize_cross(.cross, variables, mfx@model)
+        cross <- sanitize_cross(mfx@cross, variables, mfx@model)
         mfx@type <- sanitize_type(mfx@model, type, calling_function = mfx@calling_function)
-        sanity_comparison(.comparison)
+        sanity_comparison(mfx@comparison)
     } else {
         mfx@type <- sanitize_type(mfx@model, type, by, hypothesis, mfx@calling_function)
         if (identical(mfx@type, "invlink(link)") && !is.null(hypothesis)) {
@@ -51,7 +50,7 @@ estimate_request <- function(
     # S4 owns the fitted model and inference state. The request describes
     # the computation and is never copied back into slots.
     request <- list(
-        spec = compile_estimand(.kind, variables, cross),
+        plan = compile_estimand(.kind, variables, cross),
         hypothesis = mfx@hypothesis, grid_vars = mfx@variable_names_datagrid,
         by = by, vcov = vcov, dots = dots, numderiv = if (paired) numderiv,
         type = type, inverse_link = link, unconditional = unconditional
@@ -65,8 +64,8 @@ estimate_request <- function(
 format_estimation_result <- function(
     df, transform, equivalence, ..., .request, .result,
     conf_int = TRUE, pre_transform = NULL, drop_group = prediction) {
-    spec <- .request$spec
-    prediction <- identical(spec$kind, "predictions")
+    plan <- .request$plan
+    prediction <- identical(plan$kind, "predictions")
     unconditional <- .request$unconditional
     by <- .request$by
     vcov <- .request$vcov
@@ -87,7 +86,7 @@ format_estimation_result <- function(
     }
 
     out <- merge_original_data(out, source, by = by,
-        deduplicate = !prediction, keys = spec$keys)
+        deduplicate = !prediction, keys = plan$keys)
     # A predictor named df must not supply degrees of freedom (#1803).
     if (!prediction && !(unconditional && unconditional_df_has_finite(mfx@df)) && "df" %in% names(out)) {
         out[["df"]] <- NULL
@@ -102,19 +101,19 @@ format_estimation_result <- function(
 
     finalize_estimates(
         out = out, mfx = mfx, by = by, transform = transform,
-        equivalence = equivalence, class_name = spec$kind, drop_group = drop_group,
+        equivalence = equivalence, class_name = plan$kind, drop_group = drop_group,
         conf_int = conf_int, pre_transform = pre_transform, ..., .plan = .result$plan
     )
 }
 
 
 run_estimation_plan <- function(request, mfx) {
-    spec <- request$spec
-    evaluation <- spec$intervene(mfx, spec)
+    plan <- request$plan
+    evaluation <- plan$intervene(mfx, plan)
     # Cache only inputs used for prediction. Metadata-only reference rows
     # need no design matrix.
     if (request$unconditional || is.matrix(mfx@vcov_model)) {
-        for (key in intersect(names(evaluation$grids), spec$inputs)) {
+        for (key in intersect(names(evaluation$grids), plan$inputs)) {
             evaluation$grids[[key]] <- add_model_matrix_attribute_data(mfx, evaluation$grids[[key]])
         }
     }
@@ -168,7 +167,7 @@ compile_estimand <- function(kind, variables, cross = FALSE) {
         kind = kind, variables = variables, inputs = plan_inputs(kind, need_y),
         intervene = contrast_interventions, align = align_comparison_rows,
         keys = c("rowid", "rowidcf", "term", "contrast", "by"),
-        evaluate = comparison_estimate, reduction = reduction, aggregate = !keep, draw_center = "option",
+        evaluate = comparison_estimate, reduction = reduction, pool = !keep, draw_center = "option",
         derivative = if (numeric) "numeric" else "contrast",
         custom = custom, cross = cross
     )
@@ -176,7 +175,7 @@ compile_estimand <- function(kind, variables, cross = FALSE) {
 
 
 build_estimation_plan <- function(request, model, newdata, grids) {
-    spec <- request$spec
+    plan <- request$plan
     type <- request$type
     hypothesis <- request$hypothesis
     dots <- utils::modifyList(list(), request$dots)
@@ -184,13 +183,7 @@ build_estimation_plan <- function(request, model, newdata, grids) {
     model <- dots[["model_perturbed"]] %||% model
     verbose <- dots[["verbose"]] %||% TRUE
     dots[["model_perturbed"]] <- dots[["verbose"]] <- NULL
-    plan <- list(
-        kind = spec$kind,
-        variables = spec$variables,
-        inputs = spec$inputs,
-        derivative = spec$derivative, evaluate = spec$evaluate,
-        predict_args = c(list(type = type, dots = dots), grids)
-    )
+    plan$predict_args <- c(list(type = type, dots = dots), grids)
 
     frames <- predict_inputs(model, plan_grids(plan, initial = TRUE), type, dots)
     # Capture diagnostics before padding, joins or grouping.
@@ -209,12 +202,12 @@ build_estimation_plan <- function(request, model, newdata, grids) {
             plan$eta <- lapply(primary, attr, which = "marginaleffects_linear_predictor")
         }
     }
-    rows <- spec$align(plan, frames, newdata, request, draws)
+    rows <- plan$align(plan, frames, newdata, request, draws)
     plan <- rows$plan
     out <- rows$out
     if (!is.null(draws)) {
         draws <- plan_evaluate(plan, draws)
-        if (!is.null(spec$draw_center)) out[, estimate := plan_draws_center(draws, spec$draw_center)]
+        if (!is.null(plan$draw_center)) out[, estimate := plan_draws_center(draws, plan$draw_center)]
     }
     if (rows$aggregate) {
         agg <- record_plan_aggregation(out, newdata, rows$by, verbose)
@@ -225,8 +218,11 @@ build_estimation_plan <- function(request, model, newdata, grids) {
     if (is.null(hypothesis) && length(rows$extra_cols)) {
         out <- restore_comparison_columns(out, original, rows$extra_cols, plan_needs_y(plan))
     }
+    # Replay starts at prediction, after intervention and alignment.
+    aligned <- rows$aligned && !isTRUE(plan$custom)
+    plan[c("intervene", "align", "draw_center", "reduction", "pool", "custom", "keys", "cross")] <- NULL
     plan_complete(plan, out, draws, hypothesis, rows$by,
-        original %||% newdata, request$grid_vars, rows$aligned && !isTRUE(spec$custom))
+        original %||% newdata, request$grid_vars, aligned)
 }
 
 

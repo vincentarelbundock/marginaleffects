@@ -45,33 +45,47 @@ contrast_interventions <- function(mfx, spec) {
         pieces[[v$name]] <- comparison_intervention(source, values, v$name, cross)
     }
 
-    combine <- function(side) {
-        # A single term already has the complete grid, including its row order.
-        if (length(pieces) == 1L) return(pieces[[1L]][[side]])
-        parts <- lapply(pieces, `[[`, side)
-        if (!isTRUE(cross)) {
-            return(rbindlist(parts, fill = TRUE, ignore.attr = TRUE))
-        }
-        # A row can have several contrasts per variable.
-        Reduce(function(x, y) merge(x, y, all = TRUE, allow.cartesian = TRUE, sort = FALSE), parts)
-    }
-    lo <- combine("lo")
-    hi <- combine("hi")
-    original <- combine("original")
-
     if (isTRUE(cross)) {
-        # Only drop all-null combinations when every variable can be null.
-        flags <- grep("^null_contrast_", names(lo), value = TRUE)
-        if (length(flags) == length(variables)) {
-            keep <- rowSums(lo[, ..flags]) < length(flags)
-            lo <- lo[keep]
-            hi <- hi[keep]
-            original <- original[keep]
+        grids <- cross_interventions(pieces)
+    } else if (length(pieces) == 1L) {
+        grids <- pieces[[1L]]
+    } else {
+        combine <- function(side) {
+            rbindlist(lapply(pieces, `[[`, side), fill = TRUE, ignore.attr = TRUE)
         }
-        if (length(flags)) lo[, (flags) := NULL]
+        grids <- list(lo = combine("lo"), hi = combine("hi"), original = combine("original"))
     }
+    list(source = grids$original, grids = grids)
+}
 
-    list(source = original, grids = list(lo = lo, hi = hi, original = original))
+
+# Only the focal values differ across sides. Use their columns to carry
+# source row indices through one Cartesian expansion, preserving join order.
+cross_interventions <- function(pieces) {
+    variables <- names(pieces)
+    indexed <- Map(function(piece, variable) {
+        grid <- piece$lo
+        grid[[variable]] <- seq_len(nrow(grid))
+        grid
+    }, pieces, variables)
+    rows <- Reduce(function(x, y) {
+        merge(x, y, all = TRUE, allow.cartesian = TRUE, sort = FALSE)
+    }, indexed)
+
+    # Only drop all-null combinations when every variable can be null.
+    flags <- grep("^null_contrast_", names(rows), value = TRUE)
+    if (length(flags) == length(variables)) {
+        keep <- rowSums(rows[, ..flags]) < length(flags)
+        rows <- rows[keep]
+    }
+    if (length(flags)) rows[, (flags) := NULL]
+
+    gather <- function(side) {
+        grid <- rows
+        for (v in variables) grid[[v]] <- pieces[[v]][[side]][[v]][rows[[v]]]
+        grid
+    }
+    list(lo = gather("lo"), hi = gather("hi"), original = gather("original"))
 }
 
 

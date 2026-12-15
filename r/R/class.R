@@ -203,24 +203,22 @@ marginaleffects_init <- function(
     env = parent.frame(),
     ...,
     .newdata_call = NULL) {
-    if (inherits(model, "marginaleffects_internal")) {
-        mfx <- model
-    } else {
-        # inferences() can supply modeldata to avoid another extraction.
-        modeldata <- if ("modeldata" %in% ...names()) ...get("modeldata")
-        call <- construct_call(model, calling_function, env = env)
-        model <- sanitize_model(
-            model,
-            call = call,
-            newdata = newdata,
-            wts = wts,
-            vcov = vcov,
-            by = by,
-            ...
-        )
-        args <- list(call = call, model = model, modeldata = modeldata, by = by)
-        mfx <- do_call(new_marginaleffects_internal, c(args, slots))
-    }
+    # Only reuse the fit. A previous result can contain pruned model data
+    # and its request and inference slots belong to a different call.
+    if (inherits(model, "marginaleffects_internal")) model <- model@model
+    modeldata <- if ("modeldata" %in% ...names()) ...get("modeldata")
+    call <- construct_call(model, calling_function, env = env)
+    model <- sanitize_model(
+        model,
+        call = call,
+        newdata = newdata,
+        wts = wts,
+        vcov = vcov,
+        by = by,
+        ...
+    )
+    args <- list(call = call, model = model, modeldata = modeldata, by = by)
+    mfx <- do_call(new_marginaleffects_internal, c(args, slots))
 
     # The public caller captures the original expression in its own frame.
     # A quosure of NULL still requests the default grid.

@@ -90,17 +90,10 @@ apply_plan_aggregation <- function(agg, est) {
             dim(e) <- dim(block$idx)
         }
 
-        if (weighted) {
-            # Recycle weights across draws before masking draw-specific NAs.
-            w <- if (draws) array(block$w, dim(e)) else block$w
-            missing_estimate <- is.na(e)
-            e[missing_estimate] <- 0
-            w[missing_estimate] <- 0
-            zero_weight <- !is.na(w) & w == 0
-            e[zero_weight] <- 0
-            values <- colSums(e * w) / colSums(w)
+        values <- if (weighted) {
+            weighted_columns(e, block$w, na.rm = TRUE)
         } else {
-            values <- colMeans(e, na.rm = TRUE)
+            colMeans(e, na.rm = TRUE)
         }
 
         if (draws) {

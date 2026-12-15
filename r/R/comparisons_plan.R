@@ -194,13 +194,12 @@ comparison_metadata <- function(out, original, by, grid_vars, cross) {
 
 
 align_comparison_rows <- function(plan, frames, newdata, request, draws) {
-    spec <- request$spec
-    variables <- spec$variables
+    variables <- plan$variables
     by <- request$by
     original <- plan$predict_args$original
     pred_or <- frames$or
     grid_vars <- if (inherits(request$hypothesis, "formula")) request$grid_vars
-    metadata <- comparison_metadata(data.table(frames$lo), original, by, grid_vars, spec$cross)
+    metadata <- comparison_metadata(data.table(frames$lo), original, by, grid_vars, plan$cross)
     out <- metadata$out
 
     idx <- grep("^contrast|^group$|^term$|^type$|^comparison_idx$", names(out), value = TRUE)
@@ -209,7 +208,7 @@ align_comparison_rows <- function(plan, frames, newdata, request, draws) {
         keys <- map_by_rows(out, by)
         # Mapped predictors replace their source keys before averaging inputs.
         # This also covers names like contrastDose that look like output labels.
-        if (all(spec$reduction == "inputs") && by_maps_predictors(by, names(newdata))) {
+        if (all(plan$reduction == "inputs") && by_maps_predictors(by, names(newdata))) {
             idx <- setdiff(idx, setdiff(keys, "term"))
             by <- c("by", setdiff(implicit_by, c(keys, "term")), "term")
         } else {
@@ -226,7 +225,7 @@ align_comparison_rows <- function(plan, frames, newdata, request, draws) {
     }
 
     comparison_context <- list(
-        cross = spec$cross,
+        cross = plan$cross,
         newdata = newdata,
         variables = variables,
         elasticities = prepare_elasticities(variables, original, out, by)
@@ -270,7 +269,7 @@ align_comparison_rows <- function(plan, frames, newdata, request, draws) {
         (is.null(pred_or) || identical(out[["predicted"]], plan$baseline$or))
     recorded <- comparison_plan_record_groups(out, idx, comparison_context, plan, draws)
     list(out = recorded$out, by = by, aligned = aligned, plan = recorded$plan,
-        aggregate = spec$aggregate && any(startsWith(names(out), "contrast")),
+        aggregate = plan$pool && any(startsWith(names(out), "contrast")),
         extra_cols = metadata$extra_cols)
 }
 
