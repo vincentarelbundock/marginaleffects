@@ -110,19 +110,42 @@ finalize_estimates <- function(
 }
 
 
-# Repeat observations in input order for each scenario. For predictions,
-# cbind recycles the background columns without a second full grid copy.
-# Comparisons keep values separate to avoid collisions with model columns.
-expand_scenarios <- function(data, scenarios, bind = TRUE) {
-    k <- nrow(scenarios)
-    index <- rep(seq_len(k), each = nrow(data))
-    values <- scenarios[index]
-    if (bind) return(cbind(data, values))
-    if (k != 1L) {
-        source <- rep.int(seq_len(nrow(data)), k)
-        data <- data[source]
+# Lists supply rowwise replacements (or scalars). Each row of a scenario
+# table instead applies to the entire source, in its original order.
+intervention_grid <- function(data, values, column = NULL, cross = FALSE) {
+    copies <- nrow(values)
+    if (!is.null(copies)) {
+        index <- rep(seq_len(copies), each = nrow(data))
+        values <- values[index]
     }
-    list(data = data, values = values)
+
+    # Prediction and padding grids append the replacements. Recycling the
+    # background here avoids allocating a second full copy of the grid.
+    if (is.null(column)) return(cbind(data, values))
+
+    # Paired grids need the observed values too. Expand the background once
+    # and replace columns in place in the schema for positional adapters.
+    if (!is.null(copies) && copies != 1L) {
+        rows <- rep.int(seq_len(nrow(data)), copies)
+        data <- data[rows]
+    }
+    original <- clean_comparison_grid(data)
+    lo <- hi <- original
+    lo[[column]] <- values$lo
+    hi[[column]] <- values$hi
+    lo <- clean_comparison_grid(lo, column)
+    hi <- clean_comparison_grid(hi, column)
+    if (isTRUE(cross)) {
+        if (!is.null(values$contrast_null)) {
+            lo[[paste0("null_contrast_", column)]] <- values$contrast_null
+        }
+        label <- paste0("contrast_", column)
+    } else {
+        lo[["term"]] <- hi[["term"]] <- original[["term"]] <- rep.int(column, nrow(original))
+        label <- "contrast"
+    }
+    lo[[label]] <- hi[[label]] <- original[[label]] <- values$lab
+    list(lo = lo, hi = hi, original = original)
 }
 
 

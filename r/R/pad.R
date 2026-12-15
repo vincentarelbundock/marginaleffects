@@ -45,7 +45,7 @@ pad <- function(model, newdata) {
             padding[[v]] <- NULL
         }
         gr <- do.call(data.table::CJ, vault)
-        padding <- expand_scenarios(padding, gr)
+        padding <- intervention_grid(padding, gr)
         to_keep <- colnames(newdata)
         padding <- padding[, ..to_keep]
         setcolorder(padding, to_keep)

@@ -35,25 +35,16 @@ get_comparisons_data <- function(
 
     pieces <- list()
     for (v in variables) {
-        # Logical and character variables are also classified as categorical.
-        if (check_variable_class(mfx, v$name, "logical")) {
-            fun <- get_comparisons_data_logical
-        } else if (check_variable_class(mfx, v$name, "character")) {
-            fun <- get_comparisons_data_character
-        } else if (check_variable_class(mfx, v$name, "categorical")) {
-            fun <- get_comparisons_data_factor
-        } else if (check_variable_class(mfx, v$name, c("numeric", "integer"))) {
-            fun <- get_comparisons_data_numeric
-        } else {
-            msg <- sprintf(
-                "The class of the `%s` variable is not supported.",
-                v$name
-            )
-            stop(msg, call. = FALSE)
-        }
-
+        fun <- switch(as.character(mfx@variable_class[v$name]),
+            logical = get_comparisons_data_logical,
+            character = get_comparisons_data_character,
+            factor = , strata = , cluster = , binary = get_comparisons_data_factor,
+            numeric = , integer = get_comparisons_data_numeric,
+            stop(sprintf("The class of the `%s` variable is not supported.", v$name), call. = FALSE)
+        )
         spec <- fun(newdata, v, modeldata = modeldata, mfx = mfx, first_cross = identical(v$name, first_cross))
-        pieces[[v$name]] <- comparison_grid_piece(newdata, v$name, spec, cross, names(variables))
+        source <- if (isTRUE(cross)) cross_grid_source(newdata, v$name, names(variables)) else newdata
+        pieces[[v$name]] <- intervention_grid(source, spec, column = v$name, cross = cross)
     }
 
     combine <- function(side) {
@@ -93,44 +84,17 @@ get_comparisons_data <- function(
 }
 
 
-# Type-specific helpers provide only the replacement column and its labels.
-# Preserve the source column order so positional model adapters see the same grid.
-comparison_grid_piece <- function(newdata, name, spec, cross, variables) {
-    if (isTRUE(cross)) {
-        # Carry the full background once. Later pieces only need the join
-        # keys and their own variable, even for many-level factors.
-        cols <- names(newdata)
-        if (identical(name, variables[[1L]])) {
-            cols <- setdiff(cols, setdiff(variables, name))
-        } else {
-            ids <- grep("rowid|^null_contrast_", cols, value = TRUE)
-            cols <- intersect(cols, c(name, setdiff(ids, variables)))
-        }
-        newdata <- newdata[, ..cols]
-    }
-    if (!is.null(spec$scenarios)) {
-        grid <- expand_scenarios(newdata, spec$scenarios, bind = FALSE)
-        newdata <- grid$data
-        spec <- grid$values
-    }
-
-    original <- clean_comparison_grid(newdata)
-    lo <- hi <- original
-    lo[[name]] <- spec$lo
-    hi[[name]] <- spec$hi
-    lo <- clean_comparison_grid(lo, name)
-    hi <- clean_comparison_grid(hi, name)
-    if (isTRUE(cross)) {
-        if (!is.null(spec$contrast_null)) {
-            lo[[paste0("null_contrast_", name)]] <- spec$contrast_null
-        }
-        label <- paste0("contrast_", name)
+# Carry the full background once. Later pieces only need the join keys and
+# their own variable, even for many-level factors.
+cross_grid_source <- function(newdata, name, variables) {
+    cols <- names(newdata)
+    if (identical(name, variables[[1L]])) {
+        cols <- setdiff(cols, setdiff(variables, name))
     } else {
-        lo[["term"]] <- hi[["term"]] <- original[["term"]] <- rep.int(name, nrow(original))
-        label <- "contrast"
+        ids <- grep("rowid|^null_contrast_", cols, value = TRUE)
+        cols <- intersect(cols, c(name, setdiff(ids, variables)))
     }
-    lo[[label]] <- hi[[label]] <- original[[label]] <- spec$lab
-    list(lo = lo, hi = hi, original = original)
+    newdata[, ..cols]
 }
 
 
