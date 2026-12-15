@@ -13,7 +13,6 @@
 \alias{get_model_matrix.lm}
 \alias{get_model_matrix.glm}
 \alias{get_model_matrix.brglmFit}
-\alias{get_model_matrix.svyglm}
 \title{Get a named model matrix}
 \usage{
 get_model_matrix(model, newdata, mfx = NULL)
@@ -35,8 +34,6 @@ get_model_matrix(model, newdata, mfx = NULL)
 \method{get_model_matrix}{glm}(model, newdata, mfx = NULL)
 
 \method{get_model_matrix}{brglmFit}(model, newdata, mfx = NULL)
-
-\method{get_model_matrix}{svyglm}(model, newdata, mfx = NULL)
 }
 \arguments{
 \item{model}{Model object}
