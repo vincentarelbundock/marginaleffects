@@ -193,7 +193,7 @@ comparison_metadata <- function(out, original, by, grid_vars, cross) {
 }
 
 
-record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
+align_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
     variables <- spec$variables
     newdata <- mfx@newdata
     original <- plan$predict_args$original
@@ -232,23 +232,7 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
         elasticities = prepare_elasticities(variables, original, out, by)
     )
 
-    # Posterior draws (n_pred x ndraws) are replayed through the same plan as
-    # the point estimates. The plan is recorded on the row means of the draws:
-    # the `estimate` column of a Bayesian prediction is not a usable point
-    # prediction (brms fills it with zeros).
-    draws_lo <- attr(frames$lo, "posterior_draws")
-    draws_hi <- attr(frames$hi, "posterior_draws")
-    draws_or <- attr(pred_or, "posterior_draws")
     data.table::setattr(out, "posterior_draws", NULL)
-    point <- NULL
-    if (!is.null(draws_lo)) {
-        point <- list(
-            hi = rowMeans(draws_hi),
-            lo = rowMeans(draws_lo),
-            y = if (is.null(draws_or)) NULL else rowMeans(draws_or)
-        )
-    }
-
     data.table::set(out, j = "predicted_lo", value = plan$baseline$lo)
     data.table::set(out, j = "predicted_hi", value = plan$baseline$hi)
     data.table::set(out, j = "predicted", value = plan$baseline$or %||% NA_real_)
@@ -280,33 +264,11 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
     # Index within the original contrast, before mapped labels pool groups.
     eval(substitute(out[, tmp_idx := seq_len(.N), by = B], list(B = implicit_by)))
 
-    built <- comparison_plan_record_groups(
-        out = out,
-        idx = idx,
-        context = comparison_context,
-        plan = plan,
-        point = point,
-        preserve_order = !is.null(point)
-    )
-    # Group recording and replay share the input mapping and evaluator.
     # Verify that joining grouping metadata preserved the raw predictions.
     aligned <- identical(out[["predicted_hi"]], plan$baseline$hi) &&
         identical(out[["predicted_lo"]], plan$baseline$lo) &&
         (is.null(pred_or) || identical(out[["predicted"]], plan$baseline$or))
-    out <- built$out
-    plan <- built$plan
-
-    draws <- NULL
-    if (!is.null(draws_lo)) {
-        draws <- comparison_plan_apply_groups(plan, draws_hi, draws_lo, draws_or)
-        out[, estimate := plan_draws_center(draws, "option")]
-    }
-
-    if ("rowid_dedup" %in% colnames(out)) {
-        out[, "rowid_dedup" := NULL]
-    }
-
-    list(plan = plan, out = out, by = by, draws = draws, aligned = aligned,
+    list(out = out, by = by, aligned = aligned, idx = idx, context = comparison_context,
         aggregate = spec$aggregate && any(startsWith(names(out), "contrast")),
         extra_cols = metadata$extra_cols)
 }

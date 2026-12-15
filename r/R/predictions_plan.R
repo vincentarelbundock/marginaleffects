@@ -1,4 +1,4 @@
-prediction_grids <- function(mfx, spec, vcov) {
+prediction_interventions <- function(mfx, spec) {
     newdata <- mfx@newdata
     if (!is.null(spec$variables)) {
         # Issue #1803: the expansion overwrites the focal variables, after
@@ -33,12 +33,11 @@ prediction_grids <- function(mfx, spec, vcov) {
 
     source <- newdata
     newdata <- pad(mfx@model, source)
-    if (!isFALSE(vcov)) newdata <- add_model_matrix_attribute_data(mfx, newdata)
-    list(source = source, grids = list(newdata = newdata))
+    list(source = source, grids = intervention_grid(newdata))
 }
 
 
-record_prediction_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
+align_prediction_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
     newdata <- mfx@newdata
     out <- frames$pred
     data.table::setDT(out)
@@ -51,9 +50,8 @@ record_prediction_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
         out$rowid <- newdata$rowid
     }
 
-    tmp <- unpad(out, attr(out, "posterior_draws"))
+    tmp <- unpad(out)
     out <- tmp$out
-    plan$keep <- tmp$keep
 
     payload <- NULL
     if (!isTRUE(checkmate::check_function(hypothesis))) {
@@ -80,10 +78,9 @@ record_prediction_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
     by <- sanitize_by(mfx, by, out = out, implicit = "group")
 
     data.table::setattr(out, "posterior_draws", NULL)
-    # A metadata join should preserve the unpadded prediction order.
-    pred <- plan_output_rows(plan, plan$baseline$pred)
-    plan$has_na <- anyNA(pred)
-    list(plan = plan, out = out, by = by, draws = tmp$draws,
+    pred <- plan$baseline$pred
+    if (!is.null(tmp$keep)) pred <- pred[tmp$keep]
+    list(out = out, by = by, keep = tmp$keep, has_na = anyNA(pred),
         aggregate = spec$aggregate, aligned = identical(pred, out[["estimate"]]))
 }
 

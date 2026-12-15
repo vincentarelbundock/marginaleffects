@@ -11,12 +11,8 @@
 pad <- function(model, newdata) {
     checkmate::assert_data_frame(newdata)
 
-    # pad factors: `model.matrix` breaks when factor levels are missing
-    # support `newdata` and assume no padding the `idx` column is necessary for
-    # `get_predict` but it breaks binding, so we can't remove it in
-    # sanity_newdata and we can't rbind it with padding
-    # pad factors: `model.matrix` breaks when factor levels are missing
-    if (inherits(model, "mlogit")) {
+    # mlogit needs the original idx column, which cannot bind to padding.
+    if (!model_capabilities(model)$pad_factors) {
         return(newdata)
     }
 
@@ -45,7 +41,7 @@ pad <- function(model, newdata) {
             padding[[v]] <- NULL
         }
         gr <- do.call(data.table::CJ, vault)
-        padding <- intervention_grid(padding, gr)
+        padding <- scenario_grid(padding, gr)
         to_keep <- colnames(newdata)
         padding <- padding[, ..to_keep]
         setcolorder(padding, to_keep)
@@ -63,7 +59,7 @@ pad <- function(model, newdata) {
 }
 
 # Keep the same source rows for point estimates, draws and plan replay.
-unpad <- function(out, draws) {
+unpad <- function(out) {
     keep <- NULL
     if ("rowid" %in% colnames(out)) {
         idx <- out$rowid > 0
@@ -71,8 +67,7 @@ unpad <- function(out, draws) {
         out <- out[idx, , drop = FALSE]
         if (!all(idx)) {
             keep <- which(idx)
-            if (!is.null(draws)) draws <- draws[keep, , drop = FALSE]
         }
     }
-    list(out = out, draws = draws, keep = keep)
+    list(out = out, keep = keep)
 }

@@ -326,7 +326,7 @@ datagrid_bind <- function(group, held, values, grid_type) {
     if (grid_type == "counterfactual") {
         explicit <- do.call(data.table::CJ, values)
         implicit <- as_data_table_select(group, setdiff(names(group), names(explicit)))
-        return(intervention_grid(implicit, explicit))
+        return(scenario_grid(implicit, explicit))
     }
 
     x <- c(held, values, use.names = TRUE)

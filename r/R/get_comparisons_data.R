@@ -1,8 +1,6 @@
-get_comparisons_data <- function(
-    mfx,
-    variables,
-    cross,
-    unconditional = FALSE) {
+contrast_interventions <- function(mfx, spec) {
+    variables <- spec$variables
+    cross <- spec$cross
     newdata <- mfx@newdata
     modeldata <- mfx@modeldata
 
@@ -44,7 +42,7 @@ get_comparisons_data <- function(
         )
         spec <- fun(newdata, v, modeldata = modeldata, mfx = mfx, first_cross = identical(v$name, first_cross))
         source <- if (isTRUE(cross)) cross_grid_source(newdata, v$name, names(variables)) else newdata
-        pieces[[v$name]] <- intervention_grid(source, spec, column = v$name, cross = cross)
+        pieces[[v$name]] <- comparison_intervention(source, spec, v$name, cross)
     }
 
     combine <- function(side) {
@@ -73,14 +71,32 @@ get_comparisons_data <- function(
         if (length(flags)) lo[, (flags) := NULL]
     }
 
-    # Cache model matrices only when delta-method or unconditional inference
-    # will reuse them for the effect Jacobian.
-    if (unconditional || isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
-        lo <- add_model_matrix_attribute(mfx, lo)
-        hi <- add_model_matrix_attribute(mfx, hi)
-    }
+    list(source = original, grids = list(lo = lo, hi = hi, original = original))
+}
 
-    list(lo = lo, hi = hi, original = original)
+
+# Comparison labels belong to the scenario, including on the observed side.
+comparison_intervention <- function(reference, values, column, cross) {
+    changes <- list(
+        lo = stats::setNames("lo", column),
+        hi = stats::setNames("hi", column),
+        original = character()
+    )
+    if (isTRUE(cross)) {
+        if (!is.null(values$contrast_null)) {
+            changes$lo[[paste0("null_contrast_", column)]] <- "contrast_null"
+        }
+        label <- paste0("contrast_", column)
+    } else {
+        values[["term"]] <- rep.int(column, nrow(values) %||% nrow(reference))
+        changes$lo[["term"]] <- changes$hi[["term"]] <- changes$original[["term"]] <- "term"
+        label <- "contrast"
+    }
+    changes$lo[[label]] <- changes$hi[[label]] <- changes$original[[label]] <- "lab"
+    grids <- intervention_grid(clean_comparison_grid(reference), changes, values)
+    grids$lo <- clean_comparison_grid(grids$lo, column)
+    grids$hi <- clean_comparison_grid(grids$hi, column)
+    grids
 }
 
 

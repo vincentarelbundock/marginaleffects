@@ -12,18 +12,15 @@ comparison_plan_record_groups <- function(
     idx,
     context,
     plan,
-    point = NULL,
-    preserve_order = FALSE) {
-    # `preserve_order = TRUE` keeps output rows in the order of their first
-    # source row instead of sorting them by group. Posterior-draws models
-    # have always reported comparisons in that order.
-    #
-    # `point` optionally supplies the hi/lo/y vectors (aligned with the rows
-    # of `out`) on which the plan is recorded. Models with posterior draws use
-    # it to record the plan on a summary of the draws, because their
-    # `predicted_*` columns are not meaningful point predictions.
-    if (is.null(point)) {
-        point <- list(hi = out$predicted_hi, lo = out$predicted_lo, y = out$predicted)
+    draws) {
+    # Draw-based models can return placeholder point estimates. Record on
+    # row means and preserve the order of the first contributing observations.
+    preserve_order <- !is.null(draws)
+    point <- if (preserve_order) {
+        list(hi = rowMeans(draws$hi), lo = rowMeans(draws$lo),
+            y = if (!is.null(draws$or)) rowMeans(draws$or))
+    } else {
+        list(hi = out$predicted_hi, lo = out$predicted_lo, y = out$predicted)
     }
 
     # Both operands decide missingness symmetrically: a finite lo with a
@@ -121,6 +118,7 @@ comparison_plan_record_groups <- function(
         out <- out[est_keep]
     }
 
+    if ("rowid_dedup" %in% colnames(out)) out[, rowid_dedup := NULL]
     plan <- c(plan, list(
         groups = plan_groups,
         n_comp = n_comp,
@@ -165,7 +163,7 @@ comparison_plan_apply_groups <- function(plan, hi, lo, y = NULL) {
             est[g$out_idx] <- comparison_plan_group_eval(g, hi = hi, lo = lo, y = y)
         }
     }
-    plan_output_rows(plan, est)
+    est
 }
 
 

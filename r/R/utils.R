@@ -107,42 +107,34 @@ finalize_estimates <- function(
 }
 
 
-# Lists supply rowwise replacements (or scalars). Each row of a scenario
-# table instead applies to the entire source, in its original order.
-intervention_grid <- function(data, values, column = NULL, cross = FALSE) {
-    copies <- nrow(values)
-    if (!is.null(copies)) {
-        index <- rep(seq_len(copies), each = nrow(data))
+# Each named output replaces columns in the same reference data. An empty
+# substitution keeps the reference unchanged. Scenario values vary slowly:
+# each scenario applies to all observations in their original order.
+intervention_grid <- function(reference, substitutions = list(newdata = character()), values = list()) {
+    scenarios <- nrow(values)
+    if (!is.null(scenarios)) {
+        index <- rep(seq_len(scenarios), each = nrow(reference))
         values <- values[index]
-    }
-
-    # Prediction and padding grids append the replacements. Recycling the
-    # background here avoids allocating a second full copy of the grid.
-    if (is.null(column)) return(cbind(data, values))
-
-    # Paired grids need the observed values too. Expand the background once
-    # and replace columns in place in the schema for positional adapters.
-    if (!is.null(copies) && copies != 1L) {
-        rows <- rep.int(seq_len(nrow(data)), copies)
-        data <- data[rows]
-    }
-    original <- clean_comparison_grid(data)
-    lo <- hi <- original
-    lo[[column]] <- values$lo
-    hi[[column]] <- values$hi
-    lo <- clean_comparison_grid(lo, column)
-    hi <- clean_comparison_grid(hi, column)
-    if (isTRUE(cross)) {
-        if (!is.null(values$contrast_null)) {
-            lo[[paste0("null_contrast_", column)]] <- values$contrast_null
+        # A full set of appended columns can recycle the background in
+        # cbind without allocating another expanded copy of the reference.
+        if (length(substitutions) == 1L && identical(substitutions$newdata, names(values))) {
+            return(list(newdata = cbind(reference, values)))
         }
-        label <- paste0("contrast_", column)
-    } else {
-        lo[["term"]] <- hi[["term"]] <- original[["term"]] <- rep.int(column, nrow(original))
-        label <- "contrast"
+        if (scenarios != 1L) {
+            rows <- rep.int(seq_len(nrow(reference)), scenarios)
+            reference <- reference[rows]
+        }
     }
-    lo[[label]] <- hi[[label]] <- original[[label]] <- values$lab
-    list(lo = lo, hi = hi, original = original)
+    lapply(substitutions, function(columns) {
+        out <- reference
+        for (name in names(columns)) out[[name]] <- values[[columns[[name]]]]
+        out
+    })
+}
+
+
+scenario_grid <- function(reference, values) {
+    intervention_grid(reference, list(newdata = names(values)), values)$newdata
 }
 
 
