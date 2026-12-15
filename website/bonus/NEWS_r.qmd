@@ -15,6 +15,7 @@ Breaking changes:
 
 New features:
 
+* Support for `topmodels::procast()` probabilistic model objects (class `promodel`), with `type` values: "mean", "variance", "quantile", "probability", "density", "loglikelihood", "kurtosis", and "skewness". PR #1159.
 * Models can use `rowid` as a predictor. Unit-level results keep the observation identifier in `rowid` and display the predictor as `rowid_predictor` (with a numeric suffix if needed). Use the original name in `variables` and `by`. Factor padding no longer appears in `components(x, "newdata")`. PR #1817.
 * `comparisons()` accepts `"minmax"` for logical predictors, comparing TRUE to FALSE. PR #1817.
 * Support for `sdmTMB::sdmTMB()` models. Predictions exclude the random fields and random intercepts by default; use `re_form = "all"` or `re_form_iid = "all"` to include them. Delta, hurdle, and smoother models are not supported. Thanks to @sschooler for report #1136 and to @M-Colley for PR #1801.
