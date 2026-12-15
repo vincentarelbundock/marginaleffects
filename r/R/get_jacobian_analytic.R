@@ -643,21 +643,14 @@ compute_analytic_plan_jacobian <- function(
       aggregated_early <- FALSE
 
       if (identical(kind, "comparisons")) {
-        if (!is.null(plan$na_keep)) {
-          X_hi <- X_hi[plan$na_keep, , drop = FALSE]
-          X_lo <- X_lo[plan$na_keep, , drop = FALSE]
-          if (!is.null(d_hi)) d_hi <- d_hi[plan$na_keep]
-          if (!is.null(d_lo)) d_lo <- d_lo[plan$na_keep]
-          pred_hi <- pred_hi[plan$na_keep]
-          pred_lo <- pred_lo[plan$na_keep]
-        }
-        if (!is.null(plan$perm)) {
-          X_hi <- X_hi[plan$perm, , drop = FALSE]
-          X_lo <- X_lo[plan$perm, , drop = FALSE]
-          if (!is.null(d_hi)) d_hi <- d_hi[plan$perm]
-          if (!is.null(d_lo)) d_lo <- d_lo[plan$perm]
-          pred_hi <- pred_hi[plan$perm]
-          pred_lo <- pred_lo[plan$perm]
+        rows <- comparison_plan_input_rows(plan)
+        if (!is.null(rows)) {
+          X_hi <- X_hi[rows, , drop = FALSE]
+          X_lo <- X_lo[rows, , drop = FALSE]
+          if (!is.null(d_hi)) d_hi <- d_hi[rows]
+          if (!is.null(d_lo)) d_lo <- d_lo[rows]
+          pred_hi <- pred_hi[rows]
+          pred_lo <- pred_lo[rows]
         }
 
         # Rowwise differences feeding a recorded aggregation fold straight

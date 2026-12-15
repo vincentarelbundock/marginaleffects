@@ -54,7 +54,6 @@ comparison_plan_record_groups <- function(
     if (is.null(point)) {
         point <- list(hi = out$predicted_hi, lo = out$predicted_lo, y = out$predicted)
     }
-    point_rows <- seq_len(nrow(out))
 
     # Both operands decide missingness symmetrically: a finite lo with a
     # missing hi is just as uncomputable as the reverse, and letting it
@@ -76,7 +75,6 @@ comparison_plan_record_groups <- function(
     }
     if (!is.null(na_keep)) {
         out <- out[na_keep]
-        point_rows <- point_rows[na_keep]
     }
 
     idx <- intersect(idx, colnames(out))
@@ -104,11 +102,8 @@ comparison_plan_record_groups <- function(
         bounds <- data.table::data.table(first = 1L, last = n_out)
     }
     out_sorted <- out[perm]
-    point_rows <- point_rows[perm]
-    point_hi <- point$hi[point_rows]
-    point_lo <- point$lo[point_rows]
-    point_y <- if (is.null(point$y)) NULL else point$y[point_rows]
     perm_store <- if (identical(perm, seq_len(n_out))) NULL else perm
+    input_rows <- comparison_input_rows(na_keep, perm_store)
 
     plan_groups <- vector("list", nrow(bounds))
     out_rows <- vector("list", nrow(bounds))
@@ -122,10 +117,11 @@ comparison_plan_record_groups <- function(
         n <- length(rows)
         term <- out_sorted$term[rows]
         group_wts <- out_sorted$marginaleffects_wts_internal[rows]
+        source_rows <- if (is.null(input_rows)) rows else input_rows[rows]
         call <- comparison_call(
-            hi = point_hi[rows],
-            lo = point_lo[rows],
-            y = point_y[rows],
+            hi = point$hi[source_rows],
+            lo = point$lo[source_rows],
+            y = point$y[source_rows],
             n = n,
             term = term,
             wts = group_wts,
@@ -227,6 +223,8 @@ comparison_plan_record_groups <- function(
             original = original,
             dots = dots
         ),
+        input_rows = input_rows,
+        # Unconditional inference still reads these two steps separately.
         na_keep = na_keep,
         perm = perm_store,
         groups = plan_groups,
@@ -237,6 +235,21 @@ comparison_plan_record_groups <- function(
         hyp = NULL
     )
     list(out = out, plan = plan)
+}
+
+
+# Map group positions directly to raw predictions. NULL denotes identity.
+comparison_input_rows <- function(keep, perm) {
+    if (is.null(keep)) return(perm)
+    if (is.null(perm)) return(keep)
+    keep[perm]
+}
+
+
+comparison_plan_input_rows <- function(plan) {
+    if ("input_rows" %in% names(plan)) return(plan$input_rows)
+    # Older fitted objects store only the separate selection and permutation.
+    comparison_input_rows(plan$na_keep, plan$perm)
 }
 
 
@@ -252,14 +265,8 @@ comparison_plan_apply <- function(plan, hi, lo, y = NULL) {
 comparison_plan_apply_groups <- function(plan, hi, lo, y = NULL) {
     stopifnot(plan_nrow(hi) == plan$n_pred)
     stopifnot(plan_nrow(lo) == plan$n_pred)
-    rows <- seq_len(plan$n_pred)
-    if (!is.null(plan$na_keep)) {
-        rows <- rows[plan$na_keep]
-    }
-    if (!is.null(plan$perm)) {
-        rows <- rows[plan$perm]
-    }
-    if (!identical(rows, seq_len(plan$n_pred))) {
+    rows <- comparison_plan_input_rows(plan)
+    if (!is.null(rows)) {
         hi <- plan_rows(hi, rows)
         lo <- plan_rows(lo, rows)
         if (!is.null(y)) y <- plan_rows(y, rows)
