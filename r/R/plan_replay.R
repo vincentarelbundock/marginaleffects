@@ -109,57 +109,39 @@ record_plan_aggregation <- function(
     return(list(out = out, agg = agg))
 }
 
+# Group members occupy the first dimension, groups the second, and optional
+# draws the third. colMeans and colSums reduce only the first dimension.
 apply_plan_aggregation <- function(agg, est) {
-    if (is.matrix(est)) {
-        return(apply_plan_aggregation_matrix(agg, est))
-    }
-    out <- numeric(agg$n)
+    draws <- is.matrix(est)
+    out <- if (draws) matrix(NA_real_, agg$n, ncol(est)) else numeric(agg$n)
+    weighted <- isTRUE(agg$weighted)
 
     for (block in agg$blocks) {
-        e <- est[block$idx]
-        dim(e) <- dim(block$idx)
-
-        if (isTRUE(agg$weighted)) {
-            w <- block$w
-            missing_estimate <- is.na(e)
-            e[missing_estimate] <- 0
-            w[missing_estimate] <- 0
-            zero_weight <- !is.na(w) & w == 0
-            e[zero_weight] <- 0
-            out[block$cols] <- colSums(e * w) / colSums(w)
+        if (draws) {
+            e <- est[as.vector(block$idx), , drop = FALSE]
+            dim(e) <- c(dim(block$idx), ncol(est))
         } else {
-            out[block$cols] <- colMeans(e, na.rm = TRUE)
+            e <- est[block$idx]
+            dim(e) <- dim(block$idx)
         }
-    }
 
-    out
-}
-
-# Matrix version of apply_plan_aggregation(): `est` is an n_pred x k matrix
-# (k = 1 for a point estimate, k = ndraws for posterior draws). Every column is
-# aggregated with exactly the arithmetic of the vector version, so missing
-# entries and zero weights are handled draw by draw.
-apply_plan_aggregation_matrix <- function(agg, est) {
-    k <- ncol(est)
-    out <- matrix(NA_real_, nrow = agg$n, ncol = k)
-
-    for (block in agg$blocks) {
-        n <- nrow(block$idx)
-        g <- ncol(block$idx)
-        e <- est[as.vector(block$idx), , drop = FALSE]
-        dim(e) <- c(n, g, k)
-
-        if (isTRUE(agg$weighted)) {
-            # Weights are shared by every draw: recycle the n x g block.
-            w <- array(block$w, dim = c(n, g, k))
+        if (weighted) {
+            # Recycle weights across draws before masking draw-specific NAs.
+            w <- if (draws) array(block$w, dim(e)) else block$w
             missing_estimate <- is.na(e)
             e[missing_estimate] <- 0
             w[missing_estimate] <- 0
             zero_weight <- !is.na(w) & w == 0
             e[zero_weight] <- 0
-            out[block$cols, ] <- colSums(e * w) / colSums(w)
+            values <- colSums(e * w) / colSums(w)
         } else {
-            out[block$cols, ] <- colMeans(e, na.rm = TRUE)
+            values <- colMeans(e, na.rm = TRUE)
+        }
+
+        if (draws) {
+            out[block$cols, ] <- values
+        } else {
+            out[block$cols] <- values
         }
     }
 
