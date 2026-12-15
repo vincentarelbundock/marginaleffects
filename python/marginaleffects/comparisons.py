@@ -19,6 +19,7 @@ from .planning import (
     plan_values_allclose,
 )
 from .sanitize import (
+    by_frame_keys,
     by_is_frame,
     handle_deprecated_hypotheses_argument,
     handle_pyfixest_vcov_limitation,
@@ -401,6 +402,12 @@ def _record_comparison_aggregation(tmp, by_keys, wts, by):
     replay that average instead of re-deriving the grouping for every perturbed
     coefficient vector.
     """
+    # Mapped contrasts are computed separately, then averaged under their
+    # shared label. Keeping contrast in this second grouping splits the label.
+    if by_is_frame(by):
+        mapped = set(by_frame_keys(by)) - {"term"}
+        tmp = tmp.drop(mapped.intersection(by_keys))
+        by_keys = [key for key in by_keys if key not in mapped]
     if by is None or by is False or not by_keys or tmp.height <= 1:
         return tmp, None
 
@@ -578,6 +585,7 @@ def _comparisons_build(
         n_out=tmp.height,
         rowid=rowid,
         source=source,
+        reference=getattr(newdata, "_counterfactual_reference", None),
     )
 
     hi, lo, y = plan_predictions
@@ -743,13 +751,20 @@ def comparisons(
             "The `variables` argument must be specified when `cross=True`."
         )
 
+    # A mapping of output labels pools the unit-level comparisons. A
+    # predictor mapping groups the inputs of nonlinear comparisons instead.
+    comparison_by = by
+    if by_is_frame(by) and any(
+        key not in newdata.columns and key != "term" for key in by_frame_keys(by)
+    ):
+        comparison_by = False
     variables = sanitize_variables(
         variables=variables,
         model=model,
         newdata=newdata,
         comparison=comparison,
         eps=eps,
-        by=by,
+        by=comparison_by,
         wts=wts,
         cross=cross,
     )

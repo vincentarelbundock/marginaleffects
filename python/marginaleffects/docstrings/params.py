@@ -142,34 +142,13 @@ Step size to use when calculating numerical derivatives: (f(x+eps)-f(x))/eps. De
 PARAM_VARIABLES_PREDICTION = """
 #### `variables`: (str, list, dictionary)
 
-Specifies what variables (columns) to vary in order to make the prediction.
+Set the values of one or more predictors. Each combination is applied to every row of `newdata`, keeping the other predictors at their observed values.
 
-- None: predictions are computed for all regressors in the model object (can be slow). Acceptable values depend on the variable type. See the examples below.
-- List[str] or str: List of variable names to compute predictions for.
-- Dictionary: keys identify the subset of variables of interest, and values define the type of contrast to compute. Acceptable values depend on the variable type:
-    - Categorical variables:
-        - "reference": Each factor level is compared to the factor reference (base) level
-        - "all": All combinations of observed levels
-        - "sequential": Each factor level is compared to the previous factor level
-        - "pairwise": Each factor level is compared to all other levels
-        - "minmax": The highest and lowest levels of a factor.
-        - "revpairwise", "revreference", "revsequential": inverse of the corresponding hypotheses.
-        - Vector of length 2 with the two values to compare.
-    - Boolean variables:
-        - None: contrast between True and False
-    - Numeric variables:
-        - Numeric of length 1: Contrast for a gap of x, computed at the observed value plus and minus x / 2.
-        - Numeric of length equal to the number of rows in newdata: Same as above, but the contrast can be customized for each row of newdata.
-        - Numeric vector of length 2: Contrast between the 2nd element and the 1st element of the x vector.
-        - Data frame with the same number of rows as newdata, with two columns of "low" and "high" values to compare.
-        - Function which accepts a numeric vector and returns a data frame with two columns of "low" and "high" values to compare.
-        - "iqr": Contrast across the interquartile range of the regressor.
-        - "sd": Contrast across one standard deviation around the regressor mean.
-        - "2sd": Contrast across two standard deviations around the regressor mean.
-        - "minmax": Contrast between the maximum and the minimum values of the regressor.
-- Ex:
-    - `variables = {"gear" : "pairwise", "hp" : 10}`
-    - `variables = {"gear" : "sequential", "hp" : [100, 120]}`
+- `None` uses the supplied rows without expanding them.
+- A name or list of names uses each variable's observed values.
+- A dictionary supplies the values to use. For example, `variables={"am": [0, 1]}` evaluates each row twice.
+
+By default, `avg_predictions()` returns one average per combination. Supply a grouping variable such as `by="cyl"` to average within those groups instead.
 """
 
 PARAM_VARIABLES_COMPARISON = """

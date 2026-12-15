@@ -583,9 +583,27 @@ def resolve_rowid(plan, modeldata, n):
             "`vcov=vcovUnconditional()` requires effects evaluated over "
             "original model-data rows."
         )
+    # rowidcf identifies the pre-intervention row within the supplied grid.
+    # It need not be the fitted row number (e.g. for a reordered subset).
+    candidate = plan.rowid
+    if plan.reference is not None:
+        reference = plan.reference
+        positions = _match_source(source, reference, ["rowidcf"])
+        if positions is None:
+            raise ValueError("Counterfactual row IDs must identify unique source rows.")
+        # Match each requested observation only once, before repeating it
+        # across interventions, outcome levels, and comparison terms.
+        used, inverse = np.unique(positions, return_inverse=True)
+        source = reference[used]
+        candidate = None
+    elif "rowidcf" in source.columns and "rowidcf" not in modeldata.columns:
+        raise ValueError(
+            "Counterfactual grid has lost its original rows. Pass the grid "
+            "returned by datagrid() directly and subset before creating it."
+        )
+
     common = _match_columns(source, modeldata)
 
-    candidate = plan.rowid
     if candidate is not None:
         candidate = np.asarray(candidate)
         if candidate.dtype.kind in "iu" and candidate.size == source.height:
@@ -598,12 +616,12 @@ def resolve_rowid(plan, modeldata, n):
 
     matched = _match_source(source, modeldata, common)
     if matched is not None:
-        return matched
+        return matched[inverse] if plan.reference is not None else matched
 
     raise ValueError(
         "`vcov=vcovUnconditional()` requires effects evaluated over original "
         "model-data rows, a subset of original rows with valid row IDs, or a "
-        "full counterfactual grid that preserves `rowidcf`. Synthetic grids "
+        "counterfactual grid that preserves its original rows. Synthetic grids "
         'such as `newdata="mean"` are not supported.'
     )
 

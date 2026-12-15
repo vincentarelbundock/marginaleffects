@@ -120,8 +120,9 @@ def test_issue161():
     p2 = avg_predictions(mod, variables="cyl")
     p3 = predictions(mod, variables="cyl")
     assert p2["estimate"][0] != p1["estimate"][0]
-    # Use approximate equality for floating point comparison
-    assert p2["estimate"][0] == pytest.approx(p3["estimate"].mean())
+    expected = p3.to_polars().group_by("cyl").agg(pl.col("estimate").mean()).sort("cyl")
+    assert p2["cyl"].to_list() == expected["cyl"].to_list()
+    assert p2["estimate"].to_list() == pytest.approx(expected["estimate"].to_list())
 
 
 def test_issue83():

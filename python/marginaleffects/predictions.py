@@ -33,8 +33,10 @@ def _prepare_newdata(newdata, modeldata, variables):
     else:
         raise TypeError("`variables` argument must be a dictionary")
 
+    reference = getattr(newdata, "_counterfactual_reference", None)
     if "rowid" in newdata.columns and "rowidcf" not in newdata.columns:
         newdata = newdata.rename({"rowid": "rowidcf"})
+        reference = newdata
 
     for variable, spec in normalized.items():
         if callable(spec):
@@ -76,6 +78,7 @@ def _prepare_newdata(newdata, modeldata, variables):
             pl.Series(range(newdata.height), dtype=pl.Int32).alias("rowid")
         )
 
+    newdata._counterfactual_reference = reference
     return newdata, list(normalized.keys())
 
 
@@ -127,6 +130,7 @@ def _predictions_build(model, exog, newdata, by, wts, hypothesis):
         n_out=out.height,
         rowid=rowid,
         source=source,
+        reference=getattr(newdata, "_counterfactual_reference", None),
     )
 
     # Reuse the predictions already computed above. Re-predicting here doubled
@@ -299,6 +303,8 @@ def avg_predictions(
     wts=None,
     **kwargs,
 ) -> MarginaleffectsResult:
+    if by is True and variables:
+        by = list(variables) if isinstance(variables, dict) else variables
     return call_avg(
         predictions,
         model=model,
