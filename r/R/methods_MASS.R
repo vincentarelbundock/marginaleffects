@@ -46,15 +46,6 @@ get_predict.polr <- function(
 }
 
 
-#' @include set_coef.R
-#' @rdname set_coef
-#' @export
-set_coef.glmmPQL <- function(model, coefs, ...) {
-    model[["coefficients"]][["fixed"]][names(coefs)] <- coefs
-    model
-}
-
-
 #' @rdname get_predict
 #' @export
 get_predict.glmmPQL <- function(
@@ -93,24 +84,10 @@ get_predict.lda <- function(
 }
 
 
-#' @rdname get_model_matrix
-#' @export
-get_model_matrix.negbin <- function(model, newdata, mfx = NULL) {
-    get_model_matrix.glm(model, newdata, mfx = mfx)
-}
-
-
 #' @noRd
 #' @export
 get_prediction_jacobian_spec.negbin <- function(model, type, ...) {
     prediction_jacobian_spec_glm_family(model, "negbin", type)
-}
-
-
-#' @rdname get_model_matrix
-#' @export
-get_model_matrix.rlm <- function(model, newdata, mfx = NULL) {
-    get_model_matrix.lm(model, newdata, mfx = mfx)
 }
 
 

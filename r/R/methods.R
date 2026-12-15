@@ -106,9 +106,8 @@ set_row_keys <- function(x) {
 }
 
 
-check_inference_available <- function(x) {
+check_inference_available <- function(x, mfx) {
     # objects saved by older versions may lack these slots
-    mfx <- attr(x, "marginaleffects", exact = TRUE)
     if (methods::.hasSlot(mfx, "inference_unavailable") && !is.null(mfx@inference_unavailable)) {
         stop(mfx@inference_unavailable, call. = FALSE)
     }

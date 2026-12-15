@@ -302,7 +302,6 @@ Collate:
     'methods_nestedLogit.R'
     'methods_nlme.R'
     'methods_ordinal.R'
-    'methods_plm.R'
     'methods_pscl.R'
     'methods_quantreg.R'
     'methods_rms.R'
