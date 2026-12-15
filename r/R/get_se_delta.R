@@ -245,7 +245,8 @@ get_delta_jacobian <- function(
             args[["eps"]] <- eps
         }
 
-        if (inherits(model_perturbed, "glmmTMB")) {
+        # Explicit newparams override the perturbation stored by set_coef().
+        if (!is.null(args[["newparams"]]) && inherits(model_perturbed, "glmmTMB")) {
             args$newparams <- x
         }
 

@@ -584,8 +584,7 @@ plan_std_error <- function(
     estimates = built$cmp,
     type = built$plan$predict_args$type,
     vcov = NULL,
-    dots = list(),
-    numderiv = NULL) {
+    dots = list()) {
     # A completed plan supplies grouping labels and any posterior draws.
     # A bare plan leaves metadata already attached to mfx intact.
     if (!is.null(mfx) && !is.null(built$cmp)) {
@@ -598,12 +597,11 @@ plan_std_error <- function(
 
     if (inherits(vcov, "marginaleffects_vcov_unconditional")) {
         return(plan_unconditional_se(
-            built = built,
+            plan = built$plan,
             mfx = mfx,
             estimates = estimates,
             type = type,
             dots = dots,
-            numderiv = numderiv,
             unconditional = vcov
         ))
     }

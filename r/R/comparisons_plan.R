@@ -190,7 +190,7 @@ comparison_metadata <- function(out, original, by, grid_vars, setup) {
 
 
 record_contrast_rows <- function(out, plan, newdata, by, grid_vars, draws) {
-    variables <- plan$variables
+    variables <- plan$setup$variables
     original <- plan$predict_args$original
     metadata <- comparison_metadata(out, original, by, grid_vars, plan$setup)
     out <- metadata$out

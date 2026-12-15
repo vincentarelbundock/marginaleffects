@@ -3,7 +3,7 @@
 # still request counterfactual scenarios through the public grid interface.
 build_interventions <- function(mfx, plan) {
     substitutions <- plan$setup$substitutions
-    variables <- plan$variables
+    variables <- plan$setup$variables
     reference <- mfx@newdata
     if (!any(lengths(substitutions))) {
         if (length(variables)) reference <- counterfactual_reference(mfx, variables)

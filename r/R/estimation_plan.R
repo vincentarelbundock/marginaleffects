@@ -95,7 +95,7 @@ run_estimation_plan <- function(request, mfx) {
     mfx@newdata <- evaluation$grids$newdata %||% mfx@newdata
     built <- build_estimation_plan(request, mfx@model, mfx@newdata, evaluation$grids)
     result <- plan_std_error(built, mfx, vcov = request$vcov,
-        dots = request$dots, numderiv = mfx@numderiv)
+        dots = request$dots)
     result$source <- evaluation$source
     result$plan <- built$plan
     result
@@ -115,8 +115,8 @@ plan_inputs <- function(kind, need_y) {
 compile_estimand <- function(kind, variables, cross = FALSE) {
     if (identical(kind, "predictions")) {
         return(list(
-            kind = kind, variables = variables, inputs = plan_inputs(kind, FALSE),
-            setup = list(substitutions = list(newdata = character()), keys = "rowid",
+            kind = kind, inputs = plan_inputs(kind, FALSE),
+            setup = list(variables = variables, substitutions = list(newdata = character()), keys = "rowid",
                 deduplicate = FALSE, drop_group = TRUE, report_df = TRUE, native_intervals = FALSE)
         ))
     }
@@ -137,8 +137,9 @@ compile_estimand <- function(kind, variables, cross = FALSE) {
             !is.null(rule) && rule(variables[[i]][["value"]])
         }, logical(1)))
     list(
-        kind = kind, variables = variables, inputs = plan_inputs(kind, need_y),
+        kind = kind, inputs = plan_inputs(kind, need_y),
         setup = list(
+            variables = variables,
             substitutions = list(lo = "lo", hi = "hi", original = character()),
             keys = c("rowid", "rowidcf", "term", "contrast", "by"),
             deduplicate = TRUE, drop_group = FALSE, report_df = FALSE, native_intervals = TRUE,
