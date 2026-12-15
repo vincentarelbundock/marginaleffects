@@ -1,4 +1,19 @@
 source("helpers.R")
+
+# flac: the covariance matrix has syntactic names (`mpg.vs` instead of `mpg:vs`)
+# This mock object allows a check without loading {logistf}.
+b <- c("(Intercept)" = 1, "mpg" = 2, "mpg:vs" = 3)
+V <- diag(3)
+dimnames(V) <- list(make.names(names(b)), make.names(names(b)))
+mock <- structure(list(coefficients = b, var = V), class = "flac")
+expect_equal(colnames(get_vcov(mock)), names(b))
+expect_equivalent(get_vcov(mock), V)
+
+# {logistf} imports {formula.tools}, which registers an `as.character()` method
+# for formulas. This breaks `fixest`, `MCMCglmm`, and others for the rest of the
+# session, even after {logistf} is detached. Run this file in its own session:
+# MARGINALEFFECTS_TEST_LOGISTF=true make r-testone testfile="inst/tinytest/test-pkg-logistf.R"
+if (!identical(Sys.getenv("MARGINALEFFECTS_TEST_LOGISTF"), "true")) exit_file("breaks other tests: opt-in only")
 requiet("logistf")
 
 
