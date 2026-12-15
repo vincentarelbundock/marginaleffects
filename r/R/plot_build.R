@@ -43,6 +43,11 @@ plot_prepare <- function(model, condition, by, newdata, wts, vcov, ...,
 
 plot_finish <- function(dat, setup, draw, rug, gray, label, dv = NULL, points = 0, transform = NULL) {
     axes <- names(setup$condition$condition) %||% setup$by
+    # Unit-level output reserves df for inference. Plot the values from
+    # the conditioning grid, including repeated rows for multiple outcomes.
+    if ("df" %in% axes && !is.null(setup$condition)) {
+        dat[["df"]] <- setup$newdata[["df"]][dat[["rowid"]]]
+    }
     x <- axes[[1L]]
     color <- hush(axes[[2L]])
     facet1 <- hush(axes[[3L]])
