@@ -193,6 +193,28 @@ hypotheses <- function(
         )
     }
 
+    inferences_dispatch <- sanitize_inferences_method(vcov, list(...))
+    if (!is.null(inferences_dispatch$method)) {
+        if (!isFALSE(joint)) {
+            stop_sprintf("Bootstrap and simulation covariance shorthands are unavailable for joint tests.")
+        }
+        if (inherits(model, c("data.frame", "marginaleffects_internal", "mira", "amest"))) {
+            stop_sprintf("Bootstrap and simulation covariance shorthands require a fitted model.")
+        }
+
+        call <- inferences_replay_call(call, inferences_dispatch$args)
+        point_call <- call
+        point_call[["vcov"]] <- FALSE
+        out <- eval.parent(point_call)
+        mfx <- attr(out, "marginaleffects")
+        mfx@call <- call
+        attr(out, "marginaleffects") <- mfx
+        return(do_call(inferences, c(
+            list(x = out, method = inferences_dispatch$method),
+            inferences_dispatch$args
+        )))
+    }
+
     if (!isFALSE(joint)) {
         return(joint_test(
             object = model,

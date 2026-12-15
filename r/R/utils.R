@@ -43,13 +43,30 @@ drop_trivial_group <- function(x) {
 }
 
 
-sanitize_inferences_method <- function(vcov) {
+sanitize_inferences_method <- function(vcov, dots) {
     methods <- c("rsample", "boot", "fwb", "simulation")
-    if (isTRUE(checkmate::check_choice(vcov, methods))) {
-        list(vcov = FALSE, method = vcov)
-    } else {
-        list(vcov = vcov, method = NULL)
+    if (!isTRUE(checkmate::check_choice(vcov, methods))) {
+        return(list(vcov = vcov, method = NULL, args = list()))
     }
+
+    inference_names <- c("R", "conf_type")
+    if (vcov %in% c("boot", "rsample")) {
+        inference_names <- c(inference_names, "data_train")
+    }
+    dot_names <- names(dots) %||% rep("", length(dots))
+    inference_dots <- dot_names %in% inference_names
+    list(vcov = FALSE, method = vcov, dots = dots[!inference_dots], args = dots[inference_dots])
+}
+
+
+inferences_replay_call <- function(call, args) {
+    if (length(args) > 0L) {
+        # Keep the controls available to refit() and omit them from the
+        # individual bootstrap or simulation fits.
+        call <- call[!names(call) %in% names(args)]
+        attr(call, "marginaleffects_inferences_args") <- args
+    }
+    call
 }
 
 
@@ -61,16 +78,17 @@ finalize_estimates <- function(
     equivalence,
     class_name,
     inferences_method = NULL,
+    inferences_args = list(),
     drop_group = FALSE,
     conf_int = TRUE,
-    pre_transform = NULL,
-    ...) {
+    pre_transform = NULL
+) {
     if (isTRUE(conf_int)) {
         out <- get_ci(out, mfx)
     }
 
     out <- sort_columns(out, mfx@newdata, by)
-    out <- equivalence(out, equivalence = equivalence, df = mfx@df, draws = mfx@draws, ...)
+    out <- equivalence(out, equivalence = equivalence, df = mfx@df, draws = mfx@draws)
     estimate_pre_transform <- out[["estimate"]]
     out <- backtransform(out, transform = pre_transform, draws = mfx@draws)
     mfx <- update_unconditional_vcov_transform(mfx, estimate_pre_transform, pre_transform)
@@ -109,7 +127,7 @@ finalize_estimates <- function(
     out <- set_row_keys(out)
 
     if (!is.null(inferences_method)) {
-        out <- inferences(out, method = inferences_method)
+        out <- do_call(inferences, c(list(x = out, method = inferences_method), inferences_args))
     }
 
     return(out)

@@ -190,6 +190,7 @@ predictions <- function(
     ...
 ) {
     vcov <- sanitize_vcov_request(vcov)
+    inferences_dispatch <- sanitize_inferences_method(vcov, list(...))
 
     # init
     mfx <- marginaleffects_init(
@@ -200,7 +201,9 @@ predictions <- function(
         vcov = vcov,
         by = by,
         env = environment(),
-        ...
+        ...,
+        inferences_args = inferences_dispatch$args,
+        inferences_dots = inferences_dispatch$dots
     )
 
     # newdata
@@ -214,7 +217,6 @@ predictions <- function(
     }
 
     # inferences() dispatch
-    inferences_dispatch <- sanitize_inferences_method(vcov)
     vcov <- inferences_dispatch$vcov
     inferences_method <- inferences_dispatch$method
     unconditional <- inherits(vcov, "marginaleffects_vcov_unconditional")
@@ -222,8 +224,13 @@ predictions <- function(
         vcov <- sanitize_unconditional_vcov_request(vcov, mfx)
     }
 
-    dots <- list(...)
-    sanity_dots(model = mfx@model, ...)
+    if (length(inferences_dispatch$args) > 0L) {
+        dots <- inferences_dispatch$dots
+        do_call(sanity_dots, c(list(model = mfx@model), dots))
+    } else {
+        dots <- list(...)
+        sanity_dots(mfx@model, ...)
+    }
 
     # sanity checks
     mfx <- add_numderiv(mfx, numderiv)
@@ -366,10 +373,10 @@ predictions <- function(
         equivalence = equivalence,
         class_name = "predictions",
         inferences_method = inferences_method,
+        inferences_args = inferences_dispatch$args,
         drop_group = TRUE,
         conf_int = conf_int,
-        pre_transform = linv,
-        ...
+        pre_transform = linv
     ))
 }
 

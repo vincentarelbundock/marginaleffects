@@ -119,6 +119,11 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
 
     if (!is.null(vcov)) {
         call_new[["vcov"]] <- vcov
+    } else {
+        inferences_args <- attr(call_new, "marginaleffects_inferences_args", exact = TRUE)
+        if (!is.null(inferences_args)) {
+            call_new <- as.call(c(as.list(call_new), inferences_args))
+        }
     }
 
     result <- eval(call_new)

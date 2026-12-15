@@ -232,6 +232,7 @@ comparisons <- function(
     ...
 ) {
     vcov <- sanitize_vcov_request(vcov)
+    inferences_dispatch <- sanitize_inferences_method(vcov, list(...))
 
     # init
     mfx <- marginaleffects_init(
@@ -247,7 +248,9 @@ comparisons <- function(
             eps = eps
         ),
         env = environment(),
-        ...
+        ...,
+        inferences_args = inferences_dispatch$args,
+        inferences_dots = inferences_dispatch$dots
     )
 
     scall <- rlang::enquo(newdata)
@@ -260,8 +263,13 @@ comparisons <- function(
         comparison = comparison)
 
     # sanity checks
-    dots <- list(...)
-    sanity_dots(mfx@model, ...)
+    if (length(inferences_dispatch$args) > 0L) {
+        dots <- inferences_dispatch$dots
+        do_call(sanity_dots, c(list(model = mfx@model), dots))
+    } else {
+        dots <- list(...)
+        sanity_dots(mfx@model, ...)
+    }
 
     # multiple imputation
     if (inherits(mfx@model, c("mira", "amest"))) {
@@ -270,7 +278,6 @@ comparisons <- function(
     }
 
     # inferences() dispatch
-    inferences_dispatch <- sanitize_inferences_method(vcov)
     vcov <- inferences_dispatch$vcov
     inferences_method <- inferences_dispatch$method
     unconditional <- inherits(vcov, "marginaleffects_vcov_unconditional")
@@ -316,7 +323,11 @@ comparisons <- function(
 
     if (!unconditional) {
         mfx@vcov_type <- get_vcov_label(vcov)
-        mfx@vcov_model <- get_vcov(mfx@model, vcov = vcov, type = mfx@type, ...)
+        if (length(inferences_dispatch$args) > 0L) {
+            mfx@vcov_model <- do_call(get_vcov, c(list(model = mfx@model, vcov = vcov, type = mfx@type), dots))
+        } else {
+            mfx@vcov_model <- get_vcov(mfx@model, vcov = vcov, type = mfx@type, ...)
+        }
     }
 
     predictors <- mfx@variables
@@ -407,7 +418,7 @@ comparisons <- function(
         equivalence = equivalence,
         class_name = "comparisons",
         inferences_method = inferences_method,
-        ...
+        inferences_args = inferences_dispatch$args
     ))
 }
 

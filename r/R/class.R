@@ -197,28 +197,40 @@ marginaleffects_init <- function(
     by,
     slots = list(),
     env = parent.frame(),
-    ...) {
+    ...,
+    inferences_args = list(),
+    inferences_dots = NULL
+) {
     if (inherits(model, "marginaleffects_internal")) {
         return(model)
     }
 
-    # pass through ... to avoid calling `get_modeldata()` in inferences()
-    if ("modeldata" %in% ...names()) {
-        modeldata <- ...get("modeldata")
-    } else {
-        modeldata <- NULL
-    }
-
     call <- construct_call(model, calling_function, env = env)
-    model <- sanitize_model(
-        model,
-        call = call,
-        newdata = newdata,
-        wts = wts,
-        vcov = vcov,
-        by = by,
-        ...
-    )
+    if (length(inferences_args) > 0L) {
+        call <- inferences_replay_call(call, inferences_args)
+        modeldata <- inferences_dots[["modeldata"]]
+        model <- rlang::inject(sanitize_model(
+            model,
+            call = call,
+            newdata = newdata,
+            wts = wts,
+            vcov = vcov,
+            by = by,
+            !!!lapply(inferences_dots, enquote)
+        ))
+    } else {
+        # Pass through modeldata to avoid get_modeldata() in inferences().
+        modeldata <- if ("modeldata" %in% ...names()) ...get("modeldata") else NULL
+        model <- sanitize_model(
+            model,
+            call = call,
+            newdata = newdata,
+            wts = wts,
+            vcov = vcov,
+            by = by,
+            ...
+        )
+    }
 
     args <- c(
         list(
