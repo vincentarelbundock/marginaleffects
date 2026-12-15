@@ -197,18 +197,25 @@ local({
 })
 
 
-exit_file("scoping")
-# Issue 1269: transforms must be apply after pooling
+# Issue #1269: apply transformations after pooling.
 data("lalonde_mis", package = "cobalt")
 dat <- lalonde_mis
 imp <- mice(dat, print = FALSE, seed = 48103)
 fits <- with(imp, glm(treat ~ age + married, family = binomial))
+# A fixed seed can produce different imputations across mice versions.
+# Compute the pooled log risk ratio from the same completed datasets.
+log_rr <- vapply(fits$analyses, function(fit) {
+    d <- model.frame(fit)
+    hi <- predict(fit, newdata = transform(d, married = 1), type = "response")
+    lo <- predict(fit, newdata = transform(d, married = 0), type = "response")
+    log(mean(hi) / mean(lo))
+}, numeric(1))
 cmp1 <- suppressWarnings(avg_comparisons(fits, variables = "married", comparison = "lnratioavg", transform = "exp"))
-expect_equivalent(cmp1$estimate, 0.3380001, tol = 1e-6)
-expect_equivalent(cmp1$conf.low, 0.2386019, tol = 1e-3)
 cmp2 <- suppressWarnings(avg_comparisons(fits, variables = "married", comparison = "lnratioavg"))
-expect_equivalent(cmp2$estimate, -1.084709, tol = 1e-6)
-expect_equivalent(cmp2$conf.low, -1.432959, tol = 1e-3)
+expect_equivalent(cmp2$estimate, mean(log_rr))
+expect_equivalent(cmp1$estimate, exp(mean(log_rr)))
+expect_equivalent(cmp1$conf.low, exp(cmp2$conf.low))
+expect_equivalent(cmp1$conf.high, exp(cmp2$conf.high))
 
 
 # Issue #1117

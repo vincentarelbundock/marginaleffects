@@ -8,9 +8,7 @@ get_predict.Learner <- function(model, newdata, type = NULL, ...) {
         stop_sprintf(msg)
     }
     out <- drop(stats::predict(model, newdata = newdata, predict_type = type))
-    out <- data.table(estimate = out)
-    out <- add_rowid(out, newdata)
-    return(out)
+    prediction_table(out)
 }
 
 
@@ -31,4 +29,14 @@ sanitize_model_specific.Learner <- function(model, calling_function, ...) {
         stop_sprintf(msg)
     }
     return(model)
+}
+
+
+
+sanity_inferences_model.Learner <- function(model, method, data_train = NULL, ...) {
+    if (method == "simulation") {
+        stop_sprintf("Simulation-based inference is not supported for this class.")
+    }
+    checkmate::assert_data_frame(data_train, null.ok = FALSE)
+    invisible(NULL)
 }

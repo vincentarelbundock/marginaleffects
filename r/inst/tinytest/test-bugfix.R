@@ -937,6 +937,115 @@ if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") 
 }
 
 
+# `vcov = "unconditional"` with `newdata = subset(...)` failed when the model
+# data held duplicated rows: a subset's `rowid` restarts at 1, and the value
+# matcher refuses duplicated rows. The rows of a `subset()` call are now traced
+# back to the model data, so the result matches the subgroup of `by`. PR #1793.
+set.seed(1)
+dat_dup <- mtcars[c(1:32, 1:10), c("am", "hp", "wt", "vs")]
+dat_dup <- dat_dup[sample(nrow(dat_dup)), ]
+rownames(dat_dup) <- NULL
+mod_dup <- suppressWarnings(glm(vs ~ am * hp + wt, data = dat_dup, family = binomial))
+ref <- avg_comparisons(mod_dup, variables = "hp", by = "am", vcov = "unconditional")
+ref <- ref[ref$am == 1, ]
+att <- avg_comparisons(mod_dup, variables = "hp", newdata = subset(am == 1), vcov = "unconditional")
+expect_equivalent(att$estimate, ref$estimate, tolerance = 1e-10)
+expect_equivalent(att$std.error, ref$std.error, tolerance = 1e-10)
+
+# The row map does not modify a data.table by reference.
+dt_dup <- data.table::as.data.table(dat_dup)
+mod_dt <- suppressWarnings(glm(vs ~ am * hp + wt, data = dt_dup, family = binomial))
+att_dt <- avg_comparisons(mod_dt, variables = "hp", newdata = subset(am == 1), vcov = "unconditional")
+expect_equivalent(att_dt$std.error, ref$std.error, tolerance = 1e-10)
+expect_equal(colnames(dt_dup), c("am", "hp", "wt", "vs"))
+
+# `inferences(method = "fwb")` maps the rows of the subset to their rows in the
+# model data.
+mfx_att <- attr(att, "marginaleffects")
+idx <- marginaleffects:::fwb_row_index(mfx_att)
+expect_equivalent(dat_dup[idx, c("am", "hp", "wt", "vs")], as.data.frame(mfx_att@newdata)[, c("am", "hp", "wt", "vs")])
+
+# Aggregating scalar comparisons over a group with an infinite weight errored
+# with "missing value where TRUE/FALSE needed" because Inf / Inf is NaN.
+# The group should get zero influence.
+n_agg <- 5
+phi_agg <- matrix(rnorm(2 * n_agg), n_agg, 2)
+agg <- list(n = 1L, weighted = TRUE, blocks = list(list(
+    idx = matrix(1:2, ncol = 1), w = matrix(c(Inf, 1), ncol = 1), cols = list(1L))))
+out <- marginaleffects:::get_unconditional_aggregate_phi(
+    agg, base_est = c(1, 2), rowid = c(NA_integer_, NA_integer_), n = n_agg, base_phi = phi_agg)
+expect_equivalent(out, matrix(0, n_agg, 1))
+
+
+# `inferences(method = "fwb")` after `newdata = subset(...)` on a factor treated
+# the averaging as fixed, and failed with `wts`. `predictions()` pads `newdata`
+# with a row for each factor level the subset lacks, and those rows are not
+# rows of the model data. The other rows now reweight the averaging.
+if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") {
+    old <- options(marginaleffects_fwb_newdata_fixed = TRUE)
+    set.seed(1)
+    dat_pad <- transform(mtcars, cyl = factor(cyl), uw = runif(32, 0.5, 2))
+    mod_pad <- lm(mpg ~ hp + cyl, dat_pad)
+    p <- avg_predictions(mod_pad, newdata = subset(cyl == "4"))
+    expect_false(any(attr(p, "marginaleffects")@newdata$rowid < 0))
+
+    # same draws as a bootstrap which reweights the rows of the subset
+    stat <- function(data, w) {
+        fit <- lm(mpg ~ hp + cyl, data = data, weights = w)
+        k <- data$cyl == "4"
+        sum(w[k] * predict(fit, data)[k]) / sum(w[k])
+    }
+    set.seed(48103)
+    ref <- fwb::fwb(dat_pad, stat, R = 20, verbose = FALSE)
+    set.seed(48103)
+    x <- fixed_warning(inferences(p, method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(ref$t))
+    expect_equivalent(x$out$estimate, p$estimate)
+    set.seed(48103)
+    x <- fixed_warning(inferences(
+        avg_predictions(mod_pad, newdata = subset(dat_pad, cyl == "4")),
+        method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(ref$t))
+
+    # with `by`
+    stat <- function(data, w) {
+        fit <- lm(mpg ~ hp + cyl, data = data, weights = w)
+        pred <- predict(fit, data)
+        sapply(0:1, function(a) {
+            k <- data$cyl != "8" & data$am == a
+            sum(w[k] * pred[k]) / sum(w[k])
+        })
+    }
+    set.seed(48103)
+    ref <- fwb::fwb(dat_pad, stat, R = 20, verbose = FALSE)
+    set.seed(48103)
+    x <- fixed_warning(inferences(
+        avg_predictions(mod_pad, newdata = subset(cyl != "8"), by = "am"),
+        method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(t(ref$t)))
+
+    # with `wts`
+    stat <- function(data, w) {
+        fit <- lm(mpg ~ hp + cyl, data = data, weights = w)
+        k <- data$cyl == "4"
+        sum(w[k] * data$uw[k] * predict(fit, data)[k]) / sum(w[k] * data$uw[k])
+    }
+    set.seed(48103)
+    ref <- fwb::fwb(dat_pad, stat, R = 20, verbose = FALSE)
+    set.seed(48103)
+    x <- fixed_warning(inferences(
+        avg_predictions(mod_pad, newdata = subset(cyl == "4"), wts = "uw"),
+        method = "fwb", R = 20))
+    expect_false(x$fixed)
+    expect_equivalent(fwb_draws(x$out), as.numeric(ref$t))
+
+    options(old)
+}
+
+
 # Issue #1803: refit() attached rows excluded from estimation (subset, NA)
 m <- lm(mpg ~ wt, mtcars, subset = cyl == 4)
 x <- avg_predictions(m)
@@ -1502,7 +1611,7 @@ for (b in c("bycols", "B", "V1")) {
     expect_equal(avg_comparisons(m, variables = "wt", by = b, newdata = d)$estimate, ref)
 }
 d2 <- transform(d, rowid_dedup = am)
-expect_error(avg_comparisons(m, variables = "wt", by = "rowid_dedup", newdata = d2), pattern = "reserved")
+expect_equal(avg_comparisons(m, variables = "wt", by = "rowid_dedup", newdata = d2)$estimate, ref)
 
 # Issue #1803: a `df` column of `newdata` became inferential degrees of
 # freedom, and grouping by `predicted` collapsed strata
@@ -1520,9 +1629,14 @@ expect_error(avg_predictions(m, by = "predicted", newdata = d), pattern = "reser
 # Issue #1803: zero-based row IDs silently discarded observations
 d <- transform(mtcars, rowid = 0:31)
 m <- lm(mpg ~ wt * hp, d)
-expect_error(predictions(m), pattern = "positive")
-expect_error(avg_predictions(m, newdata = d), pattern = "positive")
-expect_error(predictions(m, newdata = transform(mtcars, rowid = as.character(1:32))), pattern = "numeric")
+expect_equivalent(predictions(m)$estimate, predict(m))
+expect_equivalent(avg_predictions(m, newdata = d)$estimate, mean(predict(m)))
+d$rowid <- rep(c("a", "b"), 16)
+p <- predictions(m, newdata = d)
+expect_equal(p$rowid, seq_len(nrow(d)))
+expect_equal(p$rowid_predictor, d$rowid)
+expect_equivalent(avg_predictions(m, newdata = d, by = "rowid")$estimate,
+    as.numeric(tapply(predict(m), d$rowid, mean)))
 # padded newdata re-evaluated by inferences() still works
 d <- transform(mtcars, cyl = factor(cyl))
 m <- lm(mpg ~ wt + cyl, d[1:20, ])
@@ -2125,3 +2239,233 @@ if (requireNamespace("mice", quietly = TRUE)) {
     mira <- mice::as.mira(list(lm(y ~ x + z, d1), lm(y ~ x + z, d2)))
     expect_error(avg_predictions(mira, variables = "x"), pattern = "differ across imputations")
 }
+
+
+# `newdata = filter(...)` with a predicate over every column, such as
+# `if_all(everything(), ...)`, also tested the hidden column which numbers the
+# rows of the model data, and selected other rows (regression in #1805).
+if (requiet("dplyr")) {
+    set.seed(1)
+    dat_all <- data.frame(y = rnorm(100, 50), x = rnorm(100, 50))
+    mod_all <- lm(y ~ x, data = dat_all)
+    p <- predictions(mod_all, newdata = filter(if_all(everything(), ~ .x > 10)), vcov = FALSE)
+    expect_equal(nrow(p), 100)
+    p <- predictions(mod_all, newdata = filter(if_all(where(is.numeric), ~ .x > 10)), vcov = FALSE)
+    expect_equal(nrow(p), 100)
+    p <- avg_predictions(mod_all, newdata = filter(if_all(everything(), ~ .x > 10)), vcov = "unconditional")
+    ref <- avg_predictions(mod_all, vcov = "unconditional")
+    expect_equivalent(p$estimate, ref$estimate, tolerance = 1e-10)
+    expect_equivalent(p$std.error, ref$std.error, tolerance = 1e-10)
+
+    # other predicates still trace the rows back to the model data, so that
+    # identical rows of the model data are told apart
+    dat_dup <- mtcars[c(1:32, 1:10), c("am", "hp", "wt", "vs")]
+    mod_dup <- suppressWarnings(glm(vs ~ am * hp + wt, data = dat_dup, family = binomial))
+    ref <- avg_comparisons(mod_dup, variables = "hp", by = "am", vcov = "unconditional")
+    ref <- ref[ref$am == 1, ]
+    for (att in list(
+        avg_comparisons(mod_dup, variables = "hp", newdata = filter(am == 1), vcov = "unconditional"),
+        avg_comparisons(mod_dup, variables = "hp", newdata = subset(am == 1), vcov = "unconditional"))) {
+        expect_equivalent(att$estimate, ref$estimate, tolerance = 1e-10)
+        expect_equivalent(att$std.error, ref$std.error, tolerance = 1e-10)
+    }
+}
+
+
+# Rows of the model data which tie on every column were treated as
+# interchangeable when matched by value, even when fitting weights supplied
+# outside the data made them contribute differently to the fit, and when a
+# user-built `newdata` repeated a row more often than the model data held
+# copies of it. Both are ambiguous, and now raise an error. A grid which
+# repeats every row once per counterfactual value is not. PR #1793.
+dat_tie <- data.frame(y = c(10, 20, 40, 11, 20, 40), x = c(4, 5, 6, 7, 5, 6))
+mod_tie <- lm(y ~ x, data = dat_tie, weights = c(1, 9, 25, 2, 1, 1))
+expect_error(
+    avg_predictions(mod_tie, newdata = dat_tie[c(1, 4, 5, 6), ], vcov = "unconditional"),
+    pattern = "identify a unique row")
+mod_tie <- lm(y ~ x, data = dat_tie)
+expect_error(
+    avg_predictions(mod_tie, newdata = dat_tie[c(1:6, 2), ], vcov = "unconditional"),
+    pattern = "identify a unique row")
+p <- avg_predictions(mod_tie, newdata = dat_tie[c(1, 4, 5, 6), ], vcov = "unconditional")
+ref <- avg_predictions(mod_tie, newdata = subset(seq_len(nrow(dat_tie)) %in% c(1, 4, 5, 6)), vcov = "unconditional")
+expect_equivalent(p$std.error, ref$std.error, tolerance = 1e-10)
+p <- avg_predictions(mod_tie, variables = list(x = c(4, 5)), newdata = dat_tie, vcov = "unconditional")
+ref <- avg_predictions(mod_tie, variables = list(x = c(4, 5)), vcov = "unconditional")
+expect_equivalent(p$std.error, ref$std.error, tolerance = 1e-10)
+
+
+# A model fitted on every row of the data in another order, as with
+# `subset = n:1`, gave unconditional standard errors which paired the scores,
+# in fitted order, with the model data, in the original order. PR #1793.
+set.seed(75)
+dat_perm <- data.frame(x = rnorm(60), z = rbinom(60, 1, 0.5))
+dat_perm$y <- rnorm(60, dat_perm$x)
+dat_perm$g <- rbinom(60, 1, 0.5)
+ref <- avg_predictions(lm(y ~ x + z, data = dat_perm), by = "g", vcov = "unconditional")
+p <- avg_predictions(lm(y ~ x + z, data = dat_perm, subset = 60:1), by = "g", vcov = "unconditional")
+expect_equivalent(p$estimate, ref$estimate, tolerance = 1e-10)
+expect_equivalent(p$std.error, ref$std.error, tolerance = 1e-10)
+
+
+# `inferences(method = "fwb")` on unit-level `predictions(variables = )` failed:
+# the stored `newdata` already holds one copy of each row per value, and the
+# replayed call expanded it again. With `wts`, the replay expected one weight
+# per expanded row. PR #1793.
+if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") {
+    mod_cf <- lm(mpg ~ am + hp, data = mtcars)
+    p <- predictions(mod_cf, variables = list(am = 0:1), vcov = FALSE)
+    x <- suppressWarnings(inferences(p, method = "fwb", R = 5))
+    expect_equal(nrow(x), 64)
+    expect_equivalent(x$estimate, p$estimate)
+    p <- predictions(mod_cf, variables = list(am = 0:1), newdata = mtcars[1:4, ], wts = 1:4, vcov = FALSE)
+    x <- suppressWarnings(inferences(p, method = "fwb", R = 5))
+    expect_equal(nrow(x), 8)
+
+    # same draws as a bootstrap which reweights the averaging
+    stat <- function(data, w) {
+        fit <- lm(mpg ~ am + hp, data = data, weights = w)
+        nd <- data[1:4, ]
+        ww <- w[1:4] * 1:4
+        sapply(0:1, function(v) {
+            nd$am <- v
+            sum(ww * predict(fit, nd)) / sum(ww)
+        })
+    }
+    set.seed(48103)
+    ref <- fwb::fwb(mtcars, stat, R = 20, verbose = FALSE)
+    set.seed(48103)
+    x <- suppressWarnings(inferences(
+        avg_predictions(mod_cf, variables = list(am = 0:1), newdata = mtcars[1:4, ], wts = 1:4, by = "am"),
+        method = "fwb", R = 20))
+    expect_equivalent(attr(x, "marginaleffects")@draws, t(ref$t))
+}
+
+
+# Issue #1810: the `vcov` shorthands ignored `R`, `conf_type`, and
+# `data_train`. These fell through to `...`: the bootstrap ran the default
+# 1,000 replicates and warned about the unknown argument in each of them.
+warnings_1810 <- function(expr) {
+    msg <- character()
+    out <- withCallingHandlers(expr, warning = function(w) {
+        msg <<- c(msg, conditionMessage(w))
+        invokeRestart("muffleWarning")
+    })
+    list(out = out, unknown = any(grepl("not known to be supported", msg)))
+}
+mod_1810 <- lm(mpg ~ hp + wt, data = mtcars)
+methods_1810 <- c("simulation", Filter(requiet, c("boot", "rsample", "fwb")))
+for (method in methods_1810) {
+    for (fun in list(avg_predictions, avg_comparisons, avg_slopes)) {
+        # the shorthand is the same as a call to `inferences()`
+        set.seed(1810)
+        short <- warnings_1810(fun(mod_1810, vcov = method, R = 12))
+        set.seed(1810)
+        long <- warnings_1810(inferences(fun(mod_1810, vcov = FALSE), method = method, R = 12))
+        expect_false(short$unknown, info = method)
+        expect_equal(ncol(components(short$out, "draws")), 12, info = method)
+        expect_equivalent(components(short$out, "draws"), components(long$out, "draws"), info = method)
+        expect_equivalent(short$out$conf.low, long$out$conf.low, info = method)
+        expect_equivalent(short$out$conf.high, long$out$conf.high, info = method)
+    }
+}
+
+if (requiet("boot")) {
+    # `conf_type` and `data_train`
+    set.seed(1810)
+    short <- warnings_1810(avg_predictions(mod_1810, vcov = "boot", R = 30, conf_type = "norm", data_train = mtcars[1:25, ]))
+    set.seed(1810)
+    long <- inferences(avg_predictions(mod_1810, vcov = FALSE), method = "boot", R = 30, conf_type = "norm", data_train = mtcars[1:25, ])
+    expect_false(short$unknown)
+    expect_equal(nrow(components(short$out, "inferences")$data), 25)
+    expect_equivalent(short$out$conf.low, long$conf.low)
+    expect_equivalent(short$out$conf.high, long$conf.high)
+
+    # arguments which are local to the calling function, or forwarded through `...`
+    fun_1810 <- function() {
+        nd <- head(mtcars, 3)
+        k <- 6
+        predictions(mod_1810, newdata = nd, vcov = "boot", R = k)
+    }
+    p <- warnings_1810(fun_1810())
+    expect_false(p$unknown)
+    expect_equal(dim(components(p$out, "draws")), c(3, 6))
+    fun_1810 <- function(...) avg_slopes(mod_1810, ...)
+    p <- warnings_1810(fun_1810(vcov = "boot", R = 5))
+    expect_false(p$unknown)
+    expect_equal(ncol(components(p$out, "draws")), 5)
+    p <- warnings_1810(do.call(avg_comparisons, list(mod_1810, vcov = "boot", R = 5)))
+    expect_false(p$unknown)
+    expect_equal(ncol(components(p$out, "draws")), 5)
+}
+
+# multiple imputation: the call is replayed once per imputation
+if (requiet("mice") && requiet("fwb")) {
+    dat_1810 <- mtcars
+    set.seed(1810)
+    dat_1810$hp[sample(32, 6)] <- NA
+    imp_1810 <- suppressWarnings(mice::mice(dat_1810, m = 3, printFlag = FALSE))
+    mod_imp_1810 <- with(imp_1810, lm(mpg ~ hp + wt))
+    for (fun in list(avg_predictions, avg_comparisons)) {
+        p <- warnings_1810(fun(mod_imp_1810, vcov = "fwb", R = 7))
+        expect_false(p$unknown)
+        expect_equal(ncol(attr(p$out, "marginaleffects")@draws), 7)
+    }
+}
+
+
+# PR #1812: the jacobian is transformed when it is requested, not in the
+# original call
+m <- glm(am ~ wt, data = mtcars, family = binomial)
+calls <- 0
+transform_count <- function(x) {
+    calls <<- calls + 1
+    exp(x)
+}
+for (fun in list(predictions, comparisons)) {
+    calls <- 0
+    p <- fun(m, transform = transform_count)
+    # estimate, conf.low, conf.high
+    expect_equal(calls, 3)
+    link <- fun(m)
+    expect_equivalent(
+        components(p, "jacobian"),
+        components(link, "jacobian") * exp(link$estimate),
+        tolerance = 1e-6)
+    # the result does not depend on when the transform is applied
+    q <- p
+    attr(q, "marginaleffects") <- components(p, "all")
+    expect_identical(vcov(p), vcov(q))
+}
+# a variable used by `transform` is modified before the jacobian is requested
+scale_1812 <- 2
+p <- predictions(m, transform = function(x) x * scale_1812)
+expect_equal(dim(vcov(p)), c(32L, 32L))
+scale_1812 <- 3
+expect_error(vcov(p), pattern = "no longer returns the same values")
+expect_error(hypotheses(p, hypothesis = "b1 = b2"), pattern = "no longer returns the same values")
+# post-hoc hypotheses() also refuses a transform which is not elementwise
+p <- predictions(m, transform = function(x) x - mean(x))
+expect_error(hypotheses(p, hypothesis = "b1 = b2"), pattern = "elementwise")
+
+
+# PR #1793: assigning IDs before expanding a grid must account for fitting
+# weights. Rows 5 and 6 match rows 2 and 3 by value but have different weights.
+tied <- data.frame(
+    y = c(10, 20, 40, 11, 20, 40),
+    x = c(4, 5, 6, 7, 5, 6),
+    z = c(1, 0, 1, 0, 0, 1))
+fit_tied <- lm(y ~ x + z, data = tied, weights = c(1, 9, 25, 2, 1, 1))
+ambiguous <- tied[c(1, 4, 5, 6), ]
+expect_error(
+    avg_predictions(fit_tied, newdata = ambiguous, variables = list(z = 0:1),
+        by = "z", vcov = "unconditional"),
+    pattern = "identify a unique row")
+grid_tied <- datagrid(model = fit_tied, newdata = ambiguous, z = 0:1,
+    grid_type = "counterfactual")
+expect_error(
+    avg_predictions(fit_tied, newdata = grid_tied, by = "z", vcov = "unconditional"),
+    pattern = "identify a unique row")
+identified <- avg_predictions(fit_tied, newdata = subset(seq_len(6) %in% c(1, 4, 5, 6)),
+    variables = list(z = 0:1), by = "z", vcov = "unconditional")
+expect_true(all(is.finite(identified$std.error)))

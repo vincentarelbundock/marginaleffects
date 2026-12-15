@@ -59,7 +59,13 @@ p_mfx = predictions(mod, newdata = dat$test, conf_level = 0.8) |>
     )
 coverage_mfx = mean(p_mfx$rank > p_mfx$pred.low & p_mfx$rank < p_mfx$pred.high)
 
-exit_file("probably issue  #198")
+# Up to version 1.2.0, int_conformal_quantile() calls select() without a
+# namespace, and fails when another package masks dplyr::select().
+# https://github.com/tidymodels/probably/issues/198
+if (!requiet("probably")) exit_file("probably")
+if (!minver("probably", "1.2.0.9000") && !identical(get0("select", globalenv()), dplyr::select)) {
+    exit_file("select() is masked: probably issue #198")
+}
 # probably implementation
 local({
     select <- dplyr::select

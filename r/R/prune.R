@@ -16,7 +16,8 @@ generics::prune
 prune.marginaleffects <- function(tree, component = "all", ...) {
     checkmate::assert_choice(component, c("all", "modeldata"))
 
-    mfx <- components(tree, "all")
+    # not `components()`, which would apply the pending jacobian transforms
+    mfx <- attr(tree, "marginaleffects", exact = TRUE)
 
     if (component == "all") {
         if (!is.null(mfx)) {
@@ -25,6 +26,7 @@ prune.marginaleffects <- function(tree, component = "all", ...) {
             mfx@modeldata <- NULL
             mfx@call <- NULL
             mfx@jacobian <- matrix()
+            mfx@jacobian_transform <- NULL
         }
         essential_attrs <- c("names", "row.names", "class", "mfx")
         for (nm in setdiff(names(attributes(tree)), essential_attrs)) {
@@ -32,8 +34,9 @@ prune.marginaleffects <- function(tree, component = "all", ...) {
         }
         attr(tree, "lean") <- TRUE
     } else if (component == "modeldata") {
-        # Do not prune modeldata for dbarts, mlr3, or tidymodels models
-        if (inherits(mfx@model, c("bart", "Learner", "model_fit", "workflow"))) {
+        # Do not prune modeldata for dbarts, mlr3, or tidymodels models. sdmTMB
+        # refits need the coordinates and other columns outside the formula.
+        if (inherits(mfx@model, c("bart", "Learner", "model_fit", "workflow", "sdmTMB"))) {
             attr(tree, "marginaleffects") <- mfx
             return(tree)
         }

@@ -54,9 +54,7 @@ get_predict.gamlss <- function(
         )
     )
 
-    out <- data.table(estimate = out)
-    out <- add_rowid(out, newdata)
-    return(out)
+    prediction_table(out)
 }
 
 #' @include get_vcov.R
@@ -229,7 +227,6 @@ predict_gamlss <- function(
     rownames <- nX[[1]][!onlydata]
     nrows <- sum(!onlydata)
     nac <- is.na(coef)
-    assign.coef <- attr(X, "assign")
     collapse <- type != "terms"
     Xpred <- X[!onlydata, ]
     Xpred <- matrix(Xpred, nrow = nrows)

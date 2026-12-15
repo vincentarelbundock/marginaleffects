@@ -24,7 +24,6 @@ get_predict.promodel <- function(
     # rename prediction and add row id
     names(pc)[[1L]] <- "estimate"
     pc$rowid <- seq_len(NROW(pc))
-    pc <- add_rowid(pc, newdata)
     return(pc)
 }
 

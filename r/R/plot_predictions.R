@@ -72,154 +72,18 @@ plot_predictions <- function(
     vcov <- sanitize_vcov_request(vcov)
     checkmate::assert_number(points, lower = 0, upper = 1)
 
-    if (inherits(model, c("mira", "amest"))) {
-        msg <- "This function does not support multiple imputation. Call `predictions()` or `avg_predictions()` instead. These functions return easy to plot data frames."
-        stop_sprintf(msg)
-    }
-
-
-    # init
-    call <- construct_call(model, "predictions")
-    model <- sanitize_model(model, call = call, newdata = newdata, wts = wts, vcov = vcov, by = by, ...)
-    mfx <- new_marginaleffects_internal(
-        call = call,
-        model = model
+    setup <- plot_prepare(model, condition, by, newdata, wts, vcov, ...,
+        .scall = rlang::enquo(newdata), .kind = "predictions")
+    mfx <- setup$mfx
+    dat <- predictions(
+        mfx@model, newdata = setup$newdata, by = setup$by,
+        type = type, vcov = vcov, conf_level = conf_level,
+        wts = wts, transform = transform, modeldata = mfx@modeldata, ...
     )
-
-    if (inherits(mfx@model, "mira") && is.null(newdata)) {
-        msg <- "Please supply a data frame to the `newdata` argument explicitly."
-        stop_sprintf(msg)
-    }
-
-    # order of the first few paragraphs is important
-    scall <- rlang::enquo(newdata)
-    newdata <- sanitize_newdata_call(scall, newdata, mfx = mfx, by = by)
-    if (!isFALSE(wts) && is.null(by)) {
-        stop_sprintf("The `wts` argument requires a `by` argument.")
-    }
-    checkmate::assert_character(by, null.ok = TRUE)
-
-    # sanity check
-    checkmate::assert_character(
-        by,
-        null.ok = TRUE,
-        max.len = 4,
-        min.len = 1,
-        names = "unnamed"
-    )
-    if ((!is.null(condition) && !is.null(by)) || (is.null(condition) && is.null(by))) {
-        msg <- "One of the `condition` and `by` arguments must be supplied, but not both."
-        stop_sprintf(msg)
-    }
-
-    # mlr3 and tidymodels
-    if (is.null(mfx@modeldata) || nrow(mfx@modeldata) == 0) {
-        mfx@modeldata <- newdata
-    }
-
-    # conditional
-    if (!is.null(condition)) {
-        condition <- sanitize_condition(
-            mfx = mfx,
-            condition = condition,
-            variables = NULL
-        )
-        v_x <- condition$condition1
-        v_color <- condition$condition2
-        v_facet_1 <- condition$condition3
-        v_facet_2 <- condition$condition4
-        datplot <- predictions(
-            mfx@model,
-            newdata = condition$newdata,
-            type = type,
-            vcov = vcov,
-            conf_level = conf_level,
-            transform = transform,
-            modeldata = mfx@modeldata,
-            wts = wts,
-            ...
-        )
-    }
-
-    # marginal
-    if (!isFALSE(by) && !is.null(by)) {
-        # switched from NULL above
-        condition <- NULL
-
-        newdata <- sanitize_newdata(
-            mfx = mfx,
-            newdata = newdata,
-            by = by,
-            wts = wts
-        )
-
-        # tidymodels & mlr3
-        if (is.null(mfx@modeldata)) {
-            mfx@modeldata <- newdata
-        }
-
-        datplot <- predictions(
-            mfx@model,
-            by = by,
-            type = type,
-            vcov = vcov,
-            conf_level = conf_level,
-            wts = wts,
-            transform = transform,
-            newdata = newdata,
-            modeldata = mfx@modeldata,
-            ...
-        )
-        v_x <- by[[1]]
-        v_color <- hush(by[[2]])
-        v_facet_1 <- hush(by[[3]])
-        v_facet_2 <- hush(by[[4]])
-    }
-
-    datplot <- plot_preprocess(
-        datplot,
-        v_x = v_x,
-        v_color = v_color,
-        v_facet_1 = v_facet_1,
-        v_facet_2 = v_facet_2,
-        condition = condition,
-        mfx = mfx
-    )
-
     dv <- mfx@variable_names_response
-    dv_label <- dv
-    if (!is.null(mfx@modeldata) && length(dv) == 1 && dv %in% colnames(mfx@modeldata)) {
-        dv_label <- attr(mfx@modeldata[[dv]], "label")
-    } else {
-        dv_label <- "Prediction"
+    label <- if (length(dv) == 1L && dv %in% names(mfx@modeldata)) {
+        attr(mfx@modeldata[[dv]], "label")
     }
-    if (is.null(dv_label)) {
-        dv_label <- "Prediction"
-    }
-    attr(datplot$estimate, "label") <- dv_label
-
-    # return immediately if the user doesn't want a plot
-    if (isFALSE(draw)) {
-        out <- as.data.frame(datplot)
-        return(out)
-    }
-
-    # ggplot2
-    insight::check_if_installed("ggplot2", minimum_version = "4.0.0")
-    p <- plot_build(
-        datplot,
-        v_x = v_x,
-        v_color = v_color,
-        v_facet_1 = v_facet_1,
-        v_facet_2 = v_facet_2,
-        points = points,
-        dv = dv,
-        rug = rug,
-        gray = gray,
-        mfx = mfx,
-        transform = transform,
-        type = tryCatch(components(datplot, "type"), error = function(e) NULL)
-    )
-
-    return(p)
+    plot_finish(dat, setup, draw, rug, gray, label %||% "Prediction",
+        dv = dv, points = points, transform = transform)
 }

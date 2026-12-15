@@ -39,8 +39,6 @@
 \alias{get_predict.glmgee}
 \alias{get_predict.gnm}
 \alias{get_predict.merMod}
-\alias{get_predict.lmerModLmerTest}
-\alias{get_predict.lmerMod}
 \alias{get_predict.mblogit}
 \alias{get_predict.mhurdle}
 \alias{get_predict.mlogit}
@@ -51,9 +49,6 @@
 \alias{get_predict.clmm2}
 \alias{get_predict.rq}
 \alias{get_predict.rms}
-\alias{get_predict.orm}
-\alias{get_predict.lrm}
-\alias{get_predict.ols}
 \alias{get_predict.rlmerMod}
 \alias{get_predict.stanreg}
 \alias{get_predict.stpm2}
@@ -192,10 +187,6 @@ get_predict(
 
 \method{get_predict}{merMod}(model, newdata = get_modeldata(model), type = "response", ...)
 
-\method{get_predict}{lmerModLmerTest}(model, newdata = get_modeldata(model), type = "response", ...)
-
-\method{get_predict}{lmerMod}(model, newdata = get_modeldata(model), type = "response", ...)
-
 \method{get_predict}{mblogit}(model, newdata = get_modeldata(model), type = "response", ...)
 
 \method{get_predict}{mhurdle}(model, newdata = get_modeldata(model), type = "response", ...)
@@ -225,30 +216,6 @@ get_predict(
 \method{get_predict}{rq}(model, newdata = get_modeldata(model), type = NULL, ...)
 
 \method{get_predict}{rms}(
-  model,
-  newdata = get_modeldata(model),
-  type = NULL,
-  mfx = NULL,
-  ...
-)
-
-\method{get_predict}{orm}(
-  model,
-  newdata = get_modeldata(model),
-  type = NULL,
-  mfx = NULL,
-  ...
-)
-
-\method{get_predict}{lrm}(
-  model,
-  newdata = get_modeldata(model),
-  type = NULL,
-  mfx = NULL,
-  ...
-)
-
-\method{get_predict}{ols}(
   model,
   newdata = get_modeldata(model),
   type = NULL,
@@ -355,11 +322,19 @@ package. See the "Model-Specific Arguments" section of the
 arguments.}
 }
 \value{
-A data.frame of predicted values with a number of rows equal to the
-number of rows in \code{newdata} and columns "rowid" and "estimate". A "group"
-column is added for multivariate models or models with categorical outcomes.
+A data frame with an \code{estimate} column. Custom methods returning
+one prediction per input row in order can omit \code{rowid}. For reordered,
+subset, or expanded output, supply \code{rowid} with the one-based position
+of each prediction in the current call's \code{newdata}. For multiple outcomes,
+repeat the positions and identify the outcome in a \code{group} column.
 }
 \description{
 Get predicted values from a model object (internal function)
+}
+\details{
+The estimation engine can stack several interventions in one
+call. It maps returned positions back to the original observations.
+Custom methods should accept \code{model}, \code{newdata}, and \code{...} and should
+not require the internal \code{mfx} object.
 }
 \keyword{internal}

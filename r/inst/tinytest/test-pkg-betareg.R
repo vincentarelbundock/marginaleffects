@@ -14,6 +14,13 @@ expect_predictions(mod_simple)
 expect_hypotheses(mod_simple)
 expect_comparisons(mod_simple)
 
+# PR #1817: `contrasts` attributes on the factors of the comparison grids made
+# `predict.betareg()` warn at every step of the numerical derivatives
+expect_false(is.null(attr(GasolineYield$batch, "contrasts")))
+expect_silent(slopes(mod_simple, variables = "temp"))
+expect_silent(avg_slopes(mod_simple, variables = "temp"))
+expect_silent(comparisons(mod_simple, variables = "temp"))
+
 data("GasolineYield", package = "betareg")
 tmp <- GasolineYield
 tmp$batch <- factor(tmp$batch)

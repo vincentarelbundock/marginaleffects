@@ -7,6 +7,8 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL) 
 
     if (rlang::quo_is_call(scall)) {
         df <- FALSE
+        # name of the data argument, when the call is evaluated on the model data
+        data_arg <- NULL
         if (grepl("^datagrid", rlang::call_name(scall))) {
             if (!"model" %in% rlang::call_args_names(scall)) {
                 scall <- rlang::call_modify(scall, model = mfx@model)
@@ -16,19 +18,23 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL) 
         } else if (isTRUE(rlang::call_name(scall) == "subset")) {
             argnames <- rlang::call_args_names(scall)
             if (!"x" %in% argnames && length(argnames) == 1) {
-                scall <- rlang::call_modify(scall, x = mfx@modeldata)
+                data_arg <- "x"
             }
         } else if (isTRUE(rlang::call_name(scall) == "filter")) {
             argnames <- rlang::call_args_names(scall)
             if (!".data" %in% argnames && length(argnames) == 1) {
-                scall <- rlang::call_modify(scall, .data = mfx@modeldata)
+                data_arg <- ".data"
             }
         } else if (rlang::call_name(scall) %in% "visualisation_matrix") {
             if (!"x" %in% rlang::call_args_names(scall)) {
                 scall <- rlang::call_modify(scall, x = mfx@modeldata)
             }
         }
-        out <- rlang::eval_tidy(scall)
+        if (is.null(data_arg)) {
+            out <- rlang::eval_tidy(scall)
+        } else {
+            out <- eval_on_modeldata(scall, data_arg, mfx@modeldata)
+        }
         # newdata=data.frame() all columns must be printed as explicit in print.R
         if (isTRUE(df)) {
             attr(out, "implicit") <- unique(c(attr(out, "implicit"), colnames(out)))
@@ -37,6 +43,43 @@ sanitize_newdata_call <- function(scall, newdata = NULL, mfx = NULL, by = NULL) 
         out <- newdata
     }
     return(out)
+}
+
+
+# Evaluate a `subset()` or `filter()` call on the model data. The call must
+# not see the hidden column which numbers the rows (see add_modeldata_rowid()):
+# a predicate over every column, such as `if_all(everything(), ...)`, would
+# test it too and select other rows. The rows come from an evaluation on the
+# data without that column. A second evaluation, with the column, tells which
+# rows of the model data they are; its ids are kept only when both evaluations
+# return the same rows.
+eval_on_modeldata <- function(scall, data_arg, modeldata) {
+    with_data <- function(data) {
+        rlang::call_modify(scall, !!!stats::setNames(list(data), data_arg))
+    }
+    id_col <- modeldata_rowid_col(modeldata)
+    out <- rlang::eval_tidy(with_data(drop_modeldata_rowid(modeldata)))
+    if (length(id_col) != 1 || !inherits(out, "data.frame")) {
+        return(out)
+    }
+    # The call already ran once: do not repeat its warnings.
+    traced <- tryCatch(
+        suppressWarnings(suppressMessages(rlang::eval_tidy(with_data(modeldata)))),
+        error = function(e) NULL
+    )
+    same_rows <- inherits(traced, "data.frame") &&
+        nrow(traced) == nrow(out) &&
+        id_col %in% colnames(traced) &&
+        identical(setdiff(colnames(traced), id_col), colnames(out)) &&
+        all(vapply(
+            colnames(out),
+            function(v) identical(traced[[v]], out[[v]]),
+            logical(1)
+        ))
+    if (same_rows) {
+        out[[id_col]] <- traced[[id_col]]
+    }
+    out
 }
 
 
@@ -131,17 +174,8 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         newdata <- unpack_matrix_cols(newdata)
     }
 
-    # Add rowid column for tracking
-    check_rowid_positive(newdata)
-    if (!"rowid" %in% colnames(newdata)) {
-        newdata$rowid <- seq_len(nrow(newdata))
-    } else {
-        # `setDT()` below modifies its argument by reference. The assignment
-        # above already yields a private copy; without one, the caller's
-        # object (a `datagrid()` output or a `predictions` object passed as
-        # `newdata`) would be converted to a data.table in place.
-        newdata <- data.table::copy(newdata)
-    }
+    # setDT() below must not modify the caller's object.
+    newdata <- data.table::copy(newdata)
 
     # Add weights column if needed
     newdata <- add_wts_column(wts, newdata, model)
@@ -154,6 +188,17 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         newdata <- as.data.table(newdata)
     } else {
         data.table::setDT(newdata)
+    }
+
+    # A previous result can be reused as `newdata`. Its inference columns would
+    # pass for new results. Genuine predictors with these names are left for
+    # sanity_reserved() to reject.
+    stale <- setdiff(
+        intersect(reserved_inference_names(), colnames(newdata)),
+        mfx@variable_names_predictors
+    )
+    if (length(stale) > 0) {
+        data.table::set(newdata, j = stale, value = NULL)
     }
 
     safe <- isTRUE(getOption("marginaleffects_safe", default = TRUE))
@@ -175,6 +220,9 @@ add_wts_column <- function(wts, newdata, model) {
     # multivariate outcomes and the like. We need to track which row matches
     # which.
     if (isFALSE(wts)) {
+        if ("marginaleffects_wts_internal" %in% colnames(newdata)) {
+            newdata[["marginaleffects_wts_internal"]] <- NULL
+        }
         return(newdata)
     }
 
@@ -203,11 +251,13 @@ add_wts_column <- function(wts, newdata, model) {
         isTRUE(wts %in% colnames(newdata))
     flag2 <- isTRUE(checkmate::check_numeric(wts, len = nrow(newdata)))
     if (!flag1 && !flag2) {
-        msg <- sprintf(
-            "The `wts` argument must be a numeric vector of length %s, or a string which matches one of the `colnames()` in the data frame that you supplied to the `newdata`, or in the `marginaleffects` objects.",
-            nrow(newdata)
-        )
-        stop(msg, call. = FALSE)
+        if (is.numeric(wts)) {
+            stop_sprintf(
+                "`wts` has length %s, but `newdata` has %s rows. Supply one weight per row in the same order. If the model omitted observations with missing values, exclude their weights too.",
+                length(wts), nrow(newdata)
+            )
+        }
+        stop_sprintf("Supply `wts` as a numeric vector of length %s or the name of a column in `newdata`.", nrow(newdata))
     }
 
     # weights: before sanitize_variables
@@ -222,14 +272,7 @@ add_wts_column <- function(wts, newdata, model) {
 
 
 
-add_newdata <- function(
-    mfx,
-    scall,
-    newdata = NULL,
-    by = FALSE,
-    wts = FALSE,
-    cross = NULL,
-    comparison = NULL) {
+add_newdata <- function(mfx, scall, newdata = NULL, by = FALSE, wts = FALSE) {
     # For mice objects, defer all processing to process_imputation()
     if (inherits(mfx@model, c("mira", "amest"))) {
         # Store the raw newdata (could be a call) for later processing
@@ -311,35 +354,4 @@ add_newdata <- function(
 
     # Return the updated mfx object
     return(mfx)
-}
-
-
-# Issue #1803: non-positive row ids mark the padding rows that pad() prepends
-# (ids -1, -2, ...), which are dropped from the output. User-supplied ids of
-# zero or below were silently discarded. Data that already went through pad()
-# (e.g., the stored `newdata` re-evaluated by `inferences()`) keeps that exact
-# shape and is accepted.
-check_rowid_positive <- function(newdata) {
-    if (!"rowid" %in% colnames(newdata)) {
-        return(invisible(NULL))
-    }
-    # padding rows are recognized by sign, so ids must be numeric
-    if (!is.numeric(newdata[["rowid"]])) {
-        stop_sprintf(
-            "The `rowid` column of `newdata` must be numeric: it is reserved for row identifiers. Please rename this column."
-        )
-    }
-    rid <- newdata[["rowid"]]
-    nonpos <- which(!is.na(rid) & rid <= 0)
-    if (length(nonpos) == 0) {
-        return(invisible(NULL))
-    }
-    k <- length(nonpos)
-    padded <- identical(nonpos, seq_len(k)) && all(rid[nonpos] == -seq_len(k))
-    if (!padded) {
-        stop_sprintf(
-            "The `rowid` column of `newdata` must contain positive numbers: zero and negative values are reserved for internal use. Please rename this column or renumber it."
-        )
-    }
-    invisible(NULL)
 }

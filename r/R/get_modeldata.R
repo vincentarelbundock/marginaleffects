@@ -35,6 +35,7 @@ get_modeldata <- function(model, ...) {
             ),
             error = function(e) NULL
         )
+        modeldata <- restore_survey_variables(model, modeldata)
         # Issue #1803: insight re-evaluates `subset` with base::subset(), which
         # fails for index subsets such as `1:10`, and then returns the full
         # data. Recover the fitted rows when the model stores its frame;
@@ -127,8 +128,9 @@ drop_modeldata_rowid <- function(x) {
 # 2. Otherwise, an exact match on the values of the shared columns, except
 #    `overwritten` columns (counterfactual values). Each row of `x` must match
 #    exactly one row of the model data. Counterfactual grids (`rowidcf`) are
-#    never matched by value.
-modeldata_row_index <- function(x, modeldata, overwritten = character()) {
+#    never matched by value. Rows of the model data which tie on every column
+#    are interchangeable only if `model` gave them the same fitting weight.
+modeldata_row_index <- function(x, modeldata, overwritten = character(), model = NULL) {
     if (!inherits(x, "data.frame") || !inherits(modeldata, "data.frame") || nrow(modeldata) == 0) {
         return(NULL)
     }
@@ -145,7 +147,8 @@ modeldata_row_index <- function(x, modeldata, overwritten = character()) {
         return(NULL)
     }
 
-    ignored <- c("rowid", "rowidcf", "rowid_dedup", "marginaleffects_wts_internal")
+    # A column named rowid in the fitted data can itself be a predictor.
+    ignored <- c("rowidcf", "marginaleffects_wts_internal")
     common <- setdiff(intersect(colnames(x), colnames(modeldata)), c(ignored, overwritten))
     common <- setdiff(common, modeldata_rowid_col(modeldata))
     # Columns of a class which exact_key() cannot compare (e.g., list columns)
@@ -175,13 +178,32 @@ modeldata_row_index <- function(x, modeldata, overwritten = character()) {
             # the model data cannot be compared.
             all_cols <- setdiff(colnames(modeldata), c(ignored, modeldata_rowid_col(modeldata)))
             key_all <- keys_of(modeldata, all_cols)
+            comparable <- length(key_all) == length(all_cols)
+            # Fitting weights supplied outside the data (`weights = w`) make
+            # otherwise identical rows contribute differently to the fit.
+            fit_wts <- get_modeldata_fit_weights(model, nrow(modeldata))
+            if (!is.null(fit_wts)) {
+                key_all[["marginaleffects_fit_weights"]] <- fit_wts
+            }
             if (
-                length(key_all) == length(all_cols) &&
+                comparable &&
                     nrow(unique(tab_model)) == nrow(unique(data.table::as.data.table(key_all)))
             ) {
                 tab_model[, "copy" := data.table::rowidv(tab_model, cols = keys)]
                 n_model <- tab_model[, list(marginaleffects_n = .N), by = keys]
                 tab_x <- n_model[tab_x, on = keys]
+                # A row repeated in `x` more often than the model data holds
+                # copies of it is only unambiguous when every copy is repeated
+                # equally, as in a grid which repeats each row once per
+                # counterfactual value. Otherwise, which copies were repeated
+                # is a guess, and it changes the standard errors.
+                n_x <- tab_x[, list(marginaleffects_nx = .N), by = keys]
+                n_x <- n_model[n_x, on = keys]
+                ambiguous <- n_x[["marginaleffects_nx"]] > n_x[["marginaleffects_n"]] &
+                    n_x[["marginaleffects_nx"]] %% n_x[["marginaleffects_n"]] != 0L
+                if (any(ambiguous, na.rm = TRUE)) {
+                    stop("ambiguous repeated rows")
+                }
                 copy <- (data.table::rowidv(tab_x, cols = keys) - 1L) %% tab_x[["marginaleffects_n"]] + 1L
                 data.table::set(tab_x, j = "copy", value = copy)
                 keys <- c(keys, "copy")
@@ -205,6 +227,28 @@ modeldata_row_index <- function(x, modeldata, overwritten = character()) {
         }
     }
     as.integer(out)
+}
+
+
+# Prior weights of `model`, one per row of the model data, or NULL when the
+# model has none. Weights which cannot be aligned with the rows are replaced by
+# distinct values, which keeps tied rows ambiguous.
+get_modeldata_fit_weights <- function(model, n) {
+    if (is.null(model)) {
+        return(NULL)
+    }
+    w <- tryCatch(stats::weights(model), error = function(e) NULL)
+    if (is.null(w)) {
+        w <- tryCatch(model[["model"]][["(weights)"]], error = function(e) NULL)
+    }
+    if (is.null(w)) {
+        return(NULL)
+    }
+    w <- tryCatch(as.numeric(w), error = function(e) NULL)
+    if (length(w) != n) {
+        return(seq_len(n))
+    }
+    w
 }
 
 
@@ -238,17 +282,17 @@ exact_key <- function(z) {
 
 # Match the row names of the model frame stored by lm(), glm() and similar
 # models (no model.frame() call) to the recovered data. Return NULL unless the
-# match is complete, unique, a proper subset, and consistent with the values of
-# shared columns.
+# match is complete, unique, and consistent with the values of shared columns.
+# The fitted rows may be every row in another order, as with `subset = n:1`:
+# the scores follow the fitted order, so the model data must too.
 recover_fitted_rows <- function(model, modeldata) {
     mf <- tryCatch(model[["model"]], error = function(e) NULL)
-    # cheap exit when every row was used (e.g., most bootstrap refits)
-    if (!is.data.frame(mf) || nrow(mf) == 0 || nrow(mf) >= nrow(modeldata)) {
+    if (!is.data.frame(mf) || nrow(mf) == 0 || nrow(mf) > nrow(modeldata)) {
         return(NULL)
     }
     modeldata <- as.data.frame(modeldata)
     idx <- match(row.names(mf), row.names(modeldata))
-    if (anyNA(idx) || anyDuplicated(idx) > 0 || length(idx) >= nrow(modeldata)) {
+    if (anyNA(idx) || anyDuplicated(idx) > 0) {
         return(NULL)
     }
     out <- modeldata[idx, , drop = FALSE]

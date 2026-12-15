@@ -28,8 +28,7 @@ get_predict.MCMCglmm <- function(
         function(i) stats::predict(model, newdata = nd, it = i, ...)
     )
     draws <- do.call("cbind", draws)
-    out <- data.table(estimate = apply(draws, MARGIN = 1, FUN = stats::median))
-    out <- add_rowid(out, newdata)
+    out <- prediction_table(apply(draws, 1L, stats::median))
     attr(out, "posterior_draws") <- draws
     return(out)
 }
@@ -38,11 +37,5 @@ get_predict.MCMCglmm <- function(
 #' @rdname get_vcov
 #' @export
 get_vcov.MCMCglmm <- function(model, vcov = NULL, ...) {
-    if (!is.null(vcov) && !is.logical(vcov)) {
-        warn_sprintf(
-            "The `vcov` argument is not supported for models of this class."
-        )
-    }
-    sanitize_vcov(model, vcov)
-    return(NULL)
+    draws_vcov(model, vcov)
 }
