@@ -28,6 +28,8 @@ Performance:
 
 Bug fixes:
 
+* Standalone counterfactual grids retain the original rows for unconditional standard errors, including when a subset of predictors uniquely identifies those rows. Issue #1804.
+* A predictor named `type` no longer splits comparison groups. Plots preserve conditioning values named `df`, and formula hypotheses label a grouping column named `df` as `df_group` to keep it separate from inferential degrees of freedom. Issue #1804.
 * `survey::svyglm()` models with transformed predictors or offsets returned wrong estimates, with no warning. The default `newdata` held transformed values under the name of the original variable (e.g., `splines::ns(z, 3)` or `I(z^2)`). Bases which depend on the data, such as `splines::ns()`, `poly()`, and `scale()`, were rebuilt from `newdata`, so the effect of the transformed variable was zero. Offsets were ignored. Predictions now use the original variables, the basis of the fitted model, and the offset, as for `glm()`. They can differ from `survey:::predict.svyglm()`. PR #1819.
 * Comparisons and slopes keep observations distinct when stacked grids repeat `rowid` values. Grouping columns named `agg`, `estimate_source`, `plan`, or `draws` no longer interfere with calculations. Predictors such as `contrastDose` no longer split averages into unintended groups. PR #1817.
 * Fixed comparisons for multiple variables with `nestedLogit` and `flexsurv`, grouped estimates with `biglm`, `bigglm`, and `svyglm`, and elasticities with `svyglm`. PR #1817.

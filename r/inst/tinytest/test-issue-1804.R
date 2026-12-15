@@ -47,3 +47,10 @@ d <- rbind(mtcars, mtcars[1, ])
 m <- lm(mpg ~ wt + am, d, weights = seq_len(nrow(d)))
 nd <- datagrid(newdata = d[1:2, ], am = 0, grid_type = "counterfactual")
 expect_error(avg_predictions(m, newdata = nd, vcov = "unconditional"), pattern = "unique row")
+
+# A user-supplied negative ID must never mark an observation as factor padding.
+d <- transform(mtcars, rowid = c(-1, 2:32))
+m <- lm(mpg ~ wt, data = d)
+p <- predictions(m, newdata = d)
+expect_equal(nrow(p), nrow(d))
+expect_equivalent(p$estimate, predict(m, d))
