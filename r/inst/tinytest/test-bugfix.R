@@ -2228,3 +2228,38 @@ if (requiet("mice") && requiet("fwb")) {
         expect_equal(ncol(attr(p$out, "marginaleffects")@draws), 7)
     }
 }
+
+
+# PR #1812: the jacobian is transformed when it is requested, not in the
+# original call
+m <- glm(am ~ wt, data = mtcars, family = binomial)
+calls <- 0
+transform_count <- function(x) {
+    calls <<- calls + 1
+    exp(x)
+}
+for (fun in list(predictions, comparisons)) {
+    calls <- 0
+    p <- fun(m, transform = transform_count)
+    # estimate, conf.low, conf.high
+    expect_equal(calls, 3)
+    link <- fun(m)
+    expect_equivalent(
+        components(p, "jacobian"),
+        components(link, "jacobian") * exp(link$estimate),
+        tolerance = 1e-6)
+    # the result does not depend on when the transform is applied
+    q <- p
+    attr(q, "marginaleffects") <- components(p, "all")
+    expect_identical(vcov(p), vcov(q))
+}
+# a variable used by `transform` is modified before the jacobian is requested
+scale_1812 <- 2
+p <- predictions(m, transform = function(x) x * scale_1812)
+expect_equal(dim(vcov(p)), c(32L, 32L))
+scale_1812 <- 3
+expect_error(vcov(p), pattern = "no longer returns the same values")
+expect_error(hypotheses(p, hypothesis = "b1 = b2"), pattern = "no longer returns the same values")
+# post-hoc hypotheses() also refuses a transform which is not elementwise
+p <- predictions(m, transform = function(x) x - mean(x))
+expect_error(hypotheses(p, hypothesis = "b1 = b2"), pattern = "elementwise")
