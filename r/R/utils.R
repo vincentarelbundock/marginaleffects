@@ -43,16 +43,6 @@ drop_trivial_group <- function(x) {
 }
 
 
-sanitize_inferences_method <- function(vcov) {
-    methods <- c("rsample", "boot", "fwb", "simulation")
-    if (isTRUE(checkmate::check_choice(vcov, methods))) {
-        list(vcov = FALSE, method = vcov)
-    } else {
-        list(vcov = vcov, method = NULL)
-    }
-}
-
-
 finalize_estimates <- function(
     out,
     mfx,
@@ -60,7 +50,6 @@ finalize_estimates <- function(
     transform,
     equivalence,
     class_name,
-    inferences_method = NULL,
     drop_group = FALSE,
     conf_int = TRUE,
     pre_transform = NULL,
@@ -107,10 +96,6 @@ finalize_estimates <- function(
         out <- drop_trivial_group(out)
     }
     out <- set_row_keys(out)
-
-    if (!is.null(inferences_method)) {
-        out <- inferences(out, method = inferences_method)
-    }
 
     return(out)
 }

@@ -2156,3 +2156,75 @@ if (requiet("dplyr")) {
         expect_equivalent(att$std.error, ref$std.error, tolerance = 1e-10)
     }
 }
+
+
+# Issue #1810: the `vcov` shorthands ignored `R`, `conf_type`, and
+# `data_train`. These fell through to `...`: the bootstrap ran the default
+# 1,000 replicates and warned about the unknown argument in each of them.
+warnings_1810 <- function(expr) {
+    msg <- character()
+    out <- withCallingHandlers(expr, warning = function(w) {
+        msg <<- c(msg, conditionMessage(w))
+        invokeRestart("muffleWarning")
+    })
+    list(out = out, unknown = any(grepl("not known to be supported", msg)))
+}
+mod_1810 <- lm(mpg ~ hp + wt, data = mtcars)
+methods_1810 <- c("simulation", Filter(requiet, c("boot", "rsample", "fwb")))
+for (method in methods_1810) {
+    for (fun in list(avg_predictions, avg_comparisons, avg_slopes)) {
+        # the shorthand is the same as a call to `inferences()`
+        set.seed(1810)
+        short <- warnings_1810(fun(mod_1810, vcov = method, R = 12))
+        set.seed(1810)
+        long <- warnings_1810(inferences(fun(mod_1810, vcov = FALSE), method = method, R = 12))
+        expect_false(short$unknown, info = method)
+        expect_equal(ncol(components(short$out, "draws")), 12, info = method)
+        expect_equivalent(components(short$out, "draws"), components(long$out, "draws"), info = method)
+        expect_equivalent(short$out$conf.low, long$out$conf.low, info = method)
+        expect_equivalent(short$out$conf.high, long$out$conf.high, info = method)
+    }
+}
+
+if (requiet("boot")) {
+    # `conf_type` and `data_train`
+    set.seed(1810)
+    short <- warnings_1810(avg_predictions(mod_1810, vcov = "boot", R = 30, conf_type = "norm", data_train = mtcars[1:25, ]))
+    set.seed(1810)
+    long <- inferences(avg_predictions(mod_1810, vcov = FALSE), method = "boot", R = 30, conf_type = "norm", data_train = mtcars[1:25, ])
+    expect_false(short$unknown)
+    expect_equal(nrow(components(short$out, "inferences")$data), 25)
+    expect_equivalent(short$out$conf.low, long$conf.low)
+    expect_equivalent(short$out$conf.high, long$conf.high)
+
+    # arguments which are local to the calling function, or forwarded through `...`
+    fun_1810 <- function() {
+        nd <- head(mtcars, 3)
+        k <- 6
+        predictions(mod_1810, newdata = nd, vcov = "boot", R = k)
+    }
+    p <- warnings_1810(fun_1810())
+    expect_false(p$unknown)
+    expect_equal(dim(components(p$out, "draws")), c(3, 6))
+    fun_1810 <- function(...) avg_slopes(mod_1810, ...)
+    p <- warnings_1810(fun_1810(vcov = "boot", R = 5))
+    expect_false(p$unknown)
+    expect_equal(ncol(components(p$out, "draws")), 5)
+    p <- warnings_1810(do.call(avg_comparisons, list(mod_1810, vcov = "boot", R = 5)))
+    expect_false(p$unknown)
+    expect_equal(ncol(components(p$out, "draws")), 5)
+}
+
+# multiple imputation: the call is replayed once per imputation
+if (requiet("mice") && requiet("fwb")) {
+    dat_1810 <- mtcars
+    set.seed(1810)
+    dat_1810$hp[sample(32, 6)] <- NA
+    imp_1810 <- suppressWarnings(mice::mice(dat_1810, m = 3, printFlag = FALSE))
+    mod_imp_1810 <- with(imp_1810, lm(mpg ~ hp + wt))
+    for (fun in list(avg_predictions, avg_comparisons)) {
+        p <- warnings_1810(fun(mod_imp_1810, vcov = "fwb", R = 7))
+        expect_false(p$unknown)
+        expect_equal(ncol(attr(p$out, "marginaleffects")@draws), 7)
+    }
+}
