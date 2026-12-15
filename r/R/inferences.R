@@ -199,15 +199,7 @@ inferences <- function(
 
     if (is.null(data_test)) {
         checkmate::assert_data_frame(mfx@newdata)
-        data_test <- drop_modeldata_rowid(mfx@newdata)
-        # Issue #1803: the stored `newdata` includes the factor-padding rows
-        # (non-positive `rowid`), which are not test observations.
-        if ("rowid" %in% colnames(data_test) && is.numeric(data_test[["rowid"]])) {
-            keep <- data_test[["rowid"]] > 0
-            if (!all(keep)) {
-                data_test <- data_test[keep, , drop = FALSE]
-            }
-        }
+        data_test <- drop_modeldata_rowid(inferences_unpad(mfx@newdata))
     }
 
     # model-specific checks: `sanity_inferences_model()` methods
@@ -223,6 +215,9 @@ inferences <- function(
     # Update call with pre-evaluated newdata if available
     if (!is.null(call_mfx)) {
         nd <- mfx@newdata
+        if (method != "delta") {
+            nd <- inferences_unpad(nd)
+        }
         # avoid error on two arguments matching `newdata`
         if (inherits(nd, "data.frame") && !"newdata" %in% ...names()) {
             call_mfx[["newdata"]] <- nd
@@ -304,6 +299,20 @@ inferences <- function(
     }
 
     return(out)
+}
+
+
+# Replay averages and test predictions over the requested rows only.
+# The estimation call will add any factor-level padding it needs again.
+inferences_unpad <- function(newdata) {
+    if (is.data.frame(newdata) && is.numeric(newdata[["rowid"]])) {
+        padding <- which(newdata[["rowid"]] <= 0)
+        if (length(padding) > 0L) {
+            newdata <- newdata[-padding, , drop = FALSE]
+            attr(newdata, "marginaleffects_model_matrix") <- NULL
+        }
+    }
+    return(newdata)
 }
 
 
