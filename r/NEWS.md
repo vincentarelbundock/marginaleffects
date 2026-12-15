@@ -27,7 +27,8 @@ Performance:
 Bug fixes:
 
 * Comparisons and slopes keep observations distinct when stacked grids repeat `rowid` values. Grouping columns named `agg`, `estimate_source`, `plan`, or `draws` no longer interfere with calculations. Predictors such as `contrastDose` no longer split averages into unintended groups. PR #1817.
-* Fixed comparisons for multiple variables with `nestedLogit`, grouped estimates with `biglm`, `bigglm`, and `svyglm`, and elasticities with `svyglm`. PR #1817.
+* Fixed comparisons for multiple variables with `nestedLogit` and `flexsurv`, grouped estimates with `biglm`, `bigglm`, and `svyglm`, and elasticities with `svyglm`. PR #1817.
+* Columns such as `std.error` or `conf.low` in `newdata` no longer replace the computed standard errors and intervals, for example when the output of `predictions()` is reused as `newdata`. PR #1817.
 * `comparisons()` now respects `vcov = FALSE` for `glmmTMB`, `gamlss`, and `orm` models. PR #1817.
 * Fixed rugs for binary predictors and predictors wrapped in `factor()`, and fixed `plot_comparisons()` with several variables supplied as a list. PR #1817.
 * The `vcov` shorthands `"boot"`, `"rsample"`, `"fwb"`, and `"simulation"` ignored the `R`, `conf_type`, and `data_train` arguments: the default 1,000 replicates were drawn, with one warning about an unknown argument in each of them. These arguments are now passed to `inferences()`, so `avg_predictions(model, vcov = "boot", R = 500)` gives the same result as `avg_predictions(model, vcov = FALSE) |> inferences(method = "boot", R = 500)`. Issue #1810.

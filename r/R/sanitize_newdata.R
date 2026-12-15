@@ -190,6 +190,17 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         data.table::setDT(newdata)
     }
 
+    # A previous result can be reused as `newdata`. Its inference columns would
+    # pass for new results. Genuine predictors with these names are left for
+    # sanity_reserved() to reject.
+    stale <- setdiff(
+        intersect(reserved_inference_names(), colnames(newdata)),
+        mfx@variable_names_predictors
+    )
+    if (length(stale) > 0) {
+        data.table::set(newdata, j = stale, value = NULL)
+    }
+
     safe <- isTRUE(getOption("marginaleffects_safe", default = TRUE))
     nc <- ncol(newdata) - length(modeldata_rowid_col(newdata))
     if (safe && isTRUE(nc > 100)) {

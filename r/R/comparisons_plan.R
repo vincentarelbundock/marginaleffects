@@ -137,7 +137,7 @@ comparison_validate_result <- function(con, n) {
 }
 
 
-comparison_metadata <- function(out, original, by, grid_vars, setup, rows) {
+comparison_metadata <- function(out, original, newdata, by, grid_vars, setup, rows) {
     # Grouping columns follow the same grid positions as labels and weights.
     available <- setdiff(names(original), names(out))
     labels <- if (isTRUE(setup$cross)) paste0("contrast_", names(setup$variables)) else "contrast"
@@ -149,6 +149,12 @@ comparison_metadata <- function(out, original, by, grid_vars, setup, rows) {
     for (col in working_cols) {
         v <- original[[col]]
         if (!is.null(rows)) v <- v[rows]
+        # Binding the grids removes the class and label of `labelled` columns.
+        cl <- class(newdata[[col]])
+        if (identical(cl, c("labelled", class(v)))) {
+            attr(v, "label") <- attr(newdata[[col]], "label", exact = TRUE)
+            class(v) <- cl
+        }
         data.table::set(out, j = col, value = v)
     }
     if (!"term" %in% names(out)) out[, term := "cross"]
@@ -159,7 +165,7 @@ comparison_metadata <- function(out, original, by, grid_vars, setup, rows) {
 record_contrast_rows <- function(out, plan, newdata, by, grid_vars, draws, rows) {
     variables <- plan$setup$variables
     original <- plan$predict_args$original
-    metadata <- comparison_metadata(out, original, by, grid_vars, plan$setup, rows)
+    metadata <- comparison_metadata(out, original, newdata, by, grid_vars, plan$setup, rows)
     out <- metadata$out
 
     idx <- intersect(names(out), c(metadata$labels, "group", "term", "type", "comparison_idx"))

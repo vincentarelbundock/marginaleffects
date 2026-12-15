@@ -128,3 +128,53 @@ expect_equivalent(predictions(fit, newdata = nd, hypothesis = check_data)$estima
 
 tied <- predictions(lm(mpg ~ 1, mtcars), newdata = nd)
 expect_error(vcov(tied[2:1, ]), pattern = "subset or reordered")
+
+# Inference columns left in `newdata` must not pass for new results
+mod <- lm(mpg ~ hp + wt, mtcars)
+clean <- mtcars[1:3, ]
+for (fun in list(predictions, comparisons, slopes, avg_predictions, avg_comparisons)) {
+    ref <- fun(mod, newdata = clean)
+    for (col in c("std.error", "statistic", "conf.low", "conf.high", "p.value")) {
+        stale <- clean
+        stale[[col]] <- c(91, 92, 93)
+        out <- fun(mod, newdata = stale)
+        for (v in c("estimate", "std.error", "statistic", "p.value", "conf.low", "conf.high")) {
+            expect_equal(out[[v]], ref[[v]], info = paste(col, v))
+        }
+        expect_equivalent(vcov(out), vcov(ref))
+        expect_true(col %in% names(stale))
+    }
+}
+stale <- predictions(mod, newdata = clean)
+for (col in c("std.error", "conf.low", "conf.high")) stale[[col]] <- -1
+for (fun in list(predictions, comparisons)) {
+    out <- fun(mod, newdata = stale)
+    ref <- fun(mod, newdata = clean)
+    expect_equal(out$std.error, ref$std.error)
+    expect_equal(out$conf.low, ref$conf.low)
+    expect_equivalent(vcov(out), vcov(ref))
+    expect_equal(hypotheses(out, "b1 = b2")$std.error, hypotheses(ref, "b1 = b2")$std.error)
+}
+# weights are read before the column is dropped
+stale <- clean
+stale$std.error <- 1:3
+expect_equal(
+    avg_predictions(mod, newdata = stale, wts = "std.error")$estimate,
+    stats::weighted.mean(predict(mod, clean), 1:3)
+)
+# model data with these names are still rejected
+bad <- transform(mtcars, std.error = hp)
+expect_error(predictions(lm(mpg ~ std.error, bad)), pattern = "forbidden")
+
+# Grouped comparisons keep the class and attributes of `labelled` factors
+dat <- mtcars
+dat$g <- structure(factor(dat$cyl), class = c("labelled", "factor"), label = "Cylinders")
+mod <- lm(mpg ~ hp * g + wt, dat)
+for (out in list(
+    avg_comparisons(mod, variables = "hp", by = "g"),
+    avg_comparisons(mod, variables = c("hp", "wt"), by = "g"),
+    avg_slopes(mod, variables = "hp", by = "g"))) {
+    expect_identical(class(out$g), c("labelled", "factor"))
+    expect_identical(levels(out$g), levels(dat$g))
+    expect_identical(attr(out$g, "label"), "Cylinders")
+}
