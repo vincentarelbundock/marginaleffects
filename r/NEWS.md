@@ -21,6 +21,8 @@ Performance:
 
 Bug fixes:
 
+* `predictions(type = "average")` and related calls failed for `brms` models with the error "variable names are limited to 10000 bytes".
+* `logistf::flac()` models with interactions, or other terms whose names are not syntactic, raised an error about coefficient names which do not match the covariance matrix.
 * The `vcov` shorthands `"boot"`, `"rsample"`, `"fwb"`, and `"simulation"` ignored the `R`, `conf_type`, and `data_train` arguments: the default 1,000 replicates were drawn, with one warning about an unknown argument in each of them. These arguments are now passed to `inferences()`, so `avg_predictions(model, vcov = "boot", R = 500)` gives the same result as `avg_predictions(model, vcov = FALSE) |> inferences(method = "boot", R = 500)`. Issue #1810.
 * `marginaleffects_wts_internal` is reserved for averaging weights. Rename this predictor and refit a model that uses it. When `wts = FALSE`, the column in `newdata` is ignored. Thanks to @vincentarelbundock for the report (#1804).
 * `nnet::multinom()` models whose variance-covariance matrix is singular now raise a warning. With predictors on very different scales (e.g., income in dollars), `vcov.multinom()` inverts the Hessian with `MASS::ginv()`, which drops some directions, and every standard error is too small: on `lalonde` with earnings in dollars, the standard error of an average comparison was 80 times too small. Rescale the predictors and refit.
