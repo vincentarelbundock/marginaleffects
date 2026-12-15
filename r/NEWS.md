@@ -24,6 +24,7 @@ New features:
 
 Performance:
 
+* Set `options(marginaleffects_aggregate = TRUE)` to try an experimental evaluator for `avg_comparisons()` and `avg_slopes()`. It processes one contrast at a time to reduce memory use on models with many contrasts. Unsupported requests automatically use the standard evaluator.
 * Exact analytic Jacobians for additional model classes and VCOVs: `fixest::feols()` (excl. IV models) and `fixest::feglm()` (excl. models with FEs), `WeightIt::glm_weightit()` and `WeightIt::lm_weightit()`, and `vcov = "unconditional"` (extends automatically to analytic-eligible models, e.g. `lm`, `glm`, `fixest`, etc.). Thanks to @grantmcdermott for PR #1769.
 
 Bug fixes:

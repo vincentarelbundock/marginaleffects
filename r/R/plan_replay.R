@@ -591,26 +591,20 @@ plan_std_error <- function(
         return(list(mfx = mfx, estimates = estimates))
     }
 
-    jac <- compute_plan_jacobian(
-        plan = plan,
-        mfx = mfx,
-        estimates = estimates,
-        type = type,
-        dots = dots,
-        propagate = function(J) {
-            # Model-specific arguments which no formal upstream absorbed must
-            # reach get_coef() during vcov alignment: gamlss models, for one,
-            # cannot extract coefficients without their `what` argument.
-            extra <- dots[setdiff(
-                names(dots),
-                c("", names(formals(get_delta_jacobian)))
-            )]
-            do_call(
-                std_error_from_jacobian,
-                c(list(J, mfx@vcov_model, mfx@model), extra)
-            )
-        }
-    )
+    # Preserve model-specific arguments such as gamlss `what` during vcov alignment.
+    propagate <- function(J) {
+        extra <- dots[setdiff(names(dots), c("", names(formals(get_delta_jacobian))))]
+        do_call(std_error_from_jacobian, c(list(J, mfx@vcov_model, mfx@model), extra))
+    }
+    if (!is.null(built$jacobian)) {
+        jac <- plan_jacobian_result(built$jacobian, "analytic", propagate)
+        if (is.null(jac)) return(NULL)
+    } else {
+        jac <- compute_plan_jacobian(
+            plan = plan, mfx = mfx, estimates = estimates,
+            type = type, dots = dots, propagate = propagate
+        )
+    }
     se <- jac$std.error
 
     # Provenance records what actually produced the stored matrix, not which

@@ -44,10 +44,8 @@ counterfactual_reference <- function(mfx, variables) {
 
 
 
-intervention_terms <- function(newdata, modeldata, variables, substitutions, cross) {
-    # Normalize background columns once, preserving raw inputs for callbacks.
-    reference <- clean_comparison_grid(newdata)
-    values <- lapply(variables, function(v) {
+intervention_values <- function(newdata, modeldata, variables) {
+    lapply(variables, function(v) {
         fun <- switch(v$type,
             logical = get_comparisons_data_logical,
             character = get_comparisons_data_character,
@@ -57,6 +55,13 @@ intervention_terms <- function(newdata, modeldata, variables, substitutions, cro
         )
         fun(newdata, v, modeldata = modeldata)
     })
+}
+
+
+intervention_terms <- function(newdata, modeldata, variables, substitutions, cross) {
+    # Normalize background columns once, preserving raw inputs for callbacks.
+    reference <- clean_comparison_grid(newdata)
+    values <- intervention_values(newdata, modeldata, variables)
     if (isTRUE(cross)) return(cross_interventions(reference, values, substitutions))
 
     pieces <- Map(function(column, value) {
