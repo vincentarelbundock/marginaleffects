@@ -32,6 +32,5 @@ sanity_predict_numeric <- function(pred, model, newdata, type) {
 predict_vector_to_dt <- function(pred, model, newdata, type) {
     sanity_predict_vector(pred = pred, model = model, newdata = newdata, type = type)
     sanity_predict_numeric(pred = pred, model = model, newdata = newdata, type = type)
-    out <- data.table(estimate = pred)
-    add_rowid(out, newdata)
+    prediction_table(pred, newdata)
 }

@@ -57,7 +57,7 @@ comparison_plan_record_groups <- function(
             n = n,
             term = out$term[rows[1L]],
             wts = group_wts,
-            tmp_idx = out$tmp_idx[rows],
+            tmp_idx = context$rows[source_rows],
             context = context
         )
         # A scalar represents the whole group. Carry its total weight so
@@ -92,7 +92,6 @@ comparison_plan_record_groups <- function(
             order_store <- ord
         }
     }
-    out[, tmp_idx := NULL]
 
     if (reduced) {
         keep_cols <- c(
@@ -135,26 +134,6 @@ comparison_groups <- function(plan) {
 
 comparison_plan_apply <- function(plan, hi, lo, y = NULL) {
     plan_apply_stages(plan, list(hi = hi, lo = lo, or = y))$post
-}
-
-
-# Accept vectors of point predictions or matrices of posterior draws; the result has one element (row) per comparison estimate.
-comparison_plan_apply_groups <- function(plan, hi, lo, y = NULL) {
-    stopifnot(plan_nrow(hi) == plan$n_pred)
-    stopifnot(plan_nrow(lo) == plan$n_pred)
-    groups <- comparison_groups(plan)
-    if (is.matrix(hi)) {
-        est <- matrix(NA_real_, nrow = plan$n_comp, ncol = ncol(hi))
-        for (g in groups) {
-            est[g$out_idx, ] <- comparison_plan_group_eval_draws(g, hi = hi, lo = lo, y = y)
-        }
-    } else {
-        est <- numeric(plan$n_comp)
-        for (g in groups) {
-            est[g$out_idx] <- comparison_plan_group_eval(g, hi = hi, lo = lo, y = y)
-        }
-    }
-    est
 }
 
 

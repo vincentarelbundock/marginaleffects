@@ -39,23 +39,14 @@ get_predict.model_fit <- function(model, newdata, type = NULL, ...) {
 
     if (type == "numeric") {
         v <- intersect(c(".pred", ".pred_res"), colnames(out))[1]
-        out <- data.table(estimate = out[[v]])
-    } else if (type == "class") {
-        out <- data.table(estimate = out[[".pred_class"]])
-    } else if (type == "prob") {
-        colnames(out) <- substr(colnames(out), 7, nchar(colnames(out)))
-        out$marginaleffects_internal_id <- seq_len(nrow(out))
-        out <- data.table::melt(
-            as.data.table(out),
-            id.vars = "marginaleffects_internal_id",
-            variable.name = "group",
-            value.name = "estimate"
-        )
-        out$marginaleffects_internal_id <- NULL
+        return(prediction_table(out[[v]], newdata))
     }
-    out <- add_rowid(out, newdata)
-
-    return(out)
+    if (type == "class") return(prediction_table(out[[".pred_class"]], newdata))
+    if (type == "prob") {
+        colnames(out) <- substring(colnames(out), 7)
+        return(grouped_prediction_frame(as.matrix(out), model, newdata, fitted_levels = colnames(out)))
+    }
+    add_rowid(out, newdata)
 }
 
 

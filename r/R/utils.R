@@ -225,12 +225,11 @@ sub_named_vector <- function(x, y) {
 }
 
 
-group_to_factor <- function(group, model) {
+group_to_factor <- function(group, model, n = length(group)) {
     dv <- try(insight::get_response(model), silent = TRUE)
     if (inherits(dv, "factor")) {
-        if (length(unique(group)) == nlevels(dv)) {
-            group <- factor(group, levels(dv))
-        }
+        if (is.null(group) && n == nlevels(dv)) group <- levels(dv)
+        if (setequal(group, levels(dv))) group <- factor(group, levels(dv))
     }
     return(group)
 }

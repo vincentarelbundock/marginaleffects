@@ -65,21 +65,7 @@ get_predict.lm <- function(
         MM <- MM[, piv, drop = FALSE]
         beta <- beta[piv]
     }
-    pred <- drop(MM %*% beta)
-
-    # Reuse default output formatting and row IDs for cached predictions.
-    out <- get_predict.default(
-        model = model,
-        newdata = newdata,
-        type = type,
-        pred = pred,
-        ...
-    )
-    # Analytic derivatives can reuse this exact linear predictor because the
-    # prediction above was computed from the cached model matrix.
-    attr(out, "marginaleffects_linear_predictor") <- pred
-    attr(out, "marginaleffects_model_matrix_used") <- TRUE
-    return(out)
+    cached_linear_prediction(drop(MM %*% beta), newdata, frame = data.frame)
 }
 
 

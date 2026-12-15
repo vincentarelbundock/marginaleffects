@@ -54,26 +54,21 @@ model_has_effective_offset <- function(model) {
 #' @param model model object; used only when `mfx` is unavailable
 #' @keywords internal
 #' @noRd
-add_model_matrix_attribute <- function(mfx = NULL, newdata = NULL, model = NULL) {
+add_model_matrix_attribute <- function(mfx = NULL, newdata = NULL, model = NULL,
+                                       cache = model_capabilities(model)$matrix_cache && !model_has_effective_offset(model)) {
     # Direct retry calls supply model and newdata without a request.
     if (!is.null(mfx)) {
         if (is.null(model)) model <- mfx@model
         if (is.null(newdata)) newdata <- mfx@newdata
     }
     if (is.null(model) || is.null(newdata) || nrow(newdata) == 0 ||
-        !model_capabilities(model)$matrix_cache) {
+        !cache) {
         return(newdata)
     }
 
     # stats::model.matrix creates all-0 columns with splines::bs() and other functions
     funs <- grep("factor\\(|\\(Intercept|bs\\(", colnames(newdata), value = TRUE)
     if (length(funs) > 0) {
-        return(newdata)
-    }
-
-    # geeglm stores an all-zero offset even without an offset term. Explicit,
-    # nonzero, or malformed offsets still fall back to package prediction.
-    if (model_has_effective_offset(model)) {
         return(newdata)
     }
 
@@ -110,18 +105,6 @@ add_model_matrix_attribute <- function(mfx = NULL, newdata = NULL, model = NULL)
 
     attr(newdata, "marginaleffects_model_matrix") <- MM
     return(newdata)
-}
-
-
-#' Attach a model matrix to a data frame which is not `mfx@newdata`
-#'
-#' The matrix builder reads `mfx@newdata`, so a frame which is not currently
-#' held there is attached by swapping it in on a local copy of `mfx`.
-#' @keywords internal
-#' @noRd
-add_model_matrix_attribute_data <- function(mfx, data) {
-    mfx@newdata <- data
-    add_model_matrix_attribute(mfx)
 }
 
 

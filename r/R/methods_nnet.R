@@ -155,13 +155,5 @@ get_predict.multinom <- function(
         }
     }
 
-    # matrix with outcome levels as columns
-    out <- grouped_prediction_frame(pred, model)
-    # keep nnet's fitted class order, which drops unused levels
-    if (is_nnet && length(model$lev) > 0 && all(unique(as.character(out$group)) %in% model$lev)) {
-        out$group <- factor(as.character(out$group), levels = model$lev)
-    }
-    out <- add_rowid(out, newdata)
-
-    return(out)
+    grouped_prediction_frame(pred, model, newdata, fitted_levels = if (is_nnet) model$lev)
 }

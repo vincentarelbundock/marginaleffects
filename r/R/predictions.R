@@ -198,11 +198,10 @@ predictions <- function(
         model, "predictions", newdata, wts, vcov, by,
         env = environment(), ..., .newdata_call = rlang::enquo(newdata)
     )
-    if (inherits(mfx@model, c("mira", "amest"))) return(process_imputation(mfx))
 
     estimate_request(
-        mfx, variables, type, by, vcov, conf_level, transform, hypothesis,
-        equivalence, df, numderiv, ..., .kind = "predictions"
+        mfx, variables, type, vcov, conf_level, transform, hypothesis,
+        equivalence, df, numderiv, ...
     )
 }
 

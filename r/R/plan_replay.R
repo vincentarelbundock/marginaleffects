@@ -59,7 +59,10 @@ record_plan_aggregation <- function(
         rows <- unlist(idx[cols], use.names = FALSE)
         w_mat <- if (weighted) matrix(w[rows], nrow = n)
         if (!is.null(source_id)) rows <- source_id[rows]
-        list(cols = cols, idx = matrix(rows, nrow = n), w = w_mat)
+        # Reuse group totals for the displayed estimate, replays and the
+        # Jacobian. Only draws with missing observations need new totals.
+        list(cols = cols, idx = matrix(rows, nrow = n), w = w_mat,
+            total = if (weighted) colSums(w_mat))
     }
 
     if (length(unique(group_len)) == 1L) {
@@ -91,7 +94,7 @@ apply_plan_aggregation <- function(agg, est) {
         }
 
         values <- if (weighted) {
-            weighted_columns(e, block$w, na.rm = TRUE)
+            weighted_columns(e, block$w, na.rm = TRUE, total = block$total)
         } else {
             colMeans(e, na.rm = TRUE)
         }
@@ -297,20 +300,20 @@ simulation_replay_store <- function(mfx, plan, transforms = list(), enabled = FA
     if (identical(plan$kind, "predictions")) {
         newdata <- plan$predict_args$newdata
         if (is.null(attr(newdata, "marginaleffects_model_matrix"))) {
-            plan$predict_args$newdata <- add_model_matrix_attribute_data(mfx, newdata)
+            plan$predict_args$newdata <- add_model_matrix_attribute(mfx, newdata)
         }
     } else if (identical(plan$kind, "comparisons")) {
         if (is.null(attr(plan$predict_args$hi, "marginaleffects_model_matrix"))) {
-            plan$predict_args$hi <- add_model_matrix_attribute_data(mfx, plan$predict_args$hi)
+            plan$predict_args$hi <- add_model_matrix_attribute(mfx, plan$predict_args$hi)
         }
         if (is.null(attr(plan$predict_args$lo, "marginaleffects_model_matrix"))) {
-            plan$predict_args$lo <- add_model_matrix_attribute_data(mfx, plan$predict_args$lo)
+            plan$predict_args$lo <- add_model_matrix_attribute(mfx, plan$predict_args$lo)
         }
         if (
             plan_needs_y(plan) &&
                 is.null(attr(plan$predict_args$original, "marginaleffects_model_matrix"))
         ) {
-            plan$predict_args$original <- add_model_matrix_attribute_data(
+            plan$predict_args$original <- add_model_matrix_attribute(
                 mfx,
                 plan$predict_args$original
             )
@@ -454,7 +457,6 @@ compute_plan_jacobian <- function(
     estimates,
     type = plan$predict_args$type,
     dots = list(),
-    numderiv = NULL,
     propagate = NULL) {
     # Explicit user Jacobians retain priority. Everything else prefers the
     # analytic derivative, which is on by default, and falls back to numerical
@@ -503,15 +505,11 @@ compute_plan_jacobian <- function(
             values <- plan_predict(replay, model_perturbed, ...)
             plan_apply_stages(replay, values)$post
         }
-        if (!is.null(plan$predict_args$hi)) {
-            args <- c(args, list(
-                variables = plan$variables,
-                hi = plan$predict_args$hi,
-                lo = plan$predict_args$lo,
-                original = plan$predict_args$original,
-                estimates = estimates,
-                numderiv = numderiv
-            ))
+        # Only the custom hook inspects individual intervention data.
+        if (!is.null(custom_jacobian)) {
+            grids <- intersect(c("hi", "lo", "original"), names(plan$predict_args))
+            args <- c(args, plan$predict_args[grids])
+            if (length(grids)) args$estimates <- estimates
         }
         args <- utils::modifyList(args, dots)
         do_call(get_delta_jacobian, args)
@@ -615,9 +613,9 @@ plan_std_error <- function(
     }
 
     plan <- built$plan
-    kind <- plan$kind
-    if (!isTRUE(kind %in% c("predictions", "comparisons"))) {
-        stop_sprintf("Unknown plan kind: %s", kind %||% "NULL")
+    # Serialized plans from before input mappings used the public name.
+    if (is.null(plan$inputs) && !isTRUE(plan$kind %in% c("predictions", "comparisons"))) {
+        stop_sprintf("Unknown plan kind: %s", plan$kind %||% "NULL")
     }
 
     if (!isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
@@ -630,7 +628,6 @@ plan_std_error <- function(
         estimates = estimates,
         type = type,
         dots = dots,
-        numderiv = numderiv,
         propagate = function(J) {
             # Model-specific arguments which no formal upstream absorbed must
             # reach get_coef() during vcov alignment: gamlss models, for one,

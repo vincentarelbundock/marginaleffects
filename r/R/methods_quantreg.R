@@ -9,23 +9,10 @@ get_predict.rq <- function(
     insight::check_if_installed("quantreg")
 
     MM <- attr(newdata, "marginaleffects_model_matrix")
-    if (isTRUE(checkmate::check_matrix(MM))) {
-        beta <- get_coef(model)
-        eta <- drop(MM %*% beta)
-        if (isTRUE(checkmate::check_numeric(eta, len = nrow(newdata)))) {
-            out <- data.table(estimate = eta)
-        } else {
-            out <- data.table(estimate = eta)
-        }
-        attr(out, "marginaleffects_linear_predictor") <- eta
-        attr(out, "marginaleffects_model_matrix_used") <- TRUE
-    } else {
-        out <- quantreg::predict.rq(model, newdata = newdata, ...)
-        out <- data.table(estimate = out)
+    if (is.matrix(MM)) {
+        return(cached_linear_prediction(drop(MM %*% get_coef(model)), newdata))
     }
-
-    out <- add_rowid(out, newdata)
-    return(out)
+    prediction_table(quantreg::predict.rq(model, newdata = newdata, ...), newdata)
 }
 
 

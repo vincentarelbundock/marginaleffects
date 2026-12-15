@@ -23,18 +23,12 @@ set_coef.DirichletRegModel <- function(model, coefs, ...) {
 get_predict.DirichletRegModel <- function(model, newdata, ...) {
     pred <- stats::predict(model, newdata = newdata, ...)
     if (is.matrix(pred)) {
-        out <- grouped_prediction_frame(
-            pred, model, frame = data.frame,
-            labels = if ("varnames" %in% names(model)) model$varnames else seq_len(ncol(pred)),
-            estimate = as.vector(pred)
-        )
+        grouped_prediction_frame(pred, model, newdata, frame = data.frame, labels = model$varnames)
     } else if (is.atomic(pred)) {
-        out <- data.frame(estimate = as.vector(pred))
+        prediction_table(as.vector(pred), newdata, frame = data.frame)
     } else {
         stop("Unexpected prediction output type from DirichletReg::predict().")
     }
-    out <- add_rowid(out, newdata)
-    return(out)
 }
 
 #' @rdname sanitize_model_specific

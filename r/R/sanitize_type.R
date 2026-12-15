@@ -3,9 +3,10 @@
 #' @param model model object
 #' @param type character vector
 #' @noRd
-sanitize_type <- function(model, type, by = FALSE, hypothesis = NULL, calling_function = "raw") {
+sanitize_type <- function(model, type, by = FALSE, hypothesis = NULL, calling_function = "raw",
+                          capabilities = model_capabilities(model)) {
     # mlr3
-    if (inherits(model, "Learner")) {
+    if (capabilities$learner) {
         if (is.null(type)) type <- "response"
         valid <- setdiff(model$predict_types, "se")
         checkmate::assert_choice(type, choices = valid, null.ok = TRUE)
@@ -14,43 +15,14 @@ sanitize_type <- function(model, type, by = FALSE, hypothesis = NULL, calling_fu
 
     checkmate::assert_character(type, len = 1, null.ok = TRUE)
 
-    if (inherits(model, "model_fit")) {
-        cl <- "model_fit"
-    } else {
-        cl <- class(model)[1]
-    }
-
-    # ordinal glmmTMB models return one probability per outcome level by default
-    if (inherits(model, "glmmTMB") && glmmTMB_is_ordinal(model)) {
-        cl <- "glmmTMB_ordinal"
-    }
-
-    # if (!cl %in% type_dictionary$class) {
-    #     cl <- "other"
-    # }
-
+    cl <- capabilities$type_class
+    if (capabilities$ordinal_family && glmmTMB_is_ordinal(model)) cl <- "glmmTMB_ordinal"
     dict <- type_dictionary
-    # raw is often invoked by `get_predict()`, which is required for {clarify} and others.
-    # we only allow invlink(link) in predictions() and marginal_means(), which are handled by {marginaleffects}
-
-    # invlink(link) only supported by predictions()
-    if (!isTRUE(calling_function %in% "predictions")) {
-        dict <- dict[dict$type != "invlink(link)", , drop = FALSE]
-    }
-
-    # invlink(link) only default for predictions() if by=FALSE
-    if (!isTRUE(type == "invlink(link)") && !isFALSE(by)) {
-        dict <- dict[dict$type != "invlink(link)", , drop = FALSE]
-    }
-
-    # fixest: invlink(link) only supported for glm model
-    if (inherits(model, "fixest")) {
-        if (!isTRUE(hush(model[["method_type"]]) %in% c("feglm"))) {
-            dict <- dict[dict$type != "invlink(link)", , drop = FALSE]
-        }
-    }
-
     dict <- dict[dict$class == cl, , drop = FALSE]
+    allow_link <- identical(calling_function, "predictions") &&
+        (identical(type, "invlink(link)") || isFALSE(by)) &&
+        (!capabilities$fixest || isTRUE(hush(model[["method_type"]]) %in% "feglm"))
+    if (!allow_link) dict <- dict[dict$type != "invlink(link)", , drop = FALSE]
     if (nrow(dict) > 0) {
         checkmate::assert_choice(type, choices = dict$type, null.ok = TRUE)
         if (is.null(type)) {

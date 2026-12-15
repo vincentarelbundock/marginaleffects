@@ -88,14 +88,8 @@ get_predict.lda <- function(
     dots <- list(...)
     dots <- dots[intersect(names(dots), valid_predict_dots()[["lda"]])]
     out <- do.call(stats::predict, c(list(model, newdata = newdata), dots))
-    if (type == "class") {
-        out <- data.table(estimate = out$class)
-    } else if (type == "posterior") {
-        out <- data.table::melt(data.table::data.table(out$posterior),
-            variable.name = "group", value.name = "estimate")
-    }
-    out <- add_rowid(out, newdata)
-    return(out)
+    if (type == "class") return(prediction_table(out$class, newdata))
+    grouped_prediction_frame(out$posterior, model, newdata, fitted_levels = colnames(out$posterior))
 }
 
 

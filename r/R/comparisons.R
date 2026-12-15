@@ -241,11 +241,13 @@ comparisons <- function(
         slots = list(comparison = comparison, cross = cross, eps = eps),
         env = environment(), ..., .newdata_call = rlang::enquo(newdata)
     )
-    if (inherits(mfx@model, c("mira", "amest"))) return(process_imputation(mfx))
+    checkmate::assert_number(eps, lower = 1e-10, null.ok = TRUE)
+    sanitize_cross(cross, variables)
+    sanity_comparison(comparison)
 
     estimate_request(
-        mfx, variables, type, by, vcov, conf_level, transform, hypothesis,
-        equivalence, df, numderiv, ..., .kind = "comparisons"
+        mfx, variables, type, vcov, conf_level, transform, hypothesis,
+        equivalence, df, numderiv, ...
     )
 }
 

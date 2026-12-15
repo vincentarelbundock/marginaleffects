@@ -445,9 +445,7 @@ get_predict.sdmTMB <- function(
     if (inherits(Yhat, "error")) {
         stop(Yhat)
     }
-    out <- data.table(estimate = as.vector(Yhat[["est"]]))
-    out <- add_rowid(out, newdata)
-    return(out)
+    prediction_table(as.vector(Yhat[["est"]]), newdata)
 }
 
 

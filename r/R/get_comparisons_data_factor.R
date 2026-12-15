@@ -1,7 +1,6 @@
 get_comparisons_data_factor <- function(
     newdata,
     variable,
-    first_cross,
     modeldata,
     ...) {
     if (is.factor(newdata[[variable$name]])) {
@@ -42,7 +41,6 @@ get_comparisons_data_factor <- function(
         levs = levs,
         newdata = newdata,
         modeldata = modeldata,
-        first_cross = first_cross,
         as_factor = convert_to_factor,
         numeric_pair = numeric_pair
     )
@@ -59,7 +57,6 @@ contrast_categories <- function(
     levs,
     newdata,
     modeldata,
-    first_cross,
     as_factor,
     numeric_pair) {
     value <- variable$value
@@ -80,14 +77,6 @@ contrast_categories <- function(
             levs_idx <- numeric_pair(value)
         } else {
             levs_idx <- data.table::data.table(lo = value[1], hi = value[2])
-        }
-    }
-
-    # Suppress reversed pairs only for the first crossed factor.
-    if (isTRUE(first_cross)) {
-        idx <- match(levs_idx$hi, levs) >= match(levs_idx$lo, levs)
-        if (sum(idx) > 0) {
-            levs_idx <- levs_idx[idx, , drop = FALSE]
         }
     }
 

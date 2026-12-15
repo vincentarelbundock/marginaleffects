@@ -1,7 +1,6 @@
 get_comparisons_data_character <- function(
     newdata,
     variable,
-    first_cross,
     modeldata,
     ...
 ) {
@@ -14,7 +13,6 @@ get_comparisons_data_character <- function(
         levs = levs,
         newdata = newdata,
         modeldata = modeldata,
-        first_cross = first_cross,
         as_factor = FALSE,
         numeric_pair = function(v) {
             data.table::data.table(lo = as.character(v[1]), hi = as.character(v[2]))

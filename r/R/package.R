@@ -93,7 +93,6 @@ utils::globalVariables(c(
     "term",
     "ticks",
     "tmp_grp",
-    "tmp_idx",
     "value",
     "vcov",
     "where",

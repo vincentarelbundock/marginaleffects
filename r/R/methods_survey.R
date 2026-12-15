@@ -61,9 +61,7 @@ get_predict.svyglm <- function(
         type = type,
         se.fit = se.fit
     )
-    out <- data.frame(estimate = as.numeric(estimate))
-    row.names(out) <- NULL
-    return(out)
+    prediction_table(as.numeric(estimate), newdata, frame = data.frame)
 }
 
 

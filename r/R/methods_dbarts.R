@@ -10,11 +10,7 @@ get_predict.bart <- function(model, newdata = NULL, ...) {
         list(...)
     )
     p <- do_call(stats::predict, args)
-    p_med <- collapse::fmedian(p)
-    out <- data.table(
-        group = main_marginaleffect_group(),
-        estimate = p_med)
-    out <- add_rowid(out, newdata)
+    out <- prediction_table(collapse::fmedian(p), newdata, group = main_marginaleffect_group())
     attr(out, "posterior_draws") <- t(p)
     return(out)
 }
@@ -44,11 +40,5 @@ sanitize_model_specific.bart <- function(model, calling_function, ...) {
 #' @rdname get_vcov
 #' @export
 get_vcov.bart <- function(model, vcov = NULL, ...) {
-    if (!is.null(vcov) && !is.logical(vcov)) {
-        warn_sprintf(
-            "The `vcov` argument is not supported for models of this class."
-        )
-    }
-    sanitize_vcov(model, vcov)
-    return(NULL)
+    draws_vcov(model, vcov)
 }

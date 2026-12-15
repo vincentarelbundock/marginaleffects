@@ -347,7 +347,7 @@ sanitize_internal_variables <- function(predictors, mfx) {
 add_variables <- function(
     variables,
     mfx) {
-    # Input validation
+    if (is.null(variables) && mfx@calling_function == "predictions") return(mfx)
     checkmate::assert(
         checkmate::check_null(variables),
         checkmate::check_character(variables, min.len = 1, names = "unnamed"),

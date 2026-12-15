@@ -193,8 +193,7 @@ plan_unconditional_se <- function(
         mfx = mfx,
         estimates = estimates,
         type = type,
-        dots = dots,
-        numderiv = numderiv
+        dots = dots
     )
 
     # Empirical component: variation from averaging over the observed
@@ -285,8 +284,7 @@ get_unconditional_plan_jacobian <- function(
     mfx,
     estimates,
     type,
-    dots,
-    numderiv = NULL) {
+    dots) {
 
     # This path combines the derivative with observation-level influence
     # functions instead of a coefficient covariance matrix, so the resolver is
@@ -298,8 +296,7 @@ get_unconditional_plan_jacobian <- function(
         mfx = mfx,
         estimates = estimates,
         type = type,
-        dots = dots,
-        numderiv = numderiv
+        dots = dots
     )
 
     J <- jac$jacobian

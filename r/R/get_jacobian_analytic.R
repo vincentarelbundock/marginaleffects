@@ -53,78 +53,43 @@ jacobian_analytic_scale <- function(
 }
 
 
-# The exact derivatives of the built-in comparison functions live next to the
-# forward definitions they mirror, in `comparison_gradient_exact()` in
-# R/sanitize_comparison.R, so that neither can be edited without the other in
-# view.
+# Chain each family gradient through its inverse link before touching
+# the model matrices. Both unit results and averages use these partials.
+jacobian_group_partials <- function(g, scales) {
+  idx <- g$idx
+  grad <- comparison_gradient_exact(
+    g$fun_key, scales$hi$pred[idx], scales$lo$pred[idx], g$args
+  )
+  if (is.null(grad)) return(NULL)
+  for (key in names(grad)) {
+    d <- scales[[key]]$d
+    if (length(grad[[key]]) != length(idx)) return(NULL)
+    if (!is.null(d)) grad[[key]] <- grad[[key]] * d[idx]
+    if (!stage_probe_finite(grad[[key]])) return(NULL)
+  }
+  grad
+}
 
 
-# Comparison groups whose function is not one of the recorded differences.
-#
-# `X_hi` and `X_lo` are the model matrices of the hi and lo rows, and `d_hi`
-# and `d_lo` the inverse-link derivatives at those rows, or NULL on the link
-# scale. Their product is the exact derivative of the predictions with respect
-# to the coefficients. The comparison stage applies a recorded built-in whose
-# derivative is known in closed form, so the stage gradients compose exactly:
-# d(comparison)/d(beta) = dc/d(hi) * d(hi)/d(beta) + dc/d(lo) * d(lo)/d(beta).
-#
-# The inverse-link derivative is folded into the stage gradient before either
-# touches a model matrix, because that product is a vector and the matrix is
-# not. A group which contracts its rows to a single value then never needs the
-# observation-level derivative at all: its row is a pair of weighted column
-# sums, which `crossprod()` forms without allocating an n x p matrix that the
-# contraction would immediately discard.
-#
-# Returns NULL whenever any group's function is not a recorded built-in or its
-# gradient is not finite, which keeps the whole estimand on its previous path
-# rather than mixing methods.
-jacobian_analytic_comparison_exact <- function(
-  X_hi,
-  X_lo,
-  d_hi,
-  d_lo,
-  pred_hi,
-  pred_lo,
-  plan
-) {
-  out <- matrix(NA_real_, nrow = plan$n_comp, ncol = ncol(X_hi))
-
-  for (g in comparison_groups(plan)) {
+# Scalar operations contract each input directly with its partials.
+# Unit operations keep one Jacobian row per observation.
+jacobian_analytic_comparison_exact <- function(groups, n_comp, matrices, scales) {
+  out <- matrix(NA_real_, nrow = n_comp, ncol = ncol(matrices$hi))
+  for (g in groups) {
+    grad <- jacobian_group_partials(g, scales)
+    if (is.null(grad)) return(NULL)
     idx <- g$idx
-    n_out <- length(g$out_idx)
-    grad <- comparison_gradient_exact(
-      fun_key = g$fun_key,
-      hi = pred_hi[idx],
-      lo = pred_lo[idx],
-      args = g$args
-    )
-    if (
-      is.null(grad) ||
-        !stage_probe_finite(grad$hi) || !stage_probe_finite(grad$lo) ||
-        length(grad$hi) != length(idx) || length(grad$lo) != length(idx)
-    ) {
-      return(NULL)
-    }
-
-    w_hi <- if (is.null(d_hi)) grad$hi else grad$hi * d_hi[idx]
-    w_lo <- if (is.null(d_lo)) grad$lo else grad$lo * d_lo[idx]
-
     if (isTRUE(g$scalar)) {
-      if (n_out != 1L) {
-        return(NULL)
-      }
-      value <- jacobian_analytic_weighted_columns(X_hi, idx, w_hi) +
-        jacobian_analytic_weighted_columns(X_lo, idx, w_lo)
+      if (length(g$out_idx) != 1L) return(NULL)
+      value <- jacobian_analytic_weighted_columns(matrices$hi, idx, grad$hi) +
+        jacobian_analytic_weighted_columns(matrices$lo, idx, grad$lo)
     } else {
-      if (n_out != length(idx)) {
-        return(NULL)
-      }
-      value <- X_hi[idx, , drop = FALSE] * w_hi +
-        X_lo[idx, , drop = FALSE] * w_lo
+      if (length(g$out_idx) != length(idx)) return(NULL)
+      value <- matrices$hi[idx, , drop = FALSE] * grad$hi +
+        matrices$lo[idx, , drop = FALSE] * grad$lo
     }
     out[g$out_idx, ] <- value
   }
-
   out
 }
 
@@ -174,7 +139,7 @@ jacobian_analytic_aggregate_weights <- function(agg, n_rows) {
       ) {
         return(NULL)
       }
-      denominator <- colSums(w)
+      denominator <- block$total %||% colSums(w)
       if (!all(is.finite(denominator)) || any(denominator == 0)) {
         return(NULL)
       }
@@ -213,40 +178,61 @@ jacobian_analytic_aggregate_contract <- function(M, agg, rows, cols, vals) {
 }
 
 
-# Aggregated prediction Jacobians, straight from the model matrix.
-#
-# The observation-level Jacobian of a prediction is X scaled row-wise by the
-# inverse-link derivative, and an aggregating estimand immediately contracts
-# those rows away. Forming the n x p product first is wasted work in both
-# directions: it allocates a matrix the size of X only to reduce it to a
-# handful of rows. Folding the row scaling into the aggregation weights -- a
-# vector -- lets the contraction read straight off X instead.
-#
-# `d` is the inverse-link derivative, or NULL on the link scale.
-jacobian_analytic_aggregate_direct <- function(X, d, agg) {
-  weights <- jacobian_analytic_aggregate_weights(agg, nrow(X))
-  if (is.null(weights)) {
-    return(NULL)
+# Compose the output selection with the same grouping used for replay.
+# When groups preserve rows, contract directly against each model matrix.
+# This avoids building an observation x coefficient Jacobian just to average it.
+jacobian_analytic_operation <- function(plan, groups, matrices, scales) {
+  agg <- plan$agg
+  keep <- plan_output_index(plan)
+  if (is.null(agg) || any(vapply(groups, function(g) {
+    # Subtract close predictions before aggregation for finite differences.
+    "eps" %in% names(g$args) || length(g$idx) != length(g$out_idx)
+  }, logical(1)))) {
+    if (length(groups)) {
+      J <- jacobian_analytic_comparison_exact(groups, plan$n_comp, matrices, scales)
+      if (is.null(J)) return(NULL)
+    } else {
+      J <- matrices[[1L]]
+      d <- scales[[1L]]$d
+      if (!is.null(d)) J <- J * d
+    }
+    J <- plan_output_rows(plan, J)
+    if (is.null(agg)) return(J)
+    weights <- jacobian_analytic_aggregate_weights(agg, nrow(J))
+    if (is.null(weights)) return(NULL)
+    return(jacobian_analytic_aggregate_contract(J, agg, weights$rows, weights$cols, weights$vals))
   }
-  vals <- if (is.null(d)) {
-    weights$vals
+
+  n <- if (length(groups)) plan$n_comp else nrow(matrices[[1L]])
+  weights <- jacobian_analytic_aggregate_weights(agg, if (is.null(keep)) n else length(keep))
+  if (is.null(weights)) return(NULL)
+  positions <- compose_rows(keep, weights$rows)
+  if (length(groups)) {
+    # Group order may differ from the original prediction order.
+    source <- integer(n)
+    partials <- list(hi = numeric(n), lo = numeric(n))
+    for (g in groups) {
+      grad <- jacobian_group_partials(g, scales)
+      if (is.null(grad)) return(NULL)
+      source[g$out_idx] <- g$idx
+      partials$hi[g$out_idx] <- grad$hi
+      partials$lo[g$out_idx] <- grad$lo
+    }
+    rows <- source[positions]
+    if (any(rows == 0L)) return(NULL)
+    matrices <- matrices[names(partials)]
   } else {
-    weights$vals * d[weights$rows]
+    rows <- positions
+    partials <- list(scales[[1L]]$d)
   }
-  if (!all(is.finite(vals))) {
-    return(NULL)
-  }
-  jacobian_analytic_aggregate_contract(
-    X, agg, weights$rows, weights$cols, vals
-  )
-}
 
-
-jacobian_analytic_aggregate <- function(J, agg) {
-  if (is.null(agg)) {
-    return(J)
-  }
-  jacobian_analytic_aggregate_direct(J, NULL, agg)
+  contributions <- Map(function(X, d) {
+    vals <- if (is.null(d)) weights$vals else weights$vals * d[positions]
+    if (!all(is.finite(vals))) return(NULL)
+    jacobian_analytic_aggregate_contract(X, agg, rows, weights$cols, vals)
+  }, matrices, partials)
+  if (any(vapply(contributions, is.null, logical(1)))) return(NULL)
+  Reduce(`+`, contributions)
 }
 
 
@@ -273,52 +259,6 @@ jacobian_analytic_weighted_columns <- function(X, idx, w) {
     return(drop(crossprod(w, X)))
   }
   drop(crossprod(w, X[idx, , drop = FALSE]))
-}
-
-
-# Rowwise simple differences with a recorded aggregation, composed directly
-# from cached matrices: the comparison-row mapping folds into the aggregation
-# weights, so the intermediate n-observation Jacobian of avg_comparisons() is
-# never allocated. Scalar-aggregating difference keys do not come here; their
-# per-group gradients in jacobian_analytic_comparison_exact() contract with
-# crossprod() and skip the observation-level matrix just the same.
-jacobian_analytic_comparison_aggregate <- function(
-  X_hi,
-  X_lo,
-  d_hi,
-  d_lo,
-  plan
-) {
-  raw_index <- integer(plan$n_comp)
-  for (g in comparison_groups(plan)) {
-    raw_index[g$out_idx] <- g$idx
-  }
-  raw_index <- plan_output_rows(plan, raw_index)
-  if (length(raw_index) == 0L || any(raw_index == 0L)) {
-    return(NULL)
-  }
-
-  # The aggregation weights are recorded against comparison rows, so map them
-  # through to the model matrix rows those comparisons were built from and
-  # contract hi and lo separately. Group by group this would subset X_hi and
-  # X_lo once each per group, copying both matrices in full across the loop;
-  # as a single sparse contraction it is one pass over each.
-  weights <- jacobian_analytic_aggregate_weights(plan$agg, length(raw_index))
-  if (is.null(weights)) {
-    return(NULL)
-  }
-  rows <- raw_index[weights$rows]
-  vals_hi <- if (is.null(d_hi)) weights$vals else weights$vals * d_hi[rows]
-  vals_lo <- if (is.null(d_lo)) weights$vals else weights$vals * d_lo[rows]
-  if (!all(is.finite(vals_hi)) || !all(is.finite(vals_lo))) {
-    return(NULL)
-  }
-  jacobian_analytic_aggregate_contract(
-    X_hi, plan$agg, rows, weights$cols, vals_hi
-  ) -
-    jacobian_analytic_aggregate_contract(
-      X_lo, plan$agg, rows, weights$cols, vals_lo
-    )
 }
 
 
@@ -484,27 +424,15 @@ compute_analytic_plan_jacobian <- function(
         }
       }
 
-      # Plans saved before the derivative strategy was recorded use kind.
-      if (identical(plan$derivative, "numeric") || isTRUE(plan$has_na)) return(NULL)
-      is_comparison <- if (is.null(plan$derivative)) identical(plan$kind, "comparisons") else
-        identical(plan$derivative, "contrast")
-      if (is_comparison) {
-        if (length(plan$groups) == 0L) {
+      # Only retained operations matter. A custom function or a family
+      # without a registered gradient takes the numerical replay path.
+      groups <- comparison_groups(plan)
+      for (g in groups) {
+        if (is.null(g$fun_key) || is.null(comparison_registry[[g$fun_key]]$gradient)) {
           return(NULL)
         }
-        # Reject custom functions and dependencies on y before touching the
-        # model matrices. Only rowwise differences can skip the group gradients.
-        direct_difference <- !is.null(plan$agg)
-        for (g in comparison_groups(plan)) {
-          key <- g$fun_key
-          if (isTRUE(g$uses_y) || !is.character(key) || length(key) != 1L ||
-              !key %in% names(comparison_function_dict)) {
-            return(NULL)
-          }
-          direct_difference <- direct_difference && identical(key, "difference") &&
-            length(g$idx) == length(g$out_idx)
-        }
       }
+      if (!length(groups) && anyNA(plan_output_rows(plan, plan$baseline[[1L]]))) return(NULL)
       grids <- plan_grids(plan)
       grids$or <- NULL
 
@@ -512,7 +440,8 @@ compute_analytic_plan_jacobian <- function(
         align_matrix(attr(grid, "marginaleffects_model_matrix"))
       })
       if (any(vapply(matrices, is.null, logical(1))) ||
-          (is_comparison && !identical(dim(matrices$hi), dim(matrices$lo)))) {
+          length(matrices) != (if (length(groups)) 2L else 1L) ||
+          (length(groups) && !identical(dim(matrices$hi), dim(matrices$lo)))) {
         return(NULL)
       }
 
@@ -542,45 +471,8 @@ compute_analytic_plan_jacobian <- function(
         return(NULL)
       }
 
-      # Contract directly when the recorded weights index the matrix rows.
-      # Subsetting predictions would renumber those rows, so use the general
-      # path for padded grids.
-      J <- NULL
-      if (is_comparison && direct_difference) {
-        J <- jacobian_analytic_comparison_aggregate(
-          X_hi = matrices$hi,
-          X_lo = matrices$lo,
-          d_hi = scales$hi$d,
-          d_lo = scales$lo$d,
-          plan = plan
-        )
-      } else if (!is_comparison && is.null(plan$keep) && !is.null(plan$agg)) {
-        J <- jacobian_analytic_aggregate_direct(matrices$pred, scales$pred$d, plan$agg)
-      }
-
-      # Otherwise differentiate the units or comparison groups, then select
-      # and aggregate the resulting rows in the same order as replay.
-      if (is.null(J)) {
-        if (is_comparison) {
-          J <- jacobian_analytic_comparison_exact(
-            X_hi = matrices$hi,
-            X_lo = matrices$lo,
-            d_hi = scales$hi$d,
-            d_lo = scales$lo$d,
-            pred_hi = values$hi,
-            pred_lo = values$lo,
-            plan = plan
-          )
-          if (is.null(J)) return(NULL)
-        } else {
-          J <- matrices$pred
-          if (!is.null(scales$pred$d)) J <- J * scales$pred$d
-        }
-        J <- plan_output_rows(plan, J)
-        J <- jacobian_analytic_aggregate(J, plan$agg)
-        if (is.null(J)) return(NULL)
-      }
-
+      J <- jacobian_analytic_operation(plan, groups, matrices, scales)
+      if (is.null(J)) return(NULL)
       J <- jacobian_analytic_hypothesis(J, plan$hyp, replay$pre)
       if (is.null(J)) {
         return(NULL)

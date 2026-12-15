@@ -185,11 +185,8 @@ get_delta_jacobian <- function(
     coefs <- get_coef(model_perturbed, ...)
 
     # user-supplied jacobian machine
-    if (is.null(J)) {
-        fun <- settings_get("jacobian_function")
-        if (is.null(fun)) {
-            fun <- function(...) NULL
-        }
+    fun <- if (is.null(J)) settings_get("jacobian_function")
+    if (!is.null(fun)) {
         if (!"..." %in% names(formals(fun))) {
             msg <- "The `marginaleffects_jacobian_function` option must accept the ... argument."
             stop_sprintf(msg)
@@ -244,9 +241,6 @@ get_delta_jacobian <- function(
         if (!is.null(newdata)) {
             args[["newdata"]] <- newdata
         }
-        if (!is.null(J)) {
-            args[["J"]] <- J
-        }
         if (!is.null(eps)) {
             args[["eps"]] <- eps
         }
@@ -255,9 +249,7 @@ get_delta_jacobian <- function(
             args$newparams <- x
         }
 
-        g <- do_call(FUN, args)
-
-        return(g)
+        do_call(FUN, args)
     }
 
     # A matrix returned by the user's `marginaleffects_jacobian_function` is

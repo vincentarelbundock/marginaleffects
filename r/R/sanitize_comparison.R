@@ -1,19 +1,26 @@
-wmean <- function(x, w) {
-    stats::weighted.mean(x, w)
-}
-
 # Reduce the first dimension. Comparison draws share a weight vector,
 # grouped draws share a matrix. Only final aggregation omits missing values.
-weighted_columns <- function(x, w, na.rm = FALSE) {
+weighted_columns <- function(x, w, na.rm = FALSE, total = NULL) {
     if (na.rm && anyNA(x)) {
-        if (!identical(dim(w), dim(x))) w <- array(w, dim(x))
+        # Missing rows differ across draws. Mask one weight matrix at a
+        # time instead of expanding it to the entire posterior array.
+        if (length(dim(x)) == 3L) {
+            out <- matrix(NA_real_, ncol(w), dim(x)[3L])
+            for (i in seq_len(ncol(out))) {
+                draw <- matrix(x[, , i], nrow = nrow(w))
+                out[, i] <- weighted_columns(draw, w, na.rm = TRUE, total = total)
+            }
+            return(out)
+        }
+        if (is.null(dim(w))) w <- matrix(w, nrow(x), ncol(x))
         missing <- is.na(x)
         x[missing] <- 0
         w[missing] <- 0
+        total <- NULL
     }
     # Zero weights exclude even missing and infinite observations.
     if (any(w == 0, na.rm = TRUE)) x[!is.na(w) & w == 0] <- 0
-    total <- if (is.null(dim(w))) sum(w) else colSums(w)
+    if (is.null(total)) total <- if (is.null(dim(w))) sum(w) else colSums(w)
     colSums(x * as.vector(w)) / total
 }
 
@@ -24,7 +31,7 @@ comparison_spec <- function(fun, label, gradient = NULL, nonlinear = FALSE, avg_
     compile <- function(reducer = NULL, weighted = FALSE) {
         reduce <- function(expr) {
             if (is.null(reducer)) return(expr)
-            if (weighted) call(reducer, expr, quote(w)) else call(reducer, expr)
+            if (weighted) as.call(list(reducer, expr, quote(w))) else call(reducer, expr)
         }
         if (weighted) formals(fun) <- c(formals(fun), alist(w = ))
         if (nonlinear) {
@@ -55,7 +62,7 @@ comparison_spec <- function(fun, label, gradient = NULL, nonlinear = FALSE, avg_
     list(
         unit = variant(),
         avg = variant("mean", "colMeans"),
-        avgwts = variant("wmean", "weighted_columns", weighted = TRUE)
+        avgwts = variant(quote(stats::weighted.mean), quote(weighted_columns), weighted = TRUE)
     )
 }
 
@@ -130,7 +137,7 @@ comparison_keys <- function(predicate) names(Filter(predicate, comparison_regist
 # Weighted variants are selected internally when weights are supplied.
 comparison_public_keys <- comparison_keys(function(x) !"w" %in% x$arguments)
 comparison_elasticity_keys <- comparison_keys(function(x) any(c("x", "y") %in% x$arguments))
-comparison_gradient_excluded <- comparison_keys(function(x) "y" %in% x$arguments)
+comparison_gradient_excluded <- comparison_keys(function(x) is.null(x$gradient))
 
 # One closed form per family. The chain rule supplies the normalized
 # weights for either reduction, but only input reductions change the
@@ -182,7 +189,8 @@ comparison_gradient_exact <- eval(bquote(function(fun_key, hi, lo, args) {
   # selected expression, with no per-call parsing or evaluation environment.
   .(as.call(c(
       list(quote(switch), quote(fun_key)),
-      Filter(Negate(is.null), lapply(comparison_registry, `[[`, "gradient"))
+      lapply(comparison_registry[setdiff(names(comparison_registry), comparison_gradient_excluded)],
+          `[[`, "gradient")
   )))
 }))
 

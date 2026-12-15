@@ -31,6 +31,11 @@ model_capabilities <- function(model) {
     retry <- primary %in% c("lm", "glm")
     list(
         joint_prediction = joint,
+        imputed = inherits(model, c("mira", "amest")),
+        type_class = if (inherits(model, "model_fit")) "model_fit" else primary,
+        learner = inherits(model, "Learner"),
+        ordinal_family = inherits(model, "glmmTMB"),
+        fixest = inherits(model, "fixest"),
         delta_method = !joint && !inherits(model, "stanreg"),
         pad_factors = !inherits(model, "mlogit"),
         matrix_retry = retry,
@@ -50,25 +55,36 @@ prediction_type <- function(model, type, mfx = NULL) {
 }
 
 
-# Each column contains one outcome for all input rows. Keep this order so
-# add_rowid() and the corresponding posterior draws align with the estimates.
-grouped_prediction_frame <- function(
-    pred, model, frame = data.table, labels, estimate = c(pred)
-) {
-    if (!missing(labels) && is.null(colnames(pred))) {
-        colnames(pred) <- labels
-    }
-    out <- frame(
-        group = rep(colnames(pred), each = nrow(pred)),
-        estimate = estimate
-    )
-    out$group <- group_to_factor(out$group, model)
-    out
+# The adapter supplies estimates in output order. Ordinary predictions have
+# one row per input, grouped predictions repeat the inputs for each outcome.
+prediction_table <- function(pred, newdata, group = NULL, frame = data.table) {
+    out <- if (is.null(group)) frame(estimate = pred) else frame(group = group, estimate = pred)
+    add_rowid(out, newdata)
 }
 
 
-prediction_table <- function(pred, newdata) {
-    add_rowid(data.table(estimate = pred), newdata)
+# A column represents one outcome. Fitted labels can differ from the training
+# response levels, e.g. when nnet drops unused levels.
+grouped_prediction_frame <- function(
+    pred, model, newdata, frame = data.table, labels = NULL, fitted_levels = NULL
+) {
+    groups <- colnames(pred) %||% labels %||% fitted_levels
+    groups <- if (length(fitted_levels) && all(groups %in% fitted_levels)) {
+        factor(groups, levels = fitted_levels)
+    } else {
+        group_to_factor(groups, model, ncol(pred)) %||% as.character(seq_len(ncol(pred)))
+    }
+    prediction_table(as.vector(pred), newdata, rep(groups, each = nrow(pred)), frame)
+}
+
+
+# Keep the linear predictor before applying the inverse link. Analytical
+# derivatives can reuse it when prediction used the cached model matrix.
+cached_linear_prediction <- function(eta, newdata, frame = data.table) {
+    out <- prediction_table(unname(eta), newdata, frame = frame)
+    attr(out, "marginaleffects_linear_predictor") <- eta
+    attr(out, "marginaleffects_model_matrix_used") <- TRUE
+    out
 }
 
 
@@ -104,23 +120,18 @@ get_predict.default <- function(
         type <- sanitize_type(model = model, type = type)
     }
 
-    # Cached linear predictions only need the output formatting below.
-    if ("pred" %in% names(dots)) {
-        pred <- dots[["pred"]]
-    } else {
-        # Some predict methods raise warnings on unused arguments.
-        unused <- c(
-            "normalize_dydx", "eps", "numDeriv_method", "internal_call",
-            "draw", "modeldata", "flag", "marginaleffects", "mfx"
-        )
-        dots <- dots[setdiff(names(dots), unused)]
-        dots[["newdata"]] <- newdata
-        dots[["type"]] <- type
-        if (!is.null(newparams)) dots[["newparams"]] <- newparams
+    # Some predict methods raise warnings on unused arguments.
+    unused <- c(
+        "normalize_dydx", "eps", "numDeriv_method", "internal_call",
+        "draw", "modeldata", "flag", "marginaleffects", "mfx"
+    )
+    dots <- dots[setdiff(names(dots), unused)]
+    dots[["newdata"]] <- newdata
+    dots[["type"]] <- type
+    if (!is.null(newparams)) dots[["newparams"]] <- newparams
 
-        # The first argument has different names across predict methods.
-        pred <- suppressWarnings(do_call(stats::predict, c(list(model), dots)))
-    }
+    # The first argument has different names across predict methods.
+    pred <- suppressWarnings(do_call(stats::predict, c(list(model), dots)))
 
     # mgcv returns a 1-D array and Gam can return a 1 x 1 x n array.
     if (is.array(pred)) {
@@ -131,7 +142,7 @@ get_predict.default <- function(
     }
 
     # phylolm
-    if (isTRUE(checkmate::check_matrix(pred, ncols = 1))) {
+    if (is.matrix(pred) && ncol(pred) == 1L) {
         pred <- drop(pred)
     }
 
@@ -145,11 +156,9 @@ get_predict.default <- function(
         # names become row names in data.frame(), which triggers expensive
         # duplicate checks on large character vectors
         names(pred) <- NULL
-        out <- data.frame(estimate = pred)
-
-        # matrix with outcome levels as columns
+        prediction_table(pred, newdata, frame = data.frame)
     } else if (is.matrix(pred)) {
-        out <- grouped_prediction_frame(pred, model, frame = data.frame, labels = seq_len(ncol(pred)))
+        grouped_prediction_frame(pred, model, newdata, frame = data.frame)
     } else {
         stop(
             sprintf(
@@ -160,8 +169,6 @@ get_predict.default <- function(
             call. = FALSE
         )
     }
-
-    add_rowid(out, newdata)
 }
 
 

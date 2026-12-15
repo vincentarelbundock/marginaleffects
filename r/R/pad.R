@@ -8,11 +8,11 @@
 #' @param newdata Data frame to pad
 #' @keywords internal
 #' @noRd
-pad <- function(model, newdata) {
+pad <- function(model, newdata, enabled = model_capabilities(model)$pad_factors) {
     checkmate::assert_data_frame(newdata)
 
     # mlogit needs the original idx column, which cannot bind to padding.
-    if (!model_capabilities(model)$pad_factors) {
+    if (!enabled) {
         return(newdata)
     }
 
