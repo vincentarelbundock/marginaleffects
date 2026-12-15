@@ -90,3 +90,16 @@ check_by_mapping <- function(by, keys) {
     }
     by
 }
+
+
+# Record membership once for point estimates and replay. Substitute the key
+# names and read the index by position so user columns cannot shadow either.
+plan_group_rows <- function(data, keys, preserve_order = FALSE) {
+    groups <- if (preserve_order) {
+        eval(substitute(data[, list(list(.I)), by = B], list(B = keys)))
+    } else {
+        eval(substitute(data[, list(list(.I)), keyby = B], list(B = keys)))
+    }
+    rows <- groups[[length(keys) + 1L]]
+    list(rows = rows, labels = groups[, seq_along(keys), with = FALSE])
+}

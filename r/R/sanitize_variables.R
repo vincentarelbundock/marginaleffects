@@ -188,132 +188,87 @@ add_default_values <- function(predictors, mfx) {
     predictors
 }
 
-sanitize_predictor_specs <- function(predictors, mfx) {
-    modeldata <- mfx@modeldata
-    newdata <- mfx@newdata
-    calling_function <- mfx@calling_function
+# A shortcut can also be a literal level. Check observed values and unused
+# factor levels before suggesting that the user meant a comparison.
+check_prediction_levels <- function(value, x, name, shortcuts) {
+    if (!is.character(value) && !is.factor(value)) return(invisible(NULL))
+    valid <- as.character(x)
+    if (is.factor(x)) valid <- union(valid, levels(x))
+    requested <- as.character(value)
+    if (all(requested %in% valid)) return(invisible(NULL))
 
-    # shortcuts and validity
+    invalid <- intersect(requested, shortcuts)
+    if (length(invalid)) {
+        stop_sprintf(
+            "These values are only supported by the `variables` argument in the `comparisons()` function: %s",
+            toString(invalid)
+        )
+    }
+    stop_sprintf(
+        "Some elements of the `variables` argument are not in their original data. Check this variable: %s",
+        name
+    )
+}
+
+
+sanitize_predictor_specs <- function(predictors, mfx) {
+    comparisons <- mfx@calling_function == "comparisons"
+    predictions <- mfx@calling_function == "predictions"
+    shortcuts <- c(
+        "reference", "sequential", "pairwise", "all",
+        "revpairwise", "revsequential", "revreference"
+    )
+
     for (v in names(predictors)) {
-        if (
-            isTRUE(checkmate::check_data_frame(
-                predictors[[v]],
-                nrows = nrow(newdata)
-            ))
-        ) {
-            # do nothing, but don't take the other validity check branches
-        } else if (check_variable_class(mfx, v, "binary")) {
-            if (
-                !isTRUE(checkmate::check_numeric(predictors[[v]])) ||
-                    !is_binary(predictors[[v]])
-            ) {
-                msg <- sprintf(
+        value <- predictors[[v]]
+        if (isTRUE(checkmate::check_data_frame(value, nrows = nrow(mfx@newdata)))) next
+
+        type <- mfx@variable_class[v] %||% NA_character_
+        x <- mfx@modeldata[[v]]
+        if (type %in% "binary") {
+            if (!isTRUE(checkmate::check_numeric(value)) || !is_binary(value)) {
+                stop_sprintf(
                     "The `%s` variable is binary. The corresponding entry in the `variables` argument must be 0 or 1.",
                     v
                 )
-                stop_sprintf(msg)
             }
-            # get_comparisons_data requires both levels
-            if (calling_function == "comparisons") {
-                if (length(predictors[[v]]) != 2) {
-                    msg <- sprintf(
-                        "The `%s` variable is binary. The corresponding entry in the `variables` argument must be a vector of length 2.",
-                        v
-                    )
-                    stop_sprintf(msg)
-                }
+            if (comparisons && length(value) != 2L) {
+                stop_sprintf(
+                    "The `%s` variable is binary. The corresponding entry in the `variables` argument must be a vector of length 2.",
+                    v
+                )
             }
-        } else if (check_variable_class(mfx, v, "numeric") || check_variable_class(mfx, v, "integer")) {
-            if (calling_function == "comparisons") {
-                # For comparisons(), the string shortcuts are processed in contrast_data_* functions because we need fancy labels.
-                # Eventually it would be nice to consolidate, but that's a lot of work.
-                valid_str <- c("iqr", "minmax", "sd", "2sd")
-                flag <- isTRUE(checkmate::check_numeric(
-                    predictors[[v]],
-                    min.len = 1,
-                    max.len = 2
-                )) ||
-                    isTRUE(checkmate::check_choice(
-                        predictors[[v]],
-                        choices = valid_str
-                    )) ||
-                    isTRUE(checkmate::check_function(predictors[[v]]))
-                if (!isTRUE(flag)) {
-                    msg <- "The %s element of the `variables` argument is invalid."
-                    msg <- sprintf(msg, v)
-                    stop_sprintf(msg)
-                }
-            } else if (calling_function == "predictions") {
-                # string shortcuts
-                predictors[v] <- list(apply_numeric_shortcut(predictors[[v]], modeldata[[v]], v))
+            next
+        }
+
+        numeric_predictor <- type %in% c("numeric", "integer")
+        if (predictions) {
+            if (!numeric_predictor) {
+                check_prediction_levels(value, x, v, setdiff(shortcuts, "all"))
+            } else if (is.character(value)) {
+                # Explicit shortcuts were expanded before defaults were filled.
+                predictors[v] <- list(apply_numeric_shortcut(value, x, v))
+            }
+            next
+        }
+
+        # Contrast functions and categorical data frames are validated on
+        # their returned rows when the intervention is built.
+        if (!comparisons || is.function(value)) next
+        if (numeric_predictor) {
+            if (!isTRUE(checkmate::check_numeric(value, min.len = 1, max.len = 2)) &&
+                !isTRUE(checkmate::check_choice(value, c("iqr", "minmax", "sd", "2sd")))) {
+                stop_sprintf("The %s element of the `variables` argument is invalid.", v)
             }
         } else {
-            if (calling_function == "comparisons") {
-                valid <- c(
-                    "reference",
-                    "sequential",
-                    "pairwise",
-                    "all",
-                    "revpairwise",
-                    "revsequential",
-                    "revreference"
+            if (is.data.frame(value) || isTRUE(checkmate::check_vector(value, len = 2))) next
+            # Only a factor guarantees an ordering for minmax.
+            valid <- c(shortcuts, if (is.factor(x)) "minmax")
+            if (!isTRUE(checkmate::check_choice(value, valid))) {
+                stop_sprintf(
+                    "The %s element of the `variables` argument must be a vector of length 2 or one of: %s",
+                    v, toString(valid)
                 )
-                # minmax needs an actual factor in the original data to guarantee correct order of levels.
-                if (is.factor(modeldata[[v]])) {
-                    valid <- c(valid, "minmax")
-                }
-                flag1 <- checkmate::check_choice(predictors[[v]], choices = valid)
-                flag2 <- checkmate::check_vector(predictors[[v]], len = 2)
-                flag3 <- checkmate::check_data_frame(
-                    predictors[[v]],
-                    nrows = nrow(newdata),
-                    ncols = 2
-                )
-                flag4 <- checkmate::check_function(predictors[[v]])
-                flag5 <- checkmate::check_data_frame(predictors[[v]])
-                if (
-                    !isTRUE(flag1) &&
-                        !isTRUE(flag2) &&
-                        !isTRUE(flag3) &&
-                        !isTRUE(flag4) &&
-                        !isTRUE(flag5)
-                ) {
-                    msg <- "The %s element of the `variables` argument must be a vector of length 2 or one of: %s"
-                    msg <- sprintf(msg, v, toString(valid))
-                    stop_sprintf(msg)
-                }
-            } else if (calling_function == "predictions") {
-                if (is.character(predictors[[v]]) || is.factor(predictors[[v]])) {
-                    valid_values <- as.character(modeldata[[v]])
-                    if (is.factor(modeldata[[v]])) {
-                        valid_values <- union(valid_values, levels(modeldata[[v]]))
-                    }
-                    if (
-                        !all(
-                            as.character(predictors[[v]]) %in% valid_values
-                        )
-                    ) {
-                        invalid <- intersect(
-                            as.character(predictors[[v]]),
-                            c(
-                                "pairwise",
-                                "reference",
-                                "sequential",
-                                "revpairwise",
-                                "revreference",
-                                "revsequential"
-                            )
-                        )
-                        if (length(invalid) > 0) {
-                            msg <- "These values are only supported by the `variables` argument in the `comparisons()` function: %s"
-                            msg <- sprintf(msg, toString(invalid))
-                        } else {
-                            msg <- "Some elements of the `variables` argument are not in their original data. Check this variable: %s"
-                            msg <- sprintf(msg, v)
-                        }
-                        stop_sprintf(msg)
-                    }
-                }
             }
         }
     }

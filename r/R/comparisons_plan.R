@@ -127,54 +127,29 @@ prepare_elasticities <- function(variables, original, out, by) {
         return(elasticities)
     }
 
-    # Reuse stable columns from `original`; add the current variable in the loop.
-    if (!is.null(original)) {
-        original_cols <- c(
-            "rowid",
-            "rowidcf",
-            "term",
-            "group",
-            grep("^contrast", colnames(original), value = TRUE)
-        )
-        original_cols <- intersect(original_cols, colnames(original))
-        original_index <- original[, ..original_cols]
-    }
-
+    # Reuse the join keys for every term, replacing only its observed values.
+    original_cols <- intersect(
+        c("rowid", "rowidcf", "term", "group", grep("^contrast", names(original), value = TRUE)),
+        names(original)
+    )
+    original_index <- original[, ..original_cols]
     out_cols <- intersect(
         c("rowid", "term", "group", by, grep("^contrast", names(out), value = TRUE)),
         names(out)
     )
     for (v in names(elasticities)) {
-        # Keep only the current term so the elasticity vector has the right length.
         out_index <- out[term == v, ..out_cols]
-
-        if (!is.null(original)) {
-            # Remove columns left over from the previous loop iteration.
-            if (v %in% colnames(original_index)) {
-                original_index[, (v) := NULL]
-            }
-            if ("elast" %in% colnames(original_index)) {
-                original_index[, elast := NULL]
-            }
-            original_index[, (v) := original[[v]]]
-            setnames(original_index, old = v, new = "elast")
-            on_cols <- intersect(colnames(original_index), colnames(out_index))
-            out_index <- unique(merge(out_index, original_index, by = on_cols, sort = FALSE))
-        }
-        elasticities[[v]] <- out_index$elast
+        if (v %in% names(original_index)) original_index[, (v) := NULL]
+        data.table::set(original_index, j = "elast", value = original[[v]])
+        on_cols <- intersect(names(original_index), names(out_index))
+        matched <- unique(merge(out_index, original_index, by = on_cols, sort = FALSE))
+        elasticities[[v]] <- matched$elast
     }
-    return(elasticities)
+    elasticities
 }
 
 
-record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
-    variables <- spec$variables
-    cross <- spec$cross
-    newdata <- mfx@newdata
-    original <- plan$predict_args$original
-    lo <- plan$predict_args$lo
-    pred_or <- frames$or
-    out <- data.table(frames$lo)
+comparison_metadata <- function(out, original, by, grid_vars, cross) {
     # Defer display-only columns until after aggregation. Preserve the grid's
     # column order for mapping keys and the datagrid order for formula groups.
     available <- setdiff(names(original), names(out))
@@ -183,7 +158,7 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
         grep("^contrast", available, value = TRUE),
         "marginaleffects_wts_internal",
         if (is.data.frame(by)) setdiff(intersect(available, names(by)), "by"),
-        if (inherits(hypothesis, "formula")) mfx@variable_names_datagrid
+        grid_vars
     ), available)
     if (length(working_cols) > 0) {
         n_out <- nrow(out)
@@ -206,20 +181,26 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
             out <- cbind(out, original[, ..extra_cols])
             extra_cols <- character()
         }
-        if (nrow(out) == nrow(lo)) {
-            # Original already carries the labels and weights. Older paired
-            # grids can supply them on the low grid alone.
-            missing_cols <- grep("^contrast|marginaleffects_wts_internal",
-                setdiff(names(lo), names(out)), value = TRUE)
-            if (length(missing_cols)) out <- cbind(out, lo[, ..missing_cols])
+        # All three grids carry the same labels and weights. Cross contrasts
+        # put labels first when the model supplies one prediction per row.
+        if (nrow(out) == nrow(original)) {
             first <- c("rowid", grep("^contrast", names(out), value = TRUE))
             data.table::setcolorder(out, first)
         }
     }
+    if (!"term" %in% names(out)) out[, term := "cross"]
+    list(out = out, extra_cols = extra_cols)
+}
 
-    if (!"term" %in% colnames(out)) {
-        out[, "term" := "cross"]
-    }
+
+record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
+    variables <- spec$variables
+    newdata <- mfx@newdata
+    original <- plan$predict_args$original
+    pred_or <- frames$or
+    grid_vars <- if (inherits(hypothesis, "formula")) mfx@variable_names_datagrid
+    metadata <- comparison_metadata(data.table(frames$lo), original, by, grid_vars, spec$cross)
+    out <- metadata$out
 
     idx <- grep("^contrast|^group$|^term$|^type$|^comparison_idx$", names(out), value = TRUE)
     implicit_by <- setdiff(idx, c("type", "comparison_idx"))
@@ -245,7 +226,7 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
     }
 
     comparison_context <- list(
-        cross = cross,
+        cross = spec$cross,
         newdata = newdata,
         variables = variables,
         elasticities = prepare_elasticities(variables, original, out, by)
@@ -327,7 +308,7 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
 
     list(plan = plan, out = out, by = by, draws = draws, aligned = aligned,
         aggregate = spec$aggregate && any(startsWith(names(out), "contrast")),
-        extra_cols = extra_cols)
+        extra_cols = metadata$extra_cols)
 }
 
 

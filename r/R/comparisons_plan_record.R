@@ -45,23 +45,9 @@ comparison_plan_record_groups <- function(
 
     idx <- intersect(idx, colnames(out))
     n_out <- nrow(out)
-    if (length(idx) > 0) {
-        # Issue #1803: read the row indices by position, so that a grouping
-        # column named `rows` (or like any local variable) cannot shadow them.
-        # The grouping names are substituted as literals: `by = idx` would
-        # read a column named `idx` instead of the local variable.
-        groups_dt <- if (isTRUE(preserve_order)) {
-            eval(substitute(out[, list(list(.I)), by = B], list(B = idx)))
-        } else {
-            eval(substitute(out[, list(list(.I)), keyby = B], list(B = idx)))
-        }
-        group_rows <- groups_dt[[length(idx) + 1L]]
-        perm <- unlist(group_rows, use.names = FALSE)
-        group_len <- lengths(group_rows)
-    } else {
-        perm <- seq_len(n_out)
-        group_len <- n_out
-    }
+    group_rows <- plan_group_rows(out, idx, preserve_order)$rows
+    perm <- unlist(group_rows, use.names = FALSE)
+    group_len <- lengths(group_rows)
     out_sorted <- out[perm]
     perm_store <- if (identical(perm, seq_len(n_out))) NULL else perm
     input_rows <- comparison_input_rows(na_keep, perm_store)

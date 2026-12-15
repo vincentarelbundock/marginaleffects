@@ -42,14 +42,8 @@ record_plan_aggregation <- function(
 
     weighted <- "marginaleffects_wts_internal" %in% colnames(newdata)
 
-    # Issue #1803: substitute grouping names and read positions by index
-    # to avoid collisions with columns named like local variables.
-    groups_dt <- eval(substitute(
-        estimates[, list(list(.I)), keyby = B],
-        list(B = bycols)
-    ))
-    n_by <- length(bycols)
-    idx <- groups_dt[[n_by + 1L]]
+    groups <- plan_group_rows(estimates, bycols)
+    idx <- groups$rows
     n_groups <- length(idx)
     group_len <- lengths(idx)
     source_id <- resolved$source_id
@@ -75,7 +69,7 @@ record_plan_aggregation <- function(
     }
 
     agg <- list(blocks = blocks, n = n_groups, weighted = weighted)
-    out <- groups_dt[, seq_len(n_by), with = FALSE]
+    out <- groups$labels
     out[, estimate := apply_plan_aggregation(agg, estimate_source)]
     return(list(out = out, agg = agg))
 }
