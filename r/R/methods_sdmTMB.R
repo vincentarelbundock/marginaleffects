@@ -320,7 +320,7 @@ get_predict.sdmTMB <- function(
     ...,
     re_form = NA,
     re_form_iid = NA) {
-    type <- sanitize_type(model, type, calling_function = "predictions")
+    type <- prediction_type(model, type)
     newdata <- as.data.frame(newdata)
 
     # The mean of these families depends on parameters outside `b_j`.
@@ -445,9 +445,7 @@ get_predict.sdmTMB <- function(
     if (inherits(Yhat, "error")) {
         stop(Yhat)
     }
-    out <- data.table(estimate = as.vector(Yhat[["est"]]))
-    out <- add_rowid(out, newdata)
-    return(out)
+    prediction_table(as.vector(Yhat[["est"]]))
 }
 
 

@@ -50,14 +50,10 @@ get_predict.nestedLogit <- function(
         stop(msg, call. = FALSE)
     }
 
-    n_groups <- length(unique(pred$response))
-    out <- data.table::data.table(
-        group = pred$response,
-        estimate = pred[[estimate_col]],
-        rowid = rep(newdata$rowid, each = n_groups)
+    prediction_table(
+        pred[[estimate_col]], group_to_factor(pred$response, model),
+        rows = rep(seq_len(nrow(newdata)), each = length(unique(pred$response)))
     )
-    out$group <- group_to_factor(out$group, model)
-    return(out)
 }
 
 

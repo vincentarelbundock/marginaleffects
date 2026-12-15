@@ -114,7 +114,7 @@
 #'      + `~ I(\(x) c(a = x[1], b = mean(x[2:3]))) | groupid`
 #' + Matrix or Vector: Each column is a vector of weights. The the output is the dot product between these vectors of weights and the vector of estimates. The matrix can have column names to label the estimates.
 #' + Function:
-#'   - Accepts an argument `x`: object produced by a `marginaleffects` function or a data frame with column `rowid` and `estimate`
+#'   - Accepts an argument `x`: object produced by a `marginaleffects` function or a data frame with an `estimate` column
 #'   - Returns a data frame with columns `term` and `estimate` (mandatory) and `rowid` (optional).
 #'   - The function can also accept optional input arguments: `newdata`, `by`, `draws`.
 #'   - This function approach will not work for Bayesian models or with bootstrapping. In those cases, it is easy to use `get_draws()` to extract and manipulate the draws directly.

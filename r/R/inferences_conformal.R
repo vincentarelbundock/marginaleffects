@@ -47,7 +47,6 @@ get_conformal_bounds <- function(x, score, conf_level, mfx = NULL) {
     }
     model <- mfx@model
     response_name <- insight::find_response(model)
-    response <- x[[response_name]]
     resid <- attr(score, "residual_abs")
     if (is.null(resid)) {
         resid <- score
@@ -70,34 +69,7 @@ get_conformal_bounds <- function(x, score, conf_level, mfx = NULL) {
         # most q. Compare in score space, with the same arithmetic as the
         # calibration scores, so ties at the cutoff are kept.
         score_test <- 1 - x$estimate
-        keep <- !is.na(score_test) & score_test <= q
-        out <- x[keep, ]
-        data.table::setDT(out)
-        out <- out[,
-            .(pred.set = list(unique(group))),
-            by = c("rowid", response_name)
-        ]
-        # Every test row keeps its place, as in CV+: NA when it cannot be
-        # estimated, an empty set when no class qualifies.
-        absent <- x[!duplicated(x$rowid) & !x$rowid %in% out$rowid, , drop = FALSE]
-        if (nrow(absent) > 0) {
-            na_rowid <- unique(x$rowid[is.na(score_test)])
-            sets <- lapply(absent$rowid %in% na_rowid, function(is_na) {
-                if (is_na) NA_character_ else character(0)
-            })
-            absent <- data.table::data.table(
-                rowid = absent$rowid,
-                response = absent[[response_name]],
-                pred.set = sets
-            )
-            data.table::setnames(absent, "response", response_name)
-            out <- rbind(out, absent)
-        }
-        setorder(out, rowid)
-        data.table::setDF(out)
-        class(out) <- c("predictions", class(out))
-        attr(out, "variables_datagrid") <- response_name
-        return(out)
+        return(conformal_prediction_sets(x, score_test <= q, response_name))
     } else {
         # continuous outcome: conformity half-width
         x$pred.low <- x$estimate - d
@@ -146,4 +118,28 @@ get_conformal_response <- function(x, model) {
         }
     }
     response
+}
+
+
+conformal_prediction_sets <- function(x, include, response_name) {
+    rows <- result_rows(x)
+    idx <- split(seq_along(rows), rows)
+    first <- vapply(idx, `[[`, integer(1), 1L, USE.NAMES = FALSE)
+    group <- x[["group"]]
+    out <- data.frame(rowid = rows[first])
+    out[[response_name]] <- x[[response_name]][first]
+    out$pred.set <- unname(lapply(idx, function(i) {
+        # An unestimable row gets NA, a row with no qualifying class an empty set.
+        keep <- which(include[i])
+        if (length(keep)) {
+            unique(group[i[keep]])
+        } else if (anyNA(include[i])) {
+            NA_character_
+        } else {
+            character()
+        }
+    }))
+    class(out) <- c("predictions", class(out))
+    attr(out, "variables_datagrid") <- response_name
+    out
 }

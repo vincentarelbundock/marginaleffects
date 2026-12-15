@@ -16,20 +16,7 @@ get_coef.svyolr <- function(model, ...) {
 #' @export
 
 set_coef.svyolr <- function(model, coefs, ...) {
-    # in basic model classes coefficients are named vector
-    idx <- match(names(model$coefficients), names(coefs))
-    model[["coefficients"]] <- coefs[idx]
-
-    # thresholds can be named either "1|2" or "Intercept: 1|2"
-    zeta_names <- names(model$zeta)
-    idx <- match(zeta_names, names(coefs))
-    if (anyNA(idx)) {
-        zeta_alt <- paste("Intercept:", zeta_names)
-        idx_alt <- match(zeta_alt, names(coefs))
-        idx <- ifelse(is.na(idx), idx_alt, idx)
-    }
-    model[["zeta"]] <- coefs[idx]
-    model
+    set_ordinal_coef(model, coefs, prefixed_thresholds = TRUE)
 }
 
 #' @include get_group_names.R
@@ -48,31 +35,11 @@ get_predict.svyolr <- function(
     type = "probs",
     mfx = NULL,
     ...) {
-    calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-    type <- sanitize_type(model, type, calling_function = calling_function)
-
-    # hack: 1-row newdata returns a vector, so get_predict.default
-    # does not learn about groups
-    hack <- FALSE
-    if (nrow(newdata) == 1) {
-        hack <- TRUE
-        newdata <- newdata[c(1, 1), , drop = FALSE]
-    }
-
-    out <- get_predict.default(model, newdata = newdata, type = type, ...)
-
-    # Issue #1803: the output is long (one row per group and newdata row), so
-    # keep the first of each duplicated pair, not only the first row, and
-    # restore the 1-row newdata before adding row IDs.
-    if (hack) {
-        out <- out[seq(1, nrow(out), by = 2), , drop = FALSE]
-        row.names(out) <- NULL
-        newdata <- newdata[1, , drop = FALSE]
-    }
-
-    out <- add_rowid(out, newdata)
-
-    return(out)
+    out <- predict_ordinal_probabilities(
+        model = model, newdata = newdata, type = type, mfx = mfx, ...
+    )
+    if (nrow(newdata) == 1L) row.names(out) <- NULL
+    out
 }
 
 
@@ -92,9 +59,7 @@ get_predict.svyglm <- function(
     # as splines::ns(), poly(), and scale() from `newdata` instead of using the
     # basis of the fitted model. predict.glm() uses the fitted terms.
     estimate <- stats::predict.glm(model, newdata = newdata, type = type)
-    out <- data.frame(estimate = as.numeric(estimate))
-    row.names(out) <- NULL
-    return(out)
+    prediction_table(as.numeric(estimate), frame = data.frame)
 }
 
 

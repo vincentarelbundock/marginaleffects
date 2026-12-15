@@ -44,7 +44,7 @@ sanitize_vcov <- function(model, vcov) {
     }
 
     # no vcov matrix for bayesian models
-    if (inherits(model, c("brmsfit", "stanreg", "bart"))) {
+    if (!model_capabilities(model)$delta_method) {
         return(NULL)
     }
 
@@ -91,7 +91,6 @@ sanitize_vcov <- function(model, vcov) {
         # Silence output, messages, and warnings, but propagate errors: an
         # error mapped to `NULL` would silently select the default vcov.
         fun <- out
-        out <- NULL
         tryCatch(
             utils::capture.output({
                 out <- suppressMessages(suppressWarnings(fun(model)))

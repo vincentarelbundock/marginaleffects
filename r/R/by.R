@@ -10,48 +10,48 @@ harmonize_by_types <- function(estimates, by) {
 }
 
 
-# Resolve the `by` argument against a table of estimates: merge grouping
-# columns which live only in `newdata`, join a `by` data frame of labels,
-# warn about and drop rows a partial `by` data frame does not cover, and
-# return the grouping column names. Used by record_plan_aggregation(), which
-# records the aggregation stage once for point estimates, posterior draws,
-# and every replay.
-resolve_by_rows <- function(estimates, newdata, by, verbose = TRUE) {
-    missing <- setdiff(setdiff(colnames(by), "by"), colnames(estimates))
-    if (length(missing) > 0) {
-        estimates <- merge_original_data(
-            estimates,
-            newdata,
-            keys = c("rowid", "rowidcf"),
-            payload = missing,
-            unit_level_only = FALSE
-        )
-    }
-
+# Grouping keys are already aligned to the model output.
+resolve_by_rows <- function(estimates, by, verbose = TRUE) {
     if (isTRUE(by)) {
         regex <- "^term$|^group$|^contrast$|^contrast_"
         bycols <- grep(regex, colnames(estimates), value = TRUE)
     } else if (isTRUE(checkmate::check_character(by))) {
         bycols <- by
     } else if (isTRUE(checkmate::check_data_frame(by))) {
-        idx <- setdiff(intersect(colnames(estimates), colnames(by)), "by")
-        by <- check_by_mapping(harmonize_by_types(estimates, by), idx)
-        estimates[by, by := by, on = idx]
+        estimates <- data.table::copy(estimates)
+        map_by_rows(estimates, by)
         bycols <- "by"
     }
 
-    if ("by" %in% colnames(estimates) && anyNA(estimates[["by"]])) {
-        # User-supplied by data can intentionally cover only some rows.
-        msg <- insight::format_message(
-            "The `by` data.frame does not cover all combinations of response levels and/or predictors. Some estimates will not be included in the aggregation."
-        )
-        if (isTRUE(verbose)) warning(msg, call. = FALSE)
-        tmp <- !is.na(estimates[["by"]])
-        estimates <- estimates[tmp, drop = FALSE]
-    }
-
+    # Only dropping uncovered rows changes the positions needed for replay.
+    source_id <- select_estimate_rows(labels = estimates[["by"]], verbose = verbose)
+    if (!is.null(source_id)) estimates <- estimates[source_id]
     bycols <- intersect(unique(c("term", bycols)), colnames(estimates))
-    list(estimates = estimates, bycols = bycols)
+    list(estimates = estimates, bycols = bycols, source_id = source_id)
+}
+
+
+# Attach labels by reference and return the columns used to match them.
+map_by_rows <- function(estimates, by) {
+    keys <- setdiff(intersect(colnames(estimates), colnames(by)), "by")
+    by <- check_by_mapping(harmonize_by_types(estimates, by), keys)
+    estimates[by, by := by, on = keys]
+    keys
+}
+
+
+# NULL denotes complete coverage. An empty index means no rows matched.
+select_estimate_rows <- function(keep = NULL, labels = NULL, verbose = TRUE) {
+    if (anyNA(labels)) {
+        if (isTRUE(verbose)) {
+            warning(insight::format_message(
+                "The `by` data.frame does not cover all combinations of response levels and/or predictors. Some estimates will not be included in the aggregation."
+            ), call. = FALSE)
+        }
+        mapped <- !is.na(labels)
+        keep <- if (is.null(keep)) mapped else mapped & keep
+    }
+    if (!is.null(keep) && !isTRUE(all(keep))) which(keep)
 }
 
 
@@ -74,4 +74,19 @@ check_by_mapping <- function(by, keys) {
         )
     }
     by
+}
+
+
+# Record membership once for point estimates and replay. Substitute the key
+# names and read the index by position so user columns cannot shadow either.
+plan_group_rows <- function(data, keys, preserve_order = FALSE) {
+    groups <- if (preserve_order) {
+        eval(substitute(data[, list(list(.I)), by = B], list(B = keys)))
+    } else {
+        eval(substitute(data[, list(list(.I)), keyby = B], list(B = keys)))
+    }
+    index <- length(keys) + 1L
+    rows <- groups[[index]]
+    data.table::set(groups, j = index, value = NULL)
+    list(rows = rows, labels = groups)
 }
