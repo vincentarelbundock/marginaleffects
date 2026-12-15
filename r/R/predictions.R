@@ -284,11 +284,6 @@ predictions <- function(
     built <- do_call(prediction_plan_build, args)
     tmp <- built$cmp
 
-    # hypothesis formula names are attached in by()
-    mfx@variable_names_by <- unique(c(
-        mfx@variable_names_by,
-        attr(tmp, "hypothesis_function_by")))
-
     # two cases when tmp is a data.frame
     # get_predict gets us rowid with the original rows
     if (!inherits(tmp, "data.frame")) {
@@ -298,9 +293,6 @@ predictions <- function(
             tmp[["rowidcf"]] <- mfx@newdata[["rowidcf"]]
         }
     }
-
-    # bayesian posterior draws
-    mfx@draws <- attr(tmp, "posterior_draws")
 
     if (!unconditional && !isFALSE(vcov)) {
         mfx@vcov_type <- get_vcov_label(vcov)
@@ -313,8 +305,7 @@ predictions <- function(
         estimates = tmp,
         type = prediction_type,
         vcov = vcov,
-        dots = dots,
-        variables = mfx@variables
+        dots = dots
     )
     mfx <- se$mfx
     tmp <- se$estimates

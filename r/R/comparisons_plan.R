@@ -1,40 +1,26 @@
 predictions_hi_lo <- function(model, lo, hi, type, ...) {
-    if (inherits(model, c("brmsfit", "bart"))) {
-        predictions_hi_lo_bayesian(model, lo, hi, type, ...)
-    } else {
-        predictions_hi_lo_frequentist(model, lo, hi, type, ...)
+    if (!inherits(model, c("brmsfit", "bart"))) {
+        return(predictions_hi_lo_frequentist(model, lo, hi, type, ...))
     }
-}
 
-
-predictions_hi_lo_bayesian <- function(model, lo, hi, type, ...) {
-    # brms models need to be combined to use a single seed when sample_new_levels="gaussian"
+    # Predict both grids together so brms samples new levels only once.
     if (!"rowid" %in% colnames(lo)) {
         lo$rowid <- hi$rowid <- seq_len(nrow(lo))
     }
-
-    both <- rbindlist(list(lo, hi))
-
-    pred_both <- get_predict_error(
-        model,
-        type = type,
-        newdata = both,
-        ...
-    )
-
+    grids <- list(both = rbindlist(list(lo, hi)))
+    pred_both <- predict_inputs(model, grids, type, list(...))$both
     pred_both[, "lo" := seq_len(.N) <= .N / 2, by = "group"]
 
-    pred_lo <- pred_both[pred_both$lo, .(rowid, group, estimate), drop = FALSE]
-    pred_hi <- pred_both[!pred_both$lo, .(rowid, group, estimate), drop = FALSE]
-
     draws <- attr(pred_both, "posterior_draws")
-    draws_lo <- draws[pred_both$lo, , drop = FALSE]
-    draws_hi <- draws[!pred_both$lo, , drop = FALSE]
-
-    attr(pred_lo, "posterior_draws") <- draws_lo
-    attr(pred_hi, "posterior_draws") <- draws_hi
-
-    list(pred_lo = pred_lo, pred_hi = pred_hi)
+    subset_predictions <- function(rows) {
+        pred <- pred_both[rows, .(rowid, group, estimate), drop = FALSE]
+        attr(pred, "posterior_draws") <- draws[rows, , drop = FALSE]
+        pred
+    }
+    list(
+        lo = subset_predictions(pred_both$lo),
+        hi = subset_predictions(!pred_both$lo)
+    )
 }
 
 
@@ -225,14 +211,7 @@ comparison_plan_build <- function(
     newdata <- mfx@newdata
     model <- if (is.null(model_perturbed)) mfx@model else model_perturbed
 
-    predictions <- predictions_hi_lo(model, lo, hi, type, ...)
-    pred_lo <- predictions$pred_lo
-    pred_hi <- predictions$pred_hi
-    eta_lo <- attr(pred_lo, "marginaleffects_linear_predictor")
-    eta_hi <- attr(pred_hi, "marginaleffects_linear_predictor")
-    matrix_used_lo <- isTRUE(attr(pred_lo, "marginaleffects_model_matrix_used"))
-    matrix_used_hi <- isTRUE(attr(pred_hi, "marginaleffects_model_matrix_used"))
-    out <- data.table(pred_lo)
+    frames <- predictions_hi_lo(model, lo, hi, type, ...)
 
     # Preserve original predictions for all requested elasticities, including
     # dyex and categorical terms whose resolved function is a difference.
@@ -245,16 +224,18 @@ comparison_plan_build <- function(
         if (isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
             original <- add_model_matrix_attribute_data(mfx, original)
         }
-        pred_or <- get_predict_error(
-            model,
-            type = type,
-            newdata = original,
-            ...
-        )
+        pred_or <- predict_inputs(model, list(y = original), type, dots)$y
     } else {
         pred_or <- NULL
     }
 
+    plan <- estimation_plan(
+        kind = "comparisons",
+        frames = frames,
+        predict_args = list(type = type, hi = hi, lo = lo, original = original, dots = dots),
+        need_y = need_y
+    )
+    out <- data.table(frames$lo)
     working_cols <- c(
         intersect(
             c("rowidcf", "term", "group", "type", "comparison_idx"),
@@ -367,8 +348,8 @@ comparison_plan_build <- function(
     # the point estimates. The plan is recorded on the row means of the draws:
     # the `estimate` column of a Bayesian prediction is not a usable point
     # prediction (brms fills it with zeros).
-    draws_lo <- attr(pred_lo, "posterior_draws")
-    draws_hi <- attr(pred_hi, "posterior_draws")
+    draws_lo <- attr(frames$lo, "posterior_draws")
+    draws_hi <- attr(frames$hi, "posterior_draws")
     draws_or <- attr(pred_or, "posterior_draws")
     data.table::setattr(out, "posterior_draws", NULL)
     point <- NULL
@@ -380,8 +361,8 @@ comparison_plan_build <- function(
         )
     }
 
-    out[, predicted_lo := pred_lo[["estimate"]]]
-    out[, predicted_hi := pred_hi[["estimate"]]]
+    data.table::set(out, j = "predicted_lo", value = plan$baseline$lo)
+    data.table::set(out, j = "predicted_hi", value = plan$baseline$hi)
     if (!is.null(pred_or)) {
         out[, predicted := pred_or[["estimate"]]]
     } else {
@@ -443,18 +424,7 @@ comparison_plan_build <- function(
         out = out,
         idx = idx,
         context = comparison_context,
-        n_pred = length(pred_lo[["estimate"]]),
-        baseline_hi = pred_hi[["estimate"]],
-        baseline_lo = pred_lo[["estimate"]],
-        eta_hi = eta_hi,
-        eta_lo = eta_lo,
-        model_matrix_used = matrix_used_hi && matrix_used_lo,
-        type = type,
-        dots = dots,
-        hi = hi,
-        lo = lo,
-        original = original,
-        need_y = need_y,
+        plan = plan,
         point = point,
         preserve_order = !is.null(point)
     )
@@ -462,8 +432,8 @@ comparison_plan_build <- function(
     # Verify that joining grouping metadata preserved the raw predictions.
     builtin <- function(v) isTRUE(v[["fun_key"]] %in% names(comparison_function_dict))
     aligned <- !custom_fun && all(vapply(variables, builtin, logical(1))) &&
-        identical(out[["predicted_hi"]], pred_hi[["estimate"]]) &&
-        identical(out[["predicted_lo"]], pred_lo[["estimate"]]) &&
+        identical(out[["predicted_hi"]], plan$baseline$hi) &&
+        identical(out[["predicted_lo"]], plan$baseline$lo) &&
         (is.null(pred_or) || identical(out[["predicted"]], pred_or[["estimate"]]))
     out <- built$out
     plan <- built$plan

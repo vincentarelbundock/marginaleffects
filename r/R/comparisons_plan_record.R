@@ -1,18 +1,5 @@
 predictions_hi_lo_frequentist <- function(model, lo, hi, type, ...) {
-    pred_lo <- get_predict_error(
-        model,
-        type = type,
-        newdata = lo,
-        ...
-    )
-    pred_hi <- get_predict_error(
-        model,
-        type = type,
-        newdata = hi,
-        ...
-    )
-
-    list(pred_lo = pred_lo, pred_hi = pred_hi)
+    predict_inputs(model, list(lo = lo, hi = hi), type, list(...))
 }
 
 
@@ -29,18 +16,7 @@ comparison_plan_record_groups <- function(
     out,
     idx,
     context,
-    n_pred,
-    baseline_hi,
-    baseline_lo,
-    eta_hi,
-    eta_lo,
-    model_matrix_used,
-    type,
-    dots,
-    hi,
-    lo,
-    original,
-    need_y,
+    plan,
     point = NULL,
     preserve_order = FALSE) {
     # `preserve_order = TRUE` keeps output rows in the order of their first
@@ -202,20 +178,7 @@ comparison_plan_record_groups <- function(
         out <- out[est_keep, drop = FALSE]
     }
 
-    plan <- estimation_plan(
-        kind = "comparisons",
-        n_pred = n_pred,
-        baseline = list(hi = baseline_hi, lo = baseline_lo),
-        eta = list(hi = eta_hi, lo = eta_lo),
-        model_matrix_used = model_matrix_used,
-        need_y = need_y,
-        predict_args = list(
-            type = type,
-            hi = hi,
-            lo = lo,
-            original = original,
-            dots = dots
-        ),
+    plan <- c(plan, list(
         input_rows = input_rows,
         # Unconditional inference still reads these two steps separately.
         na_keep = na_keep,
@@ -226,7 +189,7 @@ comparison_plan_record_groups <- function(
         est_keep = est_keep,
         agg = NULL,
         hyp = NULL
-    )
+    ))
     list(out = out, plan = plan)
 }
 

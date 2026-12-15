@@ -621,13 +621,23 @@ compute_plan_jacobian <- function(
 plan_std_error <- function(
     built,
     mfx,
-    estimates,
-    type,
+    estimates = built$cmp,
+    type = mfx@type,
     vcov = NULL,
     dots = list(),
     contrast_data = NULL,
-    variables = NULL,
+    variables = mfx@variables,
     numderiv = NULL) {
+    # A completed plan supplies grouping labels and any posterior draws.
+    # A bare plan leaves metadata already attached to mfx intact.
+    if (!is.null(mfx) && !is.null(built$cmp)) {
+        mfx@variable_names_by <- unique(c(
+            mfx@variable_names_by,
+            attr(built$cmp, "hypothesis_function_by")
+        ))
+        mfx@draws <- attr(estimates, "posterior_draws")
+    }
+
     if (inherits(vcov, "marginaleffects_vcov_unconditional")) {
         return(plan_unconditional_se(
             built = built,
@@ -653,8 +663,7 @@ plan_std_error <- function(
         stop_sprintf("Unknown plan kind: %s", kind %||% "NULL")
     }
 
-    if (
-        !isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
+    if (!isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
         return(list(mfx = mfx, estimates = estimates))
     }
 

@@ -6,18 +6,36 @@ plan_inputs <- function(kind, need_y) {
 }
 
 
-estimation_plan <- function(kind, n_pred, predict_args, baseline, eta, model_matrix_used, ...) {
+# Capture raw values and model diagnostics before padding, joins or grouping.
+estimation_plan <- function(kind, frames, predict_args, ...) {
+    baseline <- lapply(frames, `[[`, "estimate")
+    used_matrix <- function(x) isTRUE(attr(x, "marginaleffects_model_matrix_used"))
     plan <- list(
         kind = kind,
-        n_pred = n_pred,
+        n_pred = length(baseline[[1L]]),
         predict_args = predict_args,
         baseline = baseline,
-        eta = eta,
-        model_matrix_used = model_matrix_used,
+        eta = lapply(frames, attr, which = "marginaleffects_linear_predictor"),
+        model_matrix_used = all(vapply(frames, used_matrix, logical(1))),
         ...
     )
     plan$inputs <- plan_inputs(kind, plan$need_y)
     plan
+}
+
+
+# Initial predictions carry row labels, draws and model-specific attributes.
+# Replay needs only estimates, with errors passed to the inference backend.
+predict_inputs <- function(model, grids, type, dots, mfx = NULL, replay = FALSE) {
+    predict_fun <- if (replay) get_predict else get_predict_error
+    args <- list(model = model, type = type, newdata = NULL)
+    if (!is.null(mfx)) args$mfx <- mfx
+    args <- c(args, dots)
+    lapply(grids, function(grid) {
+        args["newdata"] <- list(grid)
+        out <- do_call(predict_fun, args)
+        if (replay) out[["estimate"]] else out
+    })
 }
 
 
@@ -26,12 +44,8 @@ plan_predict <- function(.plan, model_perturbed, ...) {
     # Serialized plans from earlier versions did not record the grid mapping.
     inputs <- .plan$inputs %||% plan_inputs(.plan$kind, .plan$need_y)
     dots <- sanitize_plan_predict_args(spec$dots, list(...))
-    args <- c(list(model = model_perturbed, type = spec$type, newdata = NULL), dots)
-    if (!is.null(spec$mfx)) args$mfx <- spec$mfx
-    lapply(inputs, function(grid) {
-        args$newdata <- spec[[grid]]
-        do_call(get_predict, args)[["estimate"]]
-    })
+    grids <- stats::setNames(spec[inputs], names(inputs))
+    predict_inputs(model_perturbed, grids, spec$type, dots, mfx = spec$mfx, replay = TRUE)
 }
 
 

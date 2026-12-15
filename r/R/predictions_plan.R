@@ -51,15 +51,13 @@ prediction_plan_build <- function(
     newdata <- mfx@newdata
     model <- if (is.null(model_perturbed)) mfx@model else model_perturbed
 
-    out <- get_predict_error(
-        model,
-        newdata = newdata,
-        type = type,
-        mfx = mfx,
-        ...
+    frames <- predict_inputs(model, list(pred = newdata), type, dots, mfx = mfx)
+    plan <- estimation_plan(
+        kind = "predictions",
+        frames = frames,
+        predict_args = list(type = type, newdata = newdata, mfx = mfx, dots = dots)
     )
-    linear_predictor <- attr(out, "marginaleffects_linear_predictor")
-    model_matrix_used <- isTRUE(attr(out, "marginaleffects_model_matrix_used"))
+    out <- frames$pred
     data.table::setDT(out)
 
     if (
@@ -71,7 +69,6 @@ prediction_plan_build <- function(
     }
 
     draws <- attr(out, "posterior_draws")
-    raw_estimate <- out[["estimate"]]
     keep <- NULL
     if ("rowid" %in% colnames(out)) {
         idx_keep <- out$rowid > 0
@@ -110,7 +107,8 @@ prediction_plan_build <- function(
 
     data.table::setattr(out, "posterior_draws", NULL)
     # A metadata join should preserve the unpadded prediction order.
-    pred <- if (is.null(keep)) raw_estimate else raw_estimate[keep]
+    pred <- plan$baseline$pred
+    if (!is.null(keep)) pred <- pred[keep]
     aligned <- identical(pred, out[["estimate"]])
     agg <- record_plan_aggregation(
         out,
@@ -119,22 +117,9 @@ prediction_plan_build <- function(
         verbose = verbose,
         ...
     )
-    plan <- estimation_plan(
-        kind = "predictions",
-        n_pred = length(raw_estimate),
-        baseline = list(pred = raw_estimate),
-        eta = list(pred = linear_predictor),
-        model_matrix_used = model_matrix_used,
-        predict_args = list(
-            type = type,
-            newdata = newdata,
-            mfx = mfx,
-            dots = dots
-        ),
-        keep = keep,
-        agg = agg$agg,
-        has_na = anyNA(pred)
-    )
+    plan$keep <- keep
+    plan$agg <- agg$agg
+    plan$has_na <- anyNA(pred)
     plan_complete(plan, agg$out, draws, hypothesis, by, newdata, mfx, aligned)
 }
 

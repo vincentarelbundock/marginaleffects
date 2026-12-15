@@ -353,25 +353,12 @@ comparisons <- function(
     )
     args <- utils::modifyList(args, dots)
     built <- do_call(comparison_plan_build, args)
-    cmp <- built$cmp
-
-    # hypothesis formula names are attached in by()
-    mfx@variable_names_by <- unique(c(
-        mfx@variable_names_by,
-        attr(cmp, "hypothesis_function_by")))
-
-    # bayesian posterior
-    mfx@draws <- attr(cmp, "posterior_draws")
-
     se <- plan_std_error(
         built = built,
         mfx = mfx,
-        estimates = cmp,
-        type = mfx@type,
         vcov = vcov,
         dots = dots,
         contrast_data = contrast_data,
-        variables = predictors,
         numderiv = numderiv
     )
     mfx <- se$mfx
