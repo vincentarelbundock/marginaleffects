@@ -91,7 +91,6 @@ sanitize_vcov <- function(model, vcov) {
         # Silence output, messages, and warnings, but propagate errors: an
         # error mapped to `NULL` would silently select the default vcov.
         fun <- out
-        out <- NULL
         tryCatch(
             utils::capture.output({
                 out <- suppressMessages(suppressWarnings(fun(model)))

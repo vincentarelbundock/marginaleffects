@@ -1,6 +1,6 @@
 supported_engine <- function(x) {
     insight::check_if_installed("parsnip")
-    tmp <- parsnip::extract_fit_engine(x)
+    parsnip::extract_fit_engine(x)
     return(TRUE)
 }
 

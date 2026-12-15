@@ -3,7 +3,6 @@ run_estimation_plan <- function(
     cross = FALSE, numderiv = NULL) {
     spec <- compile_estimand(kind, variables, cross)
     paired <- identical(kind, "comparisons")
-    if (paired) on.exit(settings_rm("marginaleffects_safefun_return1"), add = TRUE)
     evaluation <- spec$grid(mfx, spec, vcov)
     mfx <- evaluation$mfx
     built <- build_estimation_plan(mfx, type, spec, evaluation$grids, by, mfx@hypothesis,
@@ -128,17 +127,6 @@ build_estimation_plan <- function(mfx, type, spec, grids, by, hypothesis, dots) 
     }
     plan_complete(plan, out, rows$draws, hypothesis, rows$by,
         original %||% mfx@newdata, mfx, rows$aligned && !isTRUE(spec$custom))
-}
-
-
-# Retain the historical internal entry point for callers supplying paired grids.
-comparison_plan_build <- function(mfx, type, variables, original, lo, hi,
-    model_perturbed = NULL, by = NULL, hypothesis = NULL, cross = FALSE, ...) {
-    on.exit(settings_rm("marginaleffects_safefun_return1"), add = TRUE)
-    force(mfx)
-    spec <- compile_estimand("comparisons", variables, cross)
-    grids <- list(hi = hi, lo = lo, original = original)
-    build_estimation_plan(mfx, type, spec, grids, by, hypothesis, list(model_perturbed = model_perturbed, ...))
 }
 
 

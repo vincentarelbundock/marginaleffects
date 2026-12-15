@@ -49,7 +49,8 @@ comparison_call <- function(hi, lo, y, n, term, wts, tmp_idx, context) {
 
     tn <- term[1]
     key <- if (isTRUE(context$cross)) 1L else tn
-    fun <- context$fun_list[[key]]
+    variable <- context$variables[[key]]
+    fun <- variable[["function"]]
     fun_formals <- names(formals(fun))
 
     args <- list(
@@ -71,7 +72,7 @@ comparison_call <- function(hi, lo, y, n, term, wts, tmp_idx, context) {
     call <- list(
         n = n,
         fun = fun,
-        fun_key = context$variables[[key]][["fun_key"]],
+        fun_key = variable[["fun_key"]],
         args = args,
         uses_y = "y" %in% fun_formals
     )
@@ -247,7 +248,6 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
         cross = cross,
         newdata = newdata,
         variables = variables,
-        fun_list = lapply(variables, `[[`, "function"),
         elasticities = prepare_elasticities(variables, original, out, by)
     )
 

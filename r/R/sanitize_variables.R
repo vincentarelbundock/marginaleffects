@@ -2,9 +2,7 @@
 
 get_predictors <- function(variables, mfx) {
     model <- mfx@model
-    modeldata <- mfx@modeldata
     newdata <- mfx@newdata
-    calling_function <- mfx@calling_function
 
     stop_zero <- function(predictors) {
         if (length(predictors) == 0) {

@@ -17,17 +17,8 @@ get_predict.fixest <- function(
         )
     }
 
-    dots <- list(...)
-
-    # some predict methods raise warnings on unused arguments
-    unused <- c(
-        "normalize_dydx",
-        "step_size",
-        "numDeriv_method",
-        "conf.int",
-        "internal_call"
-    )
-    dots <- dots[setdiff(names(dots), unused)]
+    # Force extra arguments as before, without forwarding them to predict.fixest.
+    invisible(list(...))
 
     # fixest is super slow when using do call because of some `deparse()` call
     # issue #531: we don't want to waste time computing intervals or risk having

@@ -187,16 +187,10 @@ plot_predictions <- function(
     )
 
     dv <- mfx@variable_names_response
-    dv_label <- dv
-    if (!is.null(mfx@modeldata) && length(dv) == 1 && dv %in% colnames(mfx@modeldata)) {
-        dv_label <- attr(mfx@modeldata[[dv]], "label")
-    } else {
-        dv_label <- "Prediction"
+    dv_label <- if (!is.null(mfx@modeldata) && length(dv) == 1 && dv %in% colnames(mfx@modeldata)) {
+        attr(mfx@modeldata[[dv]], "label")
     }
-    if (is.null(dv_label)) {
-        dv_label <- "Prediction"
-    }
-    attr(datplot$estimate, "label") <- dv_label
+    attr(datplot$estimate, "label") <- dv_label %||% "Prediction"
 
     # return immediately if the user doesn't want a plot
     if (isFALSE(draw)) {

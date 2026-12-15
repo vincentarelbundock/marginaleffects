@@ -188,8 +188,6 @@ datagrid <- function(
         if (length(variable_names) > 0) {
             newdata <- subset(newdata, select = variable_names)
         }
-    } else {
-        variable_names <- colnames(newdata)
     }
     # summary grids (means, modes, ...) are not rows of the model data
     if (grid_type != "counterfactual") {
@@ -339,57 +337,19 @@ datagrid_newdata_to_list <- function(
     FUN_integer = NULL,
     FUN_binary = NULL,
     FUN_other = NULL) {
-    FUN_balanced <- list(
-        ".FUN_character" = unique_s,
-        ".FUN_factor" = unique_s,
-        ".FUN_logical" = unique_s,
-        ".FUN_binary" = unique_s,
-        ".FUN_numeric" = mean_na,
-        ".FUN_integer" = mean_i,
-        ".FUN_other" = mean_na
+    # A class-specific override takes precedence over FUN and the grid default.
+    default <- FUN
+    if (is.null(default) && grid_type == "counterfactual") default <- identity
+    categorical <- default %||% (if (grid_type == "balanced") unique_s else get_mode)
+    summaries <- list(
+        character = FUN_character %||% categorical,
+        factor = FUN_factor %||% categorical,
+        logical = FUN_logical %||% categorical,
+        binary = FUN_binary %||% categorical,
+        numeric = FUN_numeric %||% default %||% mean_na,
+        integer = FUN_integer %||% default %||% mean_i,
+        other = FUN_other %||% default %||% mean_na
     )
-
-    FUN_mean_or_mode <- list(
-        ".FUN_character" = get_mode,
-        ".FUN_factor" = get_mode,
-        ".FUN_logical" = get_mode,
-        ".FUN_binary" = get_mode,
-        ".FUN_numeric" = mean_na,
-        ".FUN_integer" = mean_i,
-        ".FUN_other" = mean_na
-    )
-
-    FUN_counterfactual <- stats::setNames(
-        rep(list(identity), length(FUN_balanced)),
-        names(FUN_balanced)
-    )
-
-    if (grid_type == "balanced") {
-        FUN_list <- FUN_balanced
-    } else if (grid_type == "mean_or_mode") {
-        FUN_list <- FUN_mean_or_mode
-    } else if (grid_type == "dataframe") {
-        FUN_list <- FUN_mean_or_mode
-    } else if (grid_type == "counterfactual") {
-        FUN_list <- FUN_counterfactual
-    }
-
-    # FUN overrides defaults from grid_type but not manual specifications
-    # order matters
-    if (!is.null(FUN)) {
-        FUN_list <- stats::setNames(rep(list(FUN), length(FUN_list)), names(FUN_list))
-    }
-
-    list2env(FUN_list, envir = environment())
-    if (!is.null(FUN_character)) .FUN_character <- FUN_character
-    if (!is.null(FUN_factor)) .FUN_factor <- FUN_factor
-    if (!is.null(FUN_logical)) .FUN_logical <- FUN_logical
-    if (!is.null(FUN_numeric)) .FUN_numeric <- FUN_numeric
-    if (!is.null(FUN_integer)) .FUN_integer <- FUN_integer
-    if (!is.null(FUN_binary)) .FUN_binary <- FUN_binary
-    if (!is.null(FUN_other)) .FUN_other <- FUN_other
-
-    values <- list()
 
     explicit_values <- list()
     explicit <- list(...)
@@ -439,21 +399,10 @@ datagrid_newdata_to_list <- function(
             implicit_values[[i]] <- get_mean_or_mode(newdata[[i]])
             next
         }
-        if (check_variable_class(variable_class, i, "binary")) {
-            implicit_values[[i]] <- .FUN_binary(newdata[[i]])
-        } else if (check_variable_class(variable_class, i, "character")) {
-            implicit_values[[i]] <- .FUN_character(newdata[[i]])
-        } else if (check_variable_class(variable_class, i, "logical")) {
-            implicit_values[[i]] <- .FUN_logical(newdata[[i]])
-        } else if (check_variable_class(variable_class, i, "categorical")) {
-            implicit_values[[i]] <- .FUN_factor(newdata[[i]])
-        } else if (check_variable_class(variable_class, i, "numeric")) {
-            implicit_values[[i]] <- .FUN_numeric(newdata[[i]])
-        } else if (check_variable_class(variable_class, i, "integer")) {
-            implicit_values[[i]] <- .FUN_integer(newdata[[i]])
-        } else {
-            implicit_values[[i]] <- .FUN_other(newdata[[i]])
-        }
+        kind <- variable_class[i]
+        if (kind %in% c("strata", "cluster")) kind <- "factor"
+        summarize <- summaries[[kind]] %||% summaries$other
+        implicit_values[[i]] <- summarize(newdata[[i]])
     }
 
     # Process factors in explicit values

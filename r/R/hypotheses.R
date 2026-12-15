@@ -292,12 +292,7 @@ hypotheses <- function(
 
     # bayesian posterior
     mfx@draws <- attr(b, "posterior_draws")
-    if (!is.null(mfx@draws)) {
-        J <- NULL
-        se <- rep(NA, length(b))
-
-        # standard errors via delta method
-    } else if (!vcov_false && isTRUE(checkmate::check_matrix(vcov))) {
+    if (is.null(mfx@draws) && !vcov_false && isTRUE(checkmate::check_matrix(vcov))) {
         args <- list(
             mfx = mfx,
             model_perturbed = model,
@@ -327,11 +322,7 @@ hypotheses <- function(
             J <- propagated$jacobian
         }
         mfx@jacobian <- J
-        mfx@draws <- NULL
-
-        # no standard error
     } else {
-        J <- mfx@draws <- NULL
         se <- rep(NA, length(b))
     }
 

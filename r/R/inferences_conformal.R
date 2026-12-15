@@ -47,7 +47,6 @@ get_conformal_bounds <- function(x, score, conf_level, mfx = NULL) {
     }
     model <- mfx@model
     response_name <- insight::find_response(model)
-    response <- x[[response_name]]
     resid <- attr(score, "residual_abs")
     if (is.null(resid)) {
         resid <- score

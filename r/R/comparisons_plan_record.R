@@ -1,8 +1,3 @@
-predictions_hi_lo_frequentist <- function(model, lo, hi, type, ...) {
-    predict_inputs(model, list(lo = lo, hi = hi), type, list(...))
-}
-
-
 # Issue #1803: with no estimable comparison, report it rather than fail an
 # internal consistency check on an empty result.
 stop_all_comparisons_missing <- function() {

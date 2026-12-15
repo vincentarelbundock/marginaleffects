@@ -229,7 +229,6 @@ predict_gamlss <- function(
     rownames <- nX[[1]][!onlydata]
     nrows <- sum(!onlydata)
     nac <- is.na(coef)
-    assign.coef <- attr(X, "assign")
     collapse <- type != "terms"
     Xpred <- X[!onlydata, ]
     Xpred <- matrix(Xpred, nrow = nrows)
