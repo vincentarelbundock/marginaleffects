@@ -139,11 +139,20 @@ update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FA
         })
     }
     splits <- c(splits, lapply(splits, `!`))
+    # Tied estimates can hide a dependence on the median when only probing
+    # unchanged outputs. Each shifted output must also agree with a joint shift.
+    if (length(splits)) {
+        all_up <- g(estimate + shift)
+        all_down <- g(estimate - shift)
+    }
     for (moved in splits) {
         up <- down <- estimate
         up[moved] <- up[moved] + shift[moved]
         down[moved] <- down[moved] - shift[moved]
-        if (!identical(g(up)[!moved], g0[!moved]) || !identical(g(down)[!moved], g0[!moved])) {
+        expected_up <- expected_down <- g0
+        expected_up[moved] <- all_up[moved]
+        expected_down[moved] <- all_down[moved]
+        if (!identical(g(up), expected_up) || !identical(g(down), expected_down)) {
             mfx@jacobian <- NULL
             mfx@inference_unavailable <- paste(
                 "Covariance-based inference is unavailable because the `transform`",
