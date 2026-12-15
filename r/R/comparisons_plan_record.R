@@ -43,10 +43,8 @@ comparison_plan_record_groups <- function(
     } else if (!all(keep_mask)) {
         which(keep_mask)
     }
-    if (length(na_keep) == 0 && !is.null(na_keep)) {
-        stop_all_comparisons_missing()
-    }
     if (!is.null(na_keep)) {
+        if (!length(na_keep)) stop_all_comparisons_missing()
         out <- out[na_keep]
     }
 
@@ -65,30 +63,25 @@ comparison_plan_record_groups <- function(
         group_rows <- groups_dt[[length(idx) + 1L]]
         perm <- unlist(group_rows, use.names = FALSE)
         group_len <- lengths(group_rows)
-        last <- cumsum(group_len)
-        bounds <- data.table::data.table(
-            first = last - group_len + 1L,
-            last = last
-        )
     } else {
         perm <- seq_len(n_out)
-        bounds <- data.table::data.table(first = 1L, last = n_out)
+        group_len <- n_out
     }
     out_sorted <- out[perm]
     perm_store <- if (identical(perm, seq_len(n_out))) NULL else perm
     input_rows <- comparison_input_rows(na_keep, perm_store)
 
-    plan_groups <- vector("list", nrow(bounds))
-    out_rows <- vector("list", nrow(bounds))
-    estimates <- vector("list", nrow(bounds))
-    out_wts <- vector("list", nrow(bounds))
+    last <- cumsum(group_len)
+    n_groups <- length(group_len)
+    plan_groups <- vector("list", n_groups)
+    out_rows <- vector("list", n_groups)
+    estimates <- vector("list", n_groups)
+    out_wts <- vector("list", n_groups)
     n_comp <- 0L
-    any_scalar_aggregate <- FALSE
 
-    for (j in seq_len(nrow(bounds))) {
-        rows <- seq.int(bounds$first[[j]], bounds$last[[j]])
-        n <- length(rows)
-        term <- out_sorted$term[rows]
+    for (j in seq_len(n_groups)) {
+        n <- group_len[[j]]
+        rows <- seq.int(last[[j]] - n + 1L, last[[j]])
         group_wts <- out_sorted$marginaleffects_wts_internal[rows]
         source_rows <- if (is.null(input_rows)) rows else input_rows[rows]
         call <- comparison_call(
@@ -96,57 +89,42 @@ comparison_plan_record_groups <- function(
             lo = point$lo[source_rows],
             y = point$y[source_rows],
             n = n,
-            term = term,
+            term = out_sorted$term[rows[1L]],
             wts = group_wts,
             tmp_idx = out_sorted$tmp_idx[rows],
             context = context
         )
-        con <- call$value
-
-        if (length(con) == 1) {
-            if (n > 1) {
-                any_scalar_aggregate <- TRUE
-            }
-            out_idx <- n_comp + 1L
-            out_rows[[j]] <- rows[[1]]
-            estimates[[j]] <- con
-            # The comparison consumed the unit-level weights and its output
-            # row stands for the whole group. Any further aggregation must
-            # weight that row by the group's total weight -- the pooled
-            # weighted mean -- never by the stale weight of whichever source
-            # row happened to come first, which is 0/0 = NaN when that weight
-            # is zero. Zero weights are routine in ATT/matching workflows.
-            out_wts[[j]] <- sum(group_wts)
-            n_comp <- n_comp + 1L
-        } else {
-            out_idx <- seq.int(n_comp + 1L, n_comp + n)
-            out_rows[[j]] <- rows
-            estimates[[j]] <- con
-            out_wts[[j]] <- group_wts
-            n_comp <- n_comp + n
-        }
+        # A scalar represents the whole group. Carry its total weight so
+        # subsequent averages do not depend on the first row's weight.
+        size <- length(call$value)
+        call$scalar <- size == 1L
+        out_rows[[j]] <- if (call$scalar) rows[1L] else rows
+        out_wts[[j]] <- if (call$scalar) sum(group_wts) else group_wts
+        estimates[[j]] <- call$value
         call$value <- NULL
         call$idx <- rows
-        call$out_idx <- out_idx
-        call$scalar <- length(con) == 1L
+        call$out_idx <- if (call$scalar) n_comp + 1L else seq.int(n_comp + 1L, n_comp + size)
+        n_comp <- n_comp + size
         plan_groups[[j]] <- call
     }
 
-    if (isTRUE(any_scalar_aggregate)) {
-        out <- out_sorted[unlist(out_rows, use.names = FALSE)]
+    # Validated comparison functions return either one value or one per row.
+    # Only a scalar for a multi-row group changes the output layout.
+    reduced <- n_comp < n_out
+    if (reduced) {
+        positions <- unlist(out_rows, use.names = FALSE)
+        out <- out_sorted[positions]
         if ("marginaleffects_wts_internal" %in% colnames(out)) {
-            out[,
-                marginaleffects_wts_internal := unlist(out_wts, use.names = FALSE)
-            ]
+            data.table::set(out, j = "marginaleffects_wts_internal", value = unlist(out_wts, use.names = FALSE))
         }
     } else {
         out <- out_sorted
     }
-    out[, estimate := unlist(estimates, use.names = FALSE)]
+    data.table::set(out, j = "estimate", value = unlist(estimates, use.names = FALSE))
 
     order_store <- NULL
     if (isTRUE(preserve_order)) {
-        ord <- order(perm[unlist(out_rows, use.names = FALSE)])
+        ord <- order(if (reduced) perm[positions] else perm)
         if (!identical(ord, seq_along(ord))) {
             out <- out[ord]
             order_store <- ord
@@ -154,7 +132,7 @@ comparison_plan_record_groups <- function(
     }
     out[, tmp_idx := NULL]
 
-    if (isTRUE(any_scalar_aggregate)) {
+    if (reduced) {
         keep_cols <- c(
             idx,
             grep(
@@ -168,11 +146,9 @@ comparison_plan_record_groups <- function(
     }
 
     est_keep <- if (anyNA(out$estimate)) which(!is.na(out$estimate)) else NULL
-    if (length(est_keep) == 0 && !is.null(est_keep)) {
-        stop_all_comparisons_missing()
-    }
     if (!is.null(est_keep)) {
-        out <- out[est_keep, drop = FALSE]
+        if (!length(est_keep)) stop_all_comparisons_missing()
+        out <- out[est_keep]
     }
 
     plan <- c(plan, list(

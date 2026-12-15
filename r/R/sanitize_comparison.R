@@ -37,12 +37,21 @@ comparison_spec <- function(fun, label, nonlinear = FALSE, avg_label = label,
 # Keep the public shorthand order, including the block of four slopes.
 comparison_family <- function(...) {
     specs <- list(...)
-    variants <- function(key) {
-        out <- lapply(specs, `[[`, key)
-        names(out) <- paste0(names(specs), key)
+    variants <- function(variant, suffix = variant) {
+        out <- Map(function(spec, key) {
+            entry <- spec[[variant]]
+            entry$arguments <- names(formals(entry$fun))
+            # Slopes of categorical variables are discrete differences.
+            categorical <- if ("eps" %in% entry$arguments) "difference" else key
+            entry$categorical <- paste0(categorical, suffix)
+            entry$average <- paste0(key, "avg")
+            entry$weighted <- paste0(key, "avgwts")
+            entry
+        }, specs, names(specs))
+        names(out) <- paste0(names(specs), suffix)
         out
     }
-    c(lapply(specs, `[[`, "unit"), variants("avg"), variants("avgwts"))
+    c(variants("unit", ""), variants("avg"), variants("avgwts"))
 }
 
 comparison_registry <- c(
@@ -81,27 +90,24 @@ comparison_registry <- c(
 )
 
 comparison_function_dict <- lapply(comparison_registry, `[[`, "fun")
-comparison_label_dict <- lapply(comparison_registry, `[[`, "label")
-comparison_nonlinear_keys <- names(Filter(function(x) isTRUE(x$nonlinear), comparison_registry))
+comparison_keys <- function(predicate) names(Filter(predicate, comparison_registry))
 
-comparison_arguments <- lapply(comparison_function_dict, function(fun) names(formals(fun)))
-comparison_elasticity_keys <- names(Filter(function(args) {
-    any(c("x", "y") %in% args)
-}, comparison_arguments))
-# Comparisons requiring the observed outcome use numerical differentiation.
-comparison_gradient_excluded <- names(Filter(function(args) "y" %in% args, comparison_arguments))
+# Weighted variants are selected internally when weights are supplied.
+comparison_public_keys <- comparison_keys(function(x) !"w" %in% x$arguments)
+comparison_elasticity_keys <- comparison_keys(function(x) any(c("x", "y") %in% x$arguments))
+comparison_gradient_excluded <- comparison_keys(function(x) "y" %in% x$arguments)
 
 # Draws are columns. Only the reduction changes for scalar comparisons.
-comparison_draw_keys <- names(Filter(function(args) {
-    all(args %in% c("hi", "lo", "eps"))
-}, comparison_arguments[!endsWith(names(comparison_arguments), "avg")]))
-comparison_draw_means <- lapply(
-    comparison_function_dict[paste0(comparison_draw_keys, "avg")],
-    function(fun) {
+comparison_draw_keys <- comparison_keys(function(x) {
+    x$reduction == "unit" && all(x$arguments %in% c("hi", "lo", "eps"))
+})
+comparison_draw_means <- local({
+    keys <- vapply(comparison_registry[comparison_draw_keys], `[[`, character(1), "average")
+    lapply(comparison_function_dict[keys], function(fun) {
         body(fun) <- do.call(substitute, list(body(fun), list(mean = quote(colMeans))))
         fun
-    }
-)
+    })
+})
 
 # Exact derivatives of the built-in comparison functions.
 #
@@ -129,9 +135,10 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
 
   # The derivative of an input is one for a row, or its normalized
   # weight when differentiating a mean.
-  reduction <- comparison_registry[[fun_key]]$reduction
-  if (is.null(reduction)) return(NULL)
-  arguments <- comparison_arguments[[fun_key]]
+  entry <- comparison_registry[[fun_key]]
+  if (is.null(entry)) return(NULL)
+  reduction <- entry$reduction
+  arguments <- entry$arguments
   a <- 1
   if (reduction != "unit") {
     if ("w" %in% arguments) {
@@ -208,11 +215,8 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
 
 
 sanity_comparison <- function(comparison) {
-    # wts versions are used internally but not available directly to users
-    valid <- names(comparison_function_dict)
-    valid <- valid[!grepl("wts$", valid)]
     checkmate::assert(
-        checkmate::check_choice(comparison, choices = valid),
+        checkmate::check_choice(comparison, choices = comparison_public_keys),
         checkmate::check_function(comparison)
     )
 }

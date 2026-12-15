@@ -139,20 +139,14 @@ prepare_elasticities <- function(variables, original, out, by) {
         original_index <- original[, ..original_cols]
     }
 
+    out_cols <- intersect(
+        c("rowid", "term", "group", by, grep("^contrast", names(out), value = TRUE)),
+        names(out)
+    )
     for (v in names(elasticities)) {
-        out_cols <- unique(c(
-            "rowid",
-            "term",
-            "group",
-            by,
-            grep("^contrast", colnames(out), value = TRUE)
-        ))
-        out_cols <- intersect(out_cols, colnames(out))
-
         # Keep only the current term so the elasticity vector has the right length.
         out_index <- out[term == v, ..out_cols]
 
-        # `original` is NULL when cross=TRUE.
         if (!is.null(original)) {
             # Remove columns left over from the previous loop iteration.
             if (v %in% colnames(original_index)) {
@@ -180,30 +174,16 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
     lo <- plan$predict_args$lo
     pred_or <- frames$or
     out <- data.table(frames$lo)
-    working_cols <- c(
-        intersect(
-            c("rowidcf", "term", "group", "type", "comparison_idx"),
-            colnames(original)
-        ),
-        grep("^contrast", colnames(original), value = TRUE),
-        intersect("marginaleffects_wts_internal", colnames(original))
-    )
-    if (isTRUE(checkmate::check_data_frame(by))) {
-        working_cols <- c(
-            working_cols,
-            setdiff(intersect(colnames(original), colnames(by)), "by")
-        )
-    }
-    if (
-        isTRUE(checkmate::check_formula(hypothesis)) &&
-            length(mfx@variable_names_datagrid) > 0
-    ) {
-        working_cols <- c(
-            working_cols,
-            intersect(mfx@variable_names_datagrid, colnames(original))
-        )
-    }
-    working_cols <- setdiff(unique(working_cols), colnames(out))
+    # Defer display-only columns until after aggregation. Preserve the grid's
+    # column order for mapping keys and the datagrid order for formula groups.
+    available <- setdiff(names(original), names(out))
+    working_cols <- intersect(c(
+        "rowidcf", "term", "group", "type", "comparison_idx",
+        grep("^contrast", available, value = TRUE),
+        "marginaleffects_wts_internal",
+        if (is.data.frame(by)) setdiff(intersect(available, names(by)), "by"),
+        if (inherits(hypothesis, "formula")) mfx@variable_names_datagrid
+    ), available)
     if (length(working_cols) > 0) {
         n_out <- nrow(out)
         n_orig <- nrow(original)
@@ -213,34 +193,26 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
                 if (n_out != n_orig) {
                     v <- rep(v, length.out = n_out)
                 }
-                out[, (col) := v]
+                data.table::set(out, j = col, value = v)
             }
         } else {
             out <- cbind(out, original[, ..working_cols])
         }
     }
-    extra_cols <- setdiff(colnames(original), colnames(out))
-
+    extra_cols <- setdiff(available, working_cols)
     if (isTRUE(cross)) {
-        cols <- setdiff(extra_cols, colnames(out))
-        if (length(cols) > 0) {
-            out <- cbind(out, original[, ..cols])
+        if (length(extra_cols)) {
+            out <- cbind(out, original[, ..extra_cols])
             extra_cols <- character()
         }
-        if (isTRUE(nrow(out) == nrow(lo))) {
-            tmp <- lo[
-                ,
-                .SD,
-                .SDcols = patterns("^contrast|marginaleffects_wts_internal")
-            ]
-            out <- cbind(out, tmp)
-            idx <- c(
-                "rowid",
-                grep("^contrast", colnames(out), value = TRUE),
-                colnames(out)
-            )
-            idx <- unique(idx)
-            out <- out[, ..idx]
+        if (nrow(out) == nrow(lo)) {
+            # Original already carries the labels and weights. Older paired
+            # grids can supply them on the low grid alone.
+            missing_cols <- grep("^contrast|marginaleffects_wts_internal",
+                setdiff(names(lo), names(out)), value = TRUE)
+            if (length(missing_cols)) out <- cbind(out, lo[, ..missing_cols])
+            first <- c("rowid", grep("^contrast", names(out), value = TRUE))
+            data.table::setcolorder(out, first)
         }
     }
 
@@ -248,8 +220,8 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
         out[, "term" := "cross"]
     }
 
-    implicit_by <- unique(grep("^term$|^contrast|^group$", names(out), value = TRUE))
     idx <- grep("^contrast|^group$|^term$|^type$|^comparison_idx$", names(out), value = TRUE)
+    implicit_by <- setdiff(idx, c("type", "comparison_idx"))
     if (is.data.frame(by)) {
         keys <- map_by_rows(out, by)
         # Mapped predictors replace their source keys before averaging inputs.
@@ -271,14 +243,12 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
         )
     }
 
-    fun_list <- sapply(names(variables), function(x) variables[[x]][["function"]])
-    elasticities <- prepare_elasticities(variables, original, out, by)
     comparison_context <- list(
         cross = cross,
         newdata = newdata,
         variables = variables,
-        fun_list = fun_list,
-        elasticities = elasticities
+        fun_list = lapply(variables, `[[`, "function"),
+        elasticities = prepare_elasticities(variables, original, out, by)
     )
 
     # Posterior draws (n_pred x ndraws) are replayed through the same plan as
@@ -300,11 +270,7 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
 
     data.table::set(out, j = "predicted_lo", value = plan$baseline$lo)
     data.table::set(out, j = "predicted_hi", value = plan$baseline$hi)
-    if (!is.null(pred_or)) {
-        out[, predicted := pred_or[["estimate"]]]
-    } else {
-        out[, predicted := NA_real_]
-    }
+    data.table::set(out, j = "predicted", value = plan$baseline$or %||% NA_real_)
 
     if (isTRUE(checkmate::check_character(by))) {
         # Join on row identifiers only. Joining on every shared column name
@@ -313,6 +279,7 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
         keys <- intersect(c("rowid", "rowidcf"), intersect(colnames(newdata), colnames(out)))
         need <- setdiff(intersect(by, colnames(newdata)), colnames(out))
         if (length(need) > 0 && length(keys) > 0) {
+            implicit_by <- c(implicit_by, grep("^term$|^contrast|^group$", need, value = TRUE))
             tmp <- unique(subset(newdata, select = c(keys, need)))
             out <- tryCatch(
                 merge(out, tmp, by = keys, all.x = TRUE, sort = FALSE),
@@ -329,8 +296,8 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
         out[, "marginaleffects_wts_internal" := NA]
     }
 
-    tmp <- grep("^term$|^contrast|^group$", colnames(out), value = TRUE)
-    out[, tmp_idx := seq_len(.N), by = tmp]
+    # Index within the original contrast, before mapped labels pool groups.
+    eval(substitute(out[, tmp_idx := seq_len(.N), by = B], list(B = implicit_by)))
 
     built <- comparison_plan_record_groups(
         out = out,
@@ -342,11 +309,9 @@ record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
     )
     # Group recording and replay share the input mapping and evaluator.
     # Verify that joining grouping metadata preserved the raw predictions.
-    builtin <- function(v) isTRUE(v[["fun_key"]] %in% names(comparison_function_dict))
-    aligned <- all(vapply(variables, builtin, logical(1))) &&
-        identical(out[["predicted_hi"]], plan$baseline$hi) &&
+    aligned <- identical(out[["predicted_hi"]], plan$baseline$hi) &&
         identical(out[["predicted_lo"]], plan$baseline$lo) &&
-        (is.null(pred_or) || identical(out[["predicted"]], pred_or[["estimate"]]))
+        (is.null(pred_or) || identical(out[["predicted"]], plan$baseline$or))
     out <- built$out
     plan <- built$plan
 

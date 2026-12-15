@@ -57,6 +57,8 @@ get_comparisons_data <- function(
     }
 
     combine <- function(side) {
+        # A single term already has the complete grid, including its row order.
+        if (length(pieces) == 1L) return(pieces[[1L]][[side]])
         parts <- lapply(pieces, `[[`, side)
         if (!isTRUE(cross)) {
             return(rbindlist(parts, fill = TRUE, ignore.attr = TRUE))

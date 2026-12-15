@@ -322,100 +322,64 @@ sanitize_predictor_specs <- function(predictors, mfx) {
     predictors
 }
 
-# Built-in slopes declare a step size, including their averaged variants.
 comparison_is_slope <- function(key) {
-    isTRUE(key %in% names(comparison_function_dict)) &&
-        "eps" %in% names(formals(comparison_function_dict[[key]]))
+    "eps" %in% comparison_registry[[key %||% NA_character_]]$arguments
 }
 
-get_comparison_functions <- function(mfx) {
-    comparison <- mfx@comparison
-    if (is.function(comparison)) {
-        return(list(
-            fun_numeric = comparison,
-            fun_categorical = comparison,
-            lab_numeric = "custom",
-            lab_categorical = "custom",
-            key_numeric = NA_character_,
-            key_categorical = NA_character_,
-            comparison = comparison
-        ))
-    }
 
-    if (is.character(comparison)) {
-        by <- mfx@by
-        # switch to the avg version when there is a `by` function
-        # Issue #1803: a `by` data frame that groups by predictors must give
-        # the same estimand as a character vector: a ratio of means, not a
-        # mean of ratios. Only these nonlinear shortcuts differ; for
-        # differences and slopes, the avg variant equals the mean of unit
-        # values. Data frames that map output labels (`term`, `contrast`,
-        # `group`) are left alone: those labels change under the avg variants.
-        by_df_switch <- by_maps_predictors(by, colnames(mfx@newdata)) &&
-            comparison %in% comparison_nonlinear_keys
-        if (
-            (isTRUE(checkmate::check_character(by)) || isTRUE(by) || by_df_switch) &&
-                !isTRUE(grepl("avg$", comparison))
-        ) {
-            comparison <- paste0(comparison, "avg")
-        }
-
-        # weights if user requests `avg` or automatically switched
-        if (
-            isTRUE(grepl("avg$", comparison)) &&
-                "marginaleffects_wts_internal" %in% colnames(mfx@newdata)
-        ) {
-            comparison <- paste0(comparison, "wts")
-        }
-    }
-
-    # Categorical predictors use discrete differences for every slope family.
-    # Preserve the reduction suffix (avg or avgwts) and the original NULL default.
-    key_numeric <- comparison %||% "difference"
-    key_categorical <- if (comparison_is_slope(key_numeric)) {
-        base <- sub("avg(wts)?$", "", key_numeric)
-        sub(base, "difference", key_numeric, fixed = TRUE)
+# A predictor mapping must use the same ratio of means as grouping by
+# column name. Output-label mappings rely on the unit contrast labels.
+resolve_comparison <- function(mfx) {
+    key <- mfx@comparison
+    if (!is.character(key)) return(key)
+    entry <- comparison_registry[[key]]
+    by <- mfx@by
+    grouped <- isTRUE(by) || is.character(by) ||
+        (isTRUE(entry$nonlinear) && by_maps_predictors(by, names(mfx@newdata)))
+    if (!grouped && entry$reduction == "unit") return(key)
+    if ("marginaleffects_wts_internal" %in% names(mfx@newdata)) {
+        entry$weighted
     } else {
-        key_numeric
+        entry$average
     }
-    list(
-        fun_numeric = comparison_function_dict[[key_numeric]],
-        fun_categorical = comparison_function_dict[[key_categorical]],
-        lab_numeric = comparison_label_dict[[key_numeric]],
-        lab_categorical = comparison_label_dict[[key_categorical]],
-        key_numeric = key_numeric,
-        key_categorical = key_categorical,
-        comparison = comparison
-    )
 }
 
-add_functions_and_labels <- function(predictors, comparison_config, mfx) {
-    modeldata <- mfx@modeldata
+
+# Resolve each predictor once. Built-ins take their operation, label and
+# categorical alternative from the same entry, including weighted averages.
+compile_variables <- function(predictors, mfx) {
+    comparison <- resolve_comparison(mfx)
+    custom <- is.function(comparison)
+    requested <- if (custom) NA_character_ else comparison %||% "difference"
+    entry <- if (custom) {
+        list(fun = comparison, label = "custom", categorical = requested)
+    } else {
+        comparison_registry[[requested]]
+    }
 
     for (v in names(predictors)) {
-        if (
-            (check_variable_class(mfx, v, "numeric") || check_variable_class(mfx, v, "integer")) &&
-                !check_variable_class(mfx, v, "binary")
-        ) {
-            fun <- comparison_config$fun_numeric
-            lab <- comparison_config$lab_numeric
-            key <- comparison_config$key_numeric
-        } else {
-            fun <- comparison_config$fun_categorical
-            lab <- comparison_config$lab_categorical
-            key <- comparison_config$key_categorical
+        key <- requested
+        op <- entry
+        if (!identical(entry$categorical, requested) &&
+            !check_variable_class(mfx, v, c("numeric", "integer"))) {
+            key <- entry$categorical
+            op <- comparison_registry[[key]]
+        }
+        x <- mfx@modeldata[[v]]
+        eps <- mfx@eps
+        if (is.null(eps) && is.numeric(x)) {
+            eps <- 1e-4 * diff(range(x, na.rm = TRUE, finite = TRUE))
+            if (eps == 0) eps <- 1e-4
+            check_eps_representable(eps, c(x, mfx@newdata[[v]]), v, key)
         }
         predictors[[v]] <- list(
-            "name" = v,
-            "function" = fun,
-            "label" = lab,
-            "value" = predictors[[v]],
-            "comparison" = comparison_config$comparison,
-            "fun_key" = key
+            name = v, "function" = op$fun, label = op$label,
+            value = predictors[[v]], comparison = comparison, fun_key = key, eps = eps
         )
     }
     predictors
 }
+
 
 # Issue #1803: x +/- eps / 2 is evaluated at the magnitude of x. When the
 # default step is below the spacing of representable values there (e.g., a
@@ -442,34 +406,8 @@ check_eps_representable <- function(eps, x, variable, key) {
     invisible(NULL)
 }
 
-add_epsilon_values <- function(predictors, mfx, eps) {
-    modeldata <- mfx@modeldata
-
-    # epsilon for finite difference
-    for (v in names(predictors)) {
-        if (!is.null(eps)) {
-            predictors[[v]][["eps"]] <- eps
-        } else if (is.numeric(modeldata[[v]])) {
-            predictors[[v]][["eps"]] <- 1e-4 *
-                diff(range(modeldata[[v]], na.rm = TRUE, finite = TRUE))
-            # 1-row grid has 0 range
-            if (predictors[[v]][["eps"]] == 0) {
-                predictors[[v]][["eps"]] <- 1e-4
-            }
-            check_eps_representable(
-                predictors[[v]][["eps"]],
-                c(modeldata[[v]], mfx@newdata[[v]]),
-                v,
-                predictors[[v]][["fun_key"]]
-            )
-        } else {
-            predictors[[v]]["eps"] <- list(NULL)
-        }
-    }
-    predictors
-}
-
-sanitize_internal_variables <- function(predictors, mfx, model, calling_function) {
+sanitize_internal_variables <- function(predictors, mfx) {
+    model <- mfx@model
     # can't take the slope of an outcome, except in weird brms models (issue #1006)
     if (!inherits(model, "brmsfit") || !isTRUE(length(model$formula$forms) > 1)) {
         dv <- mfx@variable_names_response
@@ -491,7 +429,7 @@ sanitize_internal_variables <- function(predictors, mfx, model, calling_function
     predictors <- predictors[
         !names(predictors) %in% c("marginaleffects_wts_internal", "rowid_dedup")
     ]
-    if (length(predictors) == 0 && calling_function == "comparisons") {
+    if (length(predictors) == 0 && mfx@calling_function == "comparisons") {
         stop_sprintf("No valid predictor variable.")
     }
 
@@ -522,23 +460,10 @@ add_variables <- function(
         predictors <- add_numeric_shortcuts(predictors, mfx)
     }
 
-    # Set defaults and validate
-    modeldata <- mfx@modeldata
     predictors <- add_default_values(predictors, mfx)
     predictors <- sanitize_predictor_specs(predictors, mfx)
-
-    # Configure comparison functions and labels
-    comparison_config <- get_comparison_functions(mfx)
-    predictors <- add_functions_and_labels(predictors, comparison_config, mfx)
-
-    # Add epsilon values
-    predictors <- add_epsilon_values(predictors, mfx, mfx@eps)
-
-    # Final sanitization
-    predictors <- sanitize_internal_variables(predictors, mfx, mfx@model, mfx@calling_function)
-
-    # output
-    mfx@variables <- predictors
+    predictors <- compile_variables(predictors, mfx)
+    mfx@variables <- sanitize_internal_variables(predictors, mfx)
     return(mfx)
 }
 
