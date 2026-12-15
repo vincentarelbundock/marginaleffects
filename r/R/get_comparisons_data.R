@@ -109,6 +109,13 @@ clean_comparison_grid <- function(x, cols = names(x)) {
         if (length(cl) == 2 && cl[1] == "labelled") {
             class(x[[col]]) <- cl[2]
         }
+        # Models record their own contrasts. Some `predict()` methods warn when
+        # factors in `newdata` also carry them, at every derivative step.
+        if (is.factor(x[[col]]) && !is.null(attr(x[[col]], "contrasts", exact = TRUE))) {
+            value <- x[[col]]
+            attr(value, "contrasts") <- NULL
+            x[[col]] <- value
+        }
     }
     x
 }
