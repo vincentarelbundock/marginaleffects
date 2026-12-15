@@ -206,12 +206,9 @@ predictions <- function(
         vcov = vcov,
         by = by,
         env = environment(),
-        ...
+        ...,
+        .newdata_call = rlang::enquo(newdata)
     )
-
-    # newdata
-    scall <- rlang::enquo(newdata)
-    mfx <- add_newdata(mfx, scall, newdata = newdata, by = by, wts = wts)
 
     # multiple imputation
     if (inherits(mfx@model, c("mira", "amest"))) {
@@ -272,45 +269,9 @@ predictions <- function(
 
     prediction_type <- if (link_to_response) "link" else mfx@type
 
-    # main estimation
-    args <- list(
-        mfx = mfx,
-        type = prediction_type,
-        hypothesis = mfx@hypothesis,
-        by = by
-    )
-
-    args <- utils::modifyList(args, dots)
-    built <- do_call(prediction_plan_build, args)
-    tmp <- built$cmp
-
-    # two cases when tmp is a data.frame
-    # get_predict gets us rowid with the original rows
-    if (!inherits(tmp, "data.frame")) {
-        tmp <- data.frame(mfx@newdata$rowid, mfx@type, tmp)
-        colnames(tmp) <- c("rowid", "type", "estimate")
-        if ("rowidcf" %in% colnames(mfx@newdata)) {
-            tmp[["rowidcf"]] <- mfx@newdata[["rowidcf"]]
-        }
-    }
-
-    if (!unconditional && !isFALSE(vcov)) {
-        mfx@vcov_type <- get_vcov_label(vcov)
-        mfx@vcov_model <- get_vcov(mfx@model, vcov = vcov, type = prediction_type, ...)
-    }
-
-    se <- plan_std_error(
-        built = built,
-        mfx = mfx,
-        estimates = tmp,
-        type = prediction_type,
-        vcov = vcov,
-        dots = dots
-    )
-    mfx <- se$mfx
-    tmp <- se$estimates
-
-    # Common path for both the analytic and fallback paths
+    built <- run_estimation_plan(mfx, by, vcov, dots, type = prediction_type)
+    mfx <- built$mfx
+    tmp <- built$estimates
 
     mfx <- add_degrees_of_freedom(
         mfx = mfx,
@@ -342,15 +303,8 @@ predictions <- function(
     conf_int <- (!isFALSE(vcov) || unconditional) &&
         ("std.error" %in% colnames(out) || !is.null(mfx@draws))
 
-    capture_replay <- settings_equal("marginaleffects_capture_simulation_replay", TRUE)
-    mfx <- simulation_replay_store(
-        mfx,
-        built$plan,
-        transforms = list(linv, transform),
-        enabled = capture_replay
-    )
-
     return(finalize_estimates(
+        .plan = built$plan,
         out = out,
         mfx = mfx,
         by = by,

@@ -268,14 +268,7 @@ add_wts_column <- function(wts, newdata, model) {
 
 
 
-add_newdata <- function(
-    mfx,
-    scall,
-    newdata = NULL,
-    by = FALSE,
-    wts = FALSE,
-    cross = NULL,
-    comparison = NULL) {
+add_newdata <- function(mfx, scall, newdata = NULL, by = FALSE, wts = FALSE) {
     # For mice objects, defer all processing to process_imputation()
     if (inherits(mfx@model, c("mira", "amest"))) {
         # Store the raw newdata (could be a call) for later processing

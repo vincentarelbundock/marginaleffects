@@ -1,3 +1,37 @@
+# Both builders return a data frame of estimates and the plan for inference.
+run_estimation_plan <- function(
+    mfx, by, vcov, dots, type = mfx@type,
+    contrast_data = NULL, cross = FALSE, numderiv = NULL) {
+    args <- list(mfx = mfx, type = type, hypothesis = mfx@hypothesis, by = by)
+    builder <- prediction_plan_build
+    if (!is.null(contrast_data)) {
+        builder <- comparison_plan_build
+        args <- c(args, list(variables = mfx@variables, cross = cross), contrast_data)
+    }
+    built <- do_call(builder, utils::modifyList(args, dots))
+
+    # Comparisons need the covariance before constructing their grids.
+    # Predictions defer it until the model has produced the point estimates.
+    if (is.null(contrast_data) && !isFALSE(vcov) &&
+        !inherits(vcov, "marginaleffects_vcov_unconditional")) {
+        mfx@vcov_type <- get_vcov_label(vcov)
+        mfx@vcov_model <- do_call(get_vcov, c(list(mfx@model, vcov = vcov, type = type), dots))
+    }
+
+    result <- plan_std_error(
+        built = built,
+        mfx = mfx,
+        type = type,
+        vcov = vcov,
+        dots = dots,
+        contrast_data = contrast_data,
+        numderiv = numderiv
+    )
+    result$plan <- built$plan
+    result
+}
+
+
 # Names are evaluator inputs. Values point to grids in predict_args, which
 # can acquire cached model matrices after the plan is built.
 plan_inputs <- function(kind, need_y) {

@@ -201,39 +201,31 @@ marginaleffects_init <- function(
     by,
     slots = list(),
     env = parent.frame(),
-    ...) {
+    ...,
+    .newdata_call = NULL) {
     if (inherits(model, "marginaleffects_internal")) {
-        return(model)
-    }
-
-    # pass through ... to avoid calling `get_modeldata()` in inferences()
-    if ("modeldata" %in% ...names()) {
-        modeldata <- ...get("modeldata")
+        mfx <- model
     } else {
-        modeldata <- NULL
+        # inferences() can supply modeldata to avoid another extraction.
+        modeldata <- if ("modeldata" %in% ...names()) ...get("modeldata")
+        call <- construct_call(model, calling_function, env = env)
+        model <- sanitize_model(
+            model,
+            call = call,
+            newdata = newdata,
+            wts = wts,
+            vcov = vcov,
+            by = by,
+            ...
+        )
+        args <- list(call = call, model = model, modeldata = modeldata, by = by)
+        mfx <- do_call(new_marginaleffects_internal, c(args, slots))
     }
 
-    call <- construct_call(model, calling_function, env = env)
-    model <- sanitize_model(
-        model,
-        call = call,
-        newdata = newdata,
-        wts = wts,
-        vcov = vcov,
-        by = by,
-        ...
-    )
-
-    args <- c(
-        list(
-            call = call,
-            model = model,
-            modeldata = modeldata,
-            by = by
-        ),
-        slots
-    )
-    do_call(new_marginaleffects_internal, args)
+    # The public caller captures the original expression in its own frame.
+    # A quosure of NULL still requests the default grid.
+    if (is.null(.newdata_call)) return(mfx)
+    add_newdata(mfx, .newdata_call, newdata = newdata, by = by, wts = wts)
 }
 
 #' Extract calling function name from call object

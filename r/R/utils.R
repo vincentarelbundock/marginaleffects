@@ -53,7 +53,15 @@ finalize_estimates <- function(
     drop_group = FALSE,
     conf_int = TRUE,
     pre_transform = NULL,
-    ...) {
+    ...,
+    .plan = NULL) {
+    mfx <- simulation_replay_store(
+        mfx,
+        .plan,
+        transforms = list(pre_transform, transform),
+        enabled = settings_equal("marginaleffects_capture_simulation_replay", TRUE)
+    )
+
     if (isTRUE(conf_int)) {
         out <- get_ci(out, mfx)
     }

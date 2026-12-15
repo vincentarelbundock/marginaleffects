@@ -247,23 +247,11 @@ comparisons <- function(
         wts = wts,
         vcov = vcov,
         by = by,
-        slots = list(
-            comparison = comparison,
-            cross = cross,
-            eps = eps
-        ),
+        slots = list(comparison = comparison, cross = cross, eps = eps),
         env = environment(),
-        ...
+        ...,
+        .newdata_call = rlang::enquo(newdata)
     )
-
-    scall <- rlang::enquo(newdata)
-    mfx <- add_newdata(mfx,
-        scall,
-        newdata = newdata,
-        by = by,
-        wts = wts,
-        cross = cross,
-        comparison = comparison)
 
     # multiple imputation
     # before sanity_dots(): the call is evaluated again for each imputed
@@ -340,31 +328,14 @@ comparisons <- function(
     args <- utils::modifyList(args, dots)
     contrast_data <- do_call(get_comparisons_data, args)
 
-    args <- list(
-        mfx = mfx,
-        variables = predictors,
-        type = mfx@type,
-        original = contrast_data[["original"]],
-        hi = contrast_data[["hi"]],
-        lo = contrast_data[["lo"]],
-        by = by,
-        cross = cross,
-        hypothesis = mfx@hypothesis
-    )
-    args <- utils::modifyList(args, dots)
-    built <- do_call(comparison_plan_build, args)
-    se <- plan_std_error(
-        built = built,
-        mfx = mfx,
-        vcov = vcov,
-        dots = dots,
+    built <- run_estimation_plan(
+        mfx, by, vcov, dots,
         contrast_data = contrast_data,
+        cross = cross,
         numderiv = numderiv
     )
-    mfx <- se$mfx
-    cmp <- se$estimates
-
-    # Common path for both the analytic and fallback paths
+    mfx <- built$mfx
+    cmp <- built$estimates
 
     # Issue #1803: a `df` column of `newdata` must not become the degrees of
     # freedom used for inference.
@@ -381,15 +352,8 @@ comparisons <- function(
         cmp[["df"]] <- NULL
     }
 
-    capture_replay <- settings_equal("marginaleffects_capture_simulation_replay", TRUE)
-    mfx <- simulation_replay_store(
-        mfx,
-        built$plan,
-        transforms = list(transform),
-        enabled = capture_replay
-    )
-
     return(finalize_estimates(
+        .plan = built$plan,
         out = cmp,
         mfx = mfx,
         by = by,
