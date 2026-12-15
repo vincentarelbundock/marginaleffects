@@ -4,6 +4,8 @@
 
 Breaking changes:
 
+* `rowid` is reserved for identifying observations. If your model uses it as a predictor, rename the column and refit the model. When `newdata` contains repeated or missing row identifiers, the package assigns new sequential identifiers before computing estimates. PR #1817.
+* Custom `get_predict()` methods should accept `model`, `newdata`, and `...`. The estimation engine no longer passes its internal `mfx` object. Return the position of each input row in `rowid`. For predictions in input order, use `seq_len(nrow(newdata))`. See the [extension guide](https://marginaleffects.com/bonus/extensions.html). PR #1817.
 * `vcov()` and `components(x, "jacobian")` are now on the scale of the displayed estimates. For predictions with `type = "invlink(link)"` (the default in `predictions()` for `glm` and similar models) and for results with a `transform`, the stored Jacobian follows the back-transformation, so `vcov()` and post-hoc `hypotheses()` agree with the estimates. Previously, they paired transformed estimates with a covariance matrix on the link or untransformed scale. A `transform` function which is not elementwise (e.g., `function(x) x - mean(x)`) now disables `vcov()` and post-hoc `hypotheses()`. Issue #1803.
 * `vcov()`, post-hoc `hypotheses()`, and `get_draws()` raise an error when the rows of a result were subset or reordered after estimation, because the stored Jacobian and draws no longer match the rows. Use the `hypothesis`, `by`, `newdata`, or `variables` arguments in the original call instead. Renaming terms or recoding labels is allowed. Issue #1803.
 * `vcov = "unconditional"`: a counterfactual grid must know the model whose data it copies. Build it with `datagrid(model = model, ...)`, or with a `datagrid()` call in the `newdata` argument. A grid built from a data frame alone, as in `datagrid(newdata = dat, grid_type = "counterfactual")`, raises an error, because its rows cannot be matched to the model data once values are overwritten. `inferences(method = "fwb")` treats such a grid as fixed, with a warning. Issue #1803.
@@ -21,6 +23,10 @@ Performance:
 
 Bug fixes:
 
+* Comparisons and slopes keep observations distinct when stacked grids repeat `rowid` values. Grouping columns named `agg`, `estimate_source`, `plan`, or `draws` no longer interfere with calculations. Predictors such as `contrastDose` no longer split averages into unintended groups. PR #1817.
+* Fixed comparisons for multiple variables with `nestedLogit`, grouped estimates with `biglm`, `bigglm`, and `svyglm`, and elasticities with `svyglm`. PR #1817.
+* `comparisons()` now respects `vcov = FALSE` for `glmmTMB`, `gamlss`, and `orm` models. PR #1817.
+* Fixed rugs for binary predictors and predictors wrapped in `factor()`, and fixed `plot_comparisons()` with several variables supplied as a list. PR #1817.
 * The `vcov` shorthands `"boot"`, `"rsample"`, `"fwb"`, and `"simulation"` ignored the `R`, `conf_type`, and `data_train` arguments: the default 1,000 replicates were drawn, with one warning about an unknown argument in each of them. These arguments are now passed to `inferences()`, so `avg_predictions(model, vcov = "boot", R = 500)` gives the same result as `avg_predictions(model, vcov = FALSE) |> inferences(method = "boot", R = 500)`. Issue #1810.
 * `marginaleffects_wts_internal` is reserved for averaging weights. Rename this predictor and refit a model that uses it. When `wts = FALSE`, the column in `newdata` is ignored. Thanks to @vincentarelbundock for the report (#1804).
 * `nnet::multinom()` models whose variance-covariance matrix is singular now raise a warning. With predictors on very different scales (e.g., income in dollars), `vcov.multinom()` inverts the Hessian with `MASS::ginv()`, which drops some directions, and every standard error is too small: on `lalonde` with earnings in dollars, the standard error of an average comparison was 80 times too small. Rescale the predictors and refit.

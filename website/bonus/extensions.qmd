@@ -97,8 +97,12 @@ Then, we define 4 methods:
     - Returns: A named square variance-covariance matrix.
 1. `get_predict()`
     - Mandatory arguments: `model`, `newdata` (data frame), `...`
-    - Option arguments: `type` and other model-specific arguments.
-    - Returns: A data frame with two columns: a unique `rowid` and a column of `estimate` values.
+    - Optional arguments: `type` and other model-specific arguments.
+    - Returns a data frame with columns `rowid` and `estimate`.
+
+Each `rowid` identifies a row **within the current call** to `get_predict()`. For one prediction per input row in the same order, use `seq_len(nrow(newdata))`. If you reorder or subset the predictions, apply the same operation to those row numbers. For multiple outcomes, repeat the row numbers for each outcome and include a `group` column identifying the outcome.
+
+A single call can include several interventions on the same observations. The package maps the returned positions back to those observations. Your method should use the supplied model and data directly. The estimation engine does not pass its internal `mfx` object.
 
 Note that each of these methods will be named with the suffix `.lm_manual` to indicate that they should be used whenever `marginaleffects` needs to process an object of class `lm_manual`.
 

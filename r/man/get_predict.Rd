@@ -318,11 +318,20 @@ package. See the "Model-Specific Arguments" section of the
 arguments.}
 }
 \value{
-A data.frame of predicted values with a number of rows equal to the
-number of rows in \code{newdata} and columns "rowid" and "estimate". A "group"
-column is added for multivariate models or models with categorical outcomes.
+A data frame with columns \code{rowid} and \code{estimate}. Each \code{rowid}
+is the one-based position of the corresponding observation in this call's
+\code{newdata}. For one prediction per row in input order, use
+\code{seq_len(nrow(newdata))}. If predictions are reordered or subset, apply
+the same operation to their positions. For multiple outcomes, repeat the
+positions and identify the outcome in a \code{group} column.
 }
 \description{
 Get predicted values from a model object (internal function)
+}
+\details{
+The estimation engine can stack several interventions in one
+call. It maps returned positions back to the original observations.
+Custom methods should accept \code{model}, \code{newdata}, and \code{...} and should
+not require the internal \code{mfx} object.
 }
 \keyword{internal}

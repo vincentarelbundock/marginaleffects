@@ -94,15 +94,7 @@ comparison_plan_record_groups <- function(
     }
 
     if (reduced) {
-        keep_cols <- c(
-            idx,
-            grep(
-                "^estimate$|^contrast|^group$|^term$|^marginaleffects_wts_internal$",
-                colnames(out),
-                value = TRUE
-            )
-        )
-        keep_cols <- unique(intersect(keep_cols, colnames(out)))
+        keep_cols <- unique(c(idx, "estimate", "marginaleffects_wts_internal"))
         out <- subset(out, select = keep_cols)
     }
 

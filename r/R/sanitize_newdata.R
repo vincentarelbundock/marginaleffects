@@ -184,6 +184,15 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         # object (a `datagrid()` output or a `predictions` object passed as
         # `newdata`) would be converted to a data.table in place.
         newdata <- data.table::copy(newdata)
+        # Stacked datagrids can restart their row numbering. Each reference
+        # row must have a unique key before crossing or stacking interventions.
+        # Leave counterfactual and model-data identifiers unchanged.
+        ids <- newdata[["rowid"]]
+        if (anyNA(ids) || anyDuplicated(ids)) {
+            real <- is.na(ids) | ids > 0
+            ids[real] <- seq_len(sum(real))
+            newdata[["rowid"]] <- ids
+        }
     }
 
     # Add weights column if needed

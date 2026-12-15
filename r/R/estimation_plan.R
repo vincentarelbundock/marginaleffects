@@ -164,9 +164,10 @@ build_estimation_plan <- function(request, model, newdata, grids) {
     dots[["model_perturbed"]] <- dots[["verbose"]] <- NULL
     plan$predict_args <- c(list(type = type, dots = dots), grids)
 
-    frames <- predict_inputs(model, plan_grids(plan, initial = TRUE), type, dots, joint = capabilities$joint_prediction)
+    inputs <- plan_grids(plan, initial = TRUE)
+    frames <- predict_inputs(model, inputs, type, dots, joint = capabilities$joint_prediction)
     # Capture diagnostics before padding, joins or grouping.
-    plan$layout <- prediction_layout(frames[[1L]])
+    plan$layout <- prediction_layout(frames[[1L]], inputs[[1L]])
     plan$baseline <- lapply(frames, `[[`, "estimate")
     plan$n_pred <- length(plan$baseline[[1L]])
     # Capture draws before alignment can remove attributes by reference.
@@ -187,7 +188,9 @@ build_estimation_plan <- function(request, model, newdata, grids) {
     out <- rows$out
     if (!is.null(draws)) {
         draws <- plan_evaluate(plan, draws)
-        if (!is.null(plan$setup$draw_center)) out[, estimate := plan_draws_center(draws, plan$setup$draw_center)]
+        if (!is.null(plan$setup$draw_center)) {
+            data.table::set(out, j = "estimate", value = plan_draws_center(draws, plan$setup$draw_center))
+        }
     }
     if (rows$aggregate) {
         agg <- record_plan_aggregation(out, newdata, rows$by, verbose)
@@ -207,8 +210,8 @@ build_estimation_plan <- function(request, model, newdata, grids) {
 
 
 # Keep only the labels needed to verify positional replay.
-prediction_layout <- function(frame) {
-    list(n = nrow(frame), rowid = frame[["rowid"]], group = frame[["group"]])
+prediction_layout <- function(frame, grid = frame) {
+    list(n = nrow(frame), rowid = frame[["rowid"]], group = frame[["group"]], source = grid[["rowid"]])
 }
 
 
@@ -223,6 +226,10 @@ predict_inputs <- function(model, grids, type, dots, replay = FALSE, joint = FAL
         predict_fun <- if (replay) get_predict else get_predict_error
         args <- c(list(model = model, type = type, newdata = NULL), dots)
         lapply(grids, function(grid) {
+            # Adapters always see positions in this prediction grid. Source
+            # identifiers can repeat across terms or be in arbitrary order.
+            positions <- seq_len(nrow(grid))
+            if (!identical(grid[["rowid"]], positions)) grid[["rowid"]] <- positions
             args["newdata"] <- list(grid)
             do_call(predict_fun, args)
         })
@@ -230,7 +237,7 @@ predict_inputs <- function(model, grids, type, dots, replay = FALSE, joint = FAL
 
     # Equal lengths alone cannot detect a permutation of outcomes or rows.
     for (i in seq_along(frames)[-1L]) {
-        if (!identical(prediction_layout(frames[[1L]]), prediction_layout(frames[[i]]))) {
+        if (!identical(prediction_layout(frames[[1L]], grids[[1L]]), prediction_layout(frames[[i]], grids[[i]]))) {
             stop_sprintf("Model predictions returned different rows or outcome groups across intervention grids.")
         }
     }
@@ -257,9 +264,10 @@ plan_grids <- function(plan, initial = FALSE) {
 plan_predict <- function(.plan, model_perturbed, ...) {
     spec <- .plan$predict_args
     dots <- sanitize_plan_predict_args(spec$dots, list(...))
-    frames <- predict_inputs(model_perturbed, plan_grids(.plan), spec$type, dots, replay = TRUE)
+    inputs <- plan_grids(.plan)
+    frames <- predict_inputs(model_perturbed, inputs, spec$type, dots, replay = TRUE)
     # All grids can change order together. Older saved plans lack labels.
-    if (!is.null(.plan$layout) && !identical(.plan$layout, prediction_layout(frames[[1L]]))) {
+    if (!is.null(.plan$layout) && !identical(.plan$layout, prediction_layout(frames[[1L]], inputs[[1L]]))) {
         stop_sprintf("Model predictions changed rows or outcome groups during replay.")
     }
     lapply(frames, `[[`, "estimate")

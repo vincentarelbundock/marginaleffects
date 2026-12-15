@@ -28,14 +28,23 @@ align_estimate_rows <- function(plan, frames, newdata, request, draws) {
     # Own the frame before modifying its attributes and columns by reference.
     out <- data.table(frames[[1L]])
     source <- original %||% newdata
-    if (!"rowid" %in% names(out) && nrow(out) == nrow(source)) {
-        out$rowid <- source$rowid
+    # Map adapter positions back to the reference IDs shared across terms.
+    # NULL is identity for the common one-prediction-per-row case.
+    rows <- out[["rowid"]]
+    if (is.null(rows) && nrow(out) == nrow(source)) rows <- seq_len(nrow(source))
+    if (identical(rows, seq_len(nrow(source)))) {
+        rows <- NULL
+    } else if (!isTRUE(checkmate::check_integerish(rows, tol = 0, lower = 1L, upper = nrow(source), any.missing = FALSE))) {
+        stop_sprintf("Cannot uniquely align model predictions with intervention rows.")
     }
+    ids <- source[["rowid"]]
+    if (!is.null(rows)) ids <- ids[rows]
+    data.table::set(out, j = "rowid", value = ids)
     data.table::setattr(out, "posterior_draws", NULL)
     formula <- inherits(request$hypothesis, "formula")
     grid_vars <- if (formula) request$grid_vars
     if (!is.null(original)) {
-        return(record_contrast_rows(out, plan, newdata, request$by, grid_vars, draws))
+        return(record_contrast_rows(out, plan, newdata, request$by, grid_vars, draws, rows))
     }
 
     # Negative ids are padding rows. Replay the same selection on draws.

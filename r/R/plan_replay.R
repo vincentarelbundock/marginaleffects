@@ -73,7 +73,7 @@ record_plan_aggregation <- function(
 
     agg <- list(blocks = blocks, n = n_groups, weighted = weighted)
     out <- groups$labels
-    out[, estimate := apply_plan_aggregation(agg, estimate_source)]
+    data.table::set(out, j = "estimate", value = apply_plan_aggregation(agg, estimate_source))
     return(list(out = out, agg = agg))
 }
 
@@ -189,7 +189,7 @@ plan_draws_center <- function(draws, how = c("median", "option", "collapse")) {
 plan_complete <- function(plan, out, draws, hypothesis, by, newdata, grid_vars, aligned) {
     if (!is.null(draws) && !is.null(plan$agg)) {
         draws <- apply_plan_aggregation(plan$agg, draws)
-        out[, estimate := plan_draws_center(draws, "collapse")]
+        data.table::set(out, j = "estimate", value = plan_draws_center(draws, "collapse"))
     }
 
     plan_draws_check_hypothesis(hypothesis, draws)
@@ -226,10 +226,9 @@ plan_draws_hypothesis <- function(out, draws, hyp, hypothesis) {
     }
     # Formula hypotheses report the hypothesis applied to the incoming
     # estimates; strings and matrices report the center of the draws.
-    if (is.character(hypothesis)) {
-        out[, estimate := plan_draws_center(draws, "collapse")]
-    } else if (!isTRUE(checkmate::check_formula(hypothesis))) {
-        out[, estimate := plan_draws_center(draws, "median")]
+    if (!isTRUE(checkmate::check_formula(hypothesis))) {
+        center <- if (is.character(hypothesis)) "collapse" else "median"
+        data.table::set(out, j = "estimate", value = plan_draws_center(draws, center))
     }
     list(out = out, draws = draws)
 }

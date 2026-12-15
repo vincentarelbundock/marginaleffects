@@ -67,7 +67,6 @@ utils::globalVariables(c(
     "marginaleffects_internal_rowid",
     "marginaleffects_lab",
     "marginaleffects_ter",
-    "marginaleffects_unique_labels",
     "marginaleffects_wts_internal",
     "marginalmean",
     "model",

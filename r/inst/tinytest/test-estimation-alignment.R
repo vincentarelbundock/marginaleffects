@@ -1,0 +1,71 @@
+source("helpers.R")
+using("marginaleffects")
+
+# Stacking grids can repeat row labels. Grouping and custom comparisons
+# still refer to the four distinct input observations.
+mod <- lm(mpg ~ hp * am + wt, mtcars)
+nd <- transform(mtcars[c(4, 5, 1, 2), ], g = am, rowid = rep(1:2, 2))
+hp <- coef(mod)["hp"] + 0:1 * coef(mod)["hp:am"]
+out <- avg_comparisons(mod, variables = c("hp", "wt"), newdata = nd, by = "g")
+expect_equal(out$g, c(0, 1, 0, 1))
+expect_equivalent(out$estimate, c(hp, rep(coef(mod)["wt"], 2)))
+
+out <- comparisons(
+    mod, newdata = nd, cross = TRUE, vcov = FALSE,
+    variables = list(hp = c(100, 150), am = 0:1),
+    comparison = function(hi, lo, newdata) (hi - lo) * newdata$wt
+)
+hi <- predict(mod, transform(nd, hp = 150, am = 1))
+lo <- predict(mod, transform(nd, hp = 100, am = 0))
+expect_equivalent(out$estimate, (hi - lo) * nd$wt)
+
+# Grouping columns must not shadow the aggregation inputs.
+d <- transform(mtcars, estimate_source = am, agg = am, tmp_idx = am)
+means <- as.numeric(tapply(predict(mod, d), d$am, mean))
+for (key in c("estimate_source", "agg", "tmp_idx")) {
+    out <- avg_predictions(mod, newdata = d, by = key)
+    expect_equivalent(out$estimate, means)
+}
+
+d <- transform(mtcars, contrastDose = gear)
+fit <- lm(mpg ~ hp * contrastDose, d)
+out <- avg_comparisons(fit, variables = "hp", newdata = d)
+expect_equivalent(out$estimate, mean(predict(fit, transform(d, hp = hp + 1)) - predict(fit, d)))
+
+# A positional adapter must work for stacked terms and permuted input IDs.
+# Doubling the estimates catches accidental dispatch to the base lm method.
+local({
+    adapter <- function(model, newdata, ...) {
+        y <- 2 * predict(model, newdata)
+        out <- data.frame(rowid = seq_along(y), estimate = y)
+        if (isTRUE(model$with_draws)) attr(out, "posterior_draws") <- cbind(0.9 * y, y, 1.1 * y)
+        out
+    }
+    assign("get_predict.positional_lm", adapter, envir = .GlobalEnv)
+    on.exit(rm("get_predict.positional_lm", envir = .GlobalEnv), add = TRUE)
+    class(mod) <- c("positional_lm", class(mod))
+    d <- transform(nd, rowid = 4:1, plan = am, draws = am)
+    out <- avg_slopes(mod, variables = c("hp", "wt"), newdata = d)
+    expect_equivalent(out$estimate, 2 * c(mean(hp), coef(mod)["wt"]), tolerance = 1e-6)
+    expect_equivalent(out$std.error[2], 2 * sqrt(vcov(mod)["wt", "wt"]), tolerance = 1e-4)
+    out <- avg_comparisons(mod, variables = "hp", newdata = d, by = "g", vcov = FALSE)
+    expect_equivalent(out$estimate, 2 * hp)
+
+    if (requiet("collapse")) {
+        mod$with_draws <- TRUE
+        for (key in c("plan", "draws")) {
+            out <- avg_comparisons(mod, variables = "hp", newdata = d, by = key, vcov = FALSE)
+            expect_equivalent(out$estimate, 2 * hp)
+        }
+        out <- avg_predictions(mod, newdata = d, by = "draws", vcov = FALSE)
+        expect_equivalent(out$estimate, 2 * as.numeric(tapply(predict(mod, d), d$am, mean)))
+    }
+})
+
+# A grouping key named labels must not mask the computed hypothesis labels.
+x <- data.frame(labels = c(0, 0, 1, 1), term = c("a", "b", "a", "b"))
+expect_equal(marginaleffects:::get_labels(x, hypothesis_by = "labels"), x$term)
+
+expect_error(avg_comparisons(mod, by = "contrast_absent"), pattern = "contrast_absent")
+fit <- lm(mpg ~ rowid + am, data = transform(mtcars, rowid = 101:132))
+expect_error(predictions(fit), pattern = "rowid")

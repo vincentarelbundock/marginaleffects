@@ -2,7 +2,7 @@
 # grouping by a user variable with the same name gave wrong groups. `df` holds
 # the degrees of freedom used for inference (#1803).
 by_reserved_columns <- c(
-    "predicted", "predicted_lo", "predicted_hi", "tmp_idx", "rowid_dedup",
+    "predicted", "predicted_lo", "predicted_hi", "rowid_dedup",
     "marginaleffects_wts_internal", "df"
 )
 
@@ -88,7 +88,10 @@ resolve_by_columns <- function(by, out, implicit, implicit_first = TRUE, prune =
     if (isTRUE(by)) return(implicit)
     if (!is.character(by)) return(by)
     cols <- if (implicit_first) c(implicit, by) else c(by, implicit)
-    if (prune) intersect(cols, names(out)) else unique(cols)
+    if (prune && !all(by %in% names(out))) {
+        stop_sprintf("Cannot align the requested `by` columns: %s.", toString(setdiff(by, names(out))))
+    }
+    unique(cols)
 }
 
 add_by <- function(mfx, by) {

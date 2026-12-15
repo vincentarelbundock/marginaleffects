@@ -1,11 +1,8 @@
 predict_joint_pair <- function(model, lo, hi, type, dots) {
     # Predict both grids together so brms samples new levels only once.
-    if (!"rowid" %in% colnames(lo)) {
-        lo$rowid <- hi$rowid <- seq_len(nrow(lo))
-    }
     grids <- list(both = rbindlist(list(lo, hi)))
     pred_both <- predict_inputs(model, grids, type, dots)$both
-    pred_both[, "lo" := seq_len(.N) <= .N / 2, by = "group"]
+    low <- pred_both[["rowid"]] <= nrow(lo)
 
     draws <- attr(pred_both, "posterior_draws")
     subset_predictions <- function(rows) {
@@ -13,10 +10,9 @@ predict_joint_pair <- function(model, lo, hi, type, dots) {
         attr(pred, "posterior_draws") <- draws[rows, , drop = FALSE]
         pred
     }
-    list(
-        lo = subset_predictions(pred_both$lo),
-        hi = subset_predictions(!pred_both$lo)
-    )
+    high <- subset_predictions(!low)
+    high[["rowid"]] <- high[["rowid"]] - nrow(lo)
+    list(lo = subset_predictions(low), hi = high)
 }
 
 
@@ -118,49 +114,15 @@ comparison_validate_result <- function(con, n) {
 }
 
 
-# NULL is positional identity. Adapters can expand outcomes in either
-# observation-major or outcome-major order, or return a subset of unique ids.
-intervention_rows <- function(out, original) {
-    n <- nrow(original)
-    size <- nrow(out)
-    ids <- original[["rowid"]]
-    observed <- out[["rowid"]]
-    if (size == n && (is.null(observed) || identical(ids, observed))) return(NULL)
-    if (n && size %% n == 0L) {
-        k <- size %/% n
-        # With one observation and multiple terms, every row id can be
-        # identical. A repeating outcome cycle distinguishes nestedLogit
-        # from adapters that return one block per outcome.
-        group <- out[["group"]]
-        if (k > 1L && !is.null(group) && !anyDuplicated(group[seq_len(k)]) &&
-            isTRUE(all(group == rep_len(group[seq_len(k)], size))) &&
-            (is.null(observed) || isTRUE(all(observed == rep(ids, each = k))))) {
-            return(rep(seq_len(n), each = k))
-        }
-        if (is.null(observed) || isTRUE(all(observed == rep_len(ids, size)))) {
-            return(rep_len(seq_len(n), size))
-        }
-        if (isTRUE(all(observed == rep(ids, each = k)))) return(rep(seq_len(n), each = k))
-    }
-    if (!is.null(observed) && !anyDuplicated(ids)) {
-        rows <- match(observed, ids)
-        if (!anyNA(rows)) return(rows)
-    }
-    stop_sprintf("Cannot uniquely align model predictions with intervention rows.")
-}
-
-
-comparison_metadata <- function(out, original, by, grid_vars, setup) {
-    # Character grouping keys join by row identifiers after contrast labels
-    # are resolved. Mapping keys must be available before that step.
+comparison_metadata <- function(out, original, by, grid_vars, setup, rows) {
+    # Grouping columns follow the same grid positions as labels and weights.
     available <- setdiff(names(original), names(out))
-    mapping <- if (is.data.frame(by) || isTRUE(setup$cross)) by
+    labels <- if (isTRUE(setup$cross)) paste0("contrast_", names(setup$variables)) else "contrast"
     working_cols <- intersect(c(
         "rowidcf", "term", "group", "type", "comparison_idx",
-        grep("^contrast", available, value = TRUE),
-        row_metadata_columns(mapping, original, grid_vars)
+        labels,
+        row_metadata_columns(by, original, grid_vars)
     ), available)
-    rows <- intervention_rows(out, original)
     for (col in working_cols) {
         v <- original[[col]]
         if (!is.null(rows)) v <- v[rows]
@@ -180,27 +142,26 @@ comparison_metadata <- function(out, original, by, grid_vars, setup) {
         # All three grids carry the same labels and weights. Cross contrasts
         # put labels first when the model supplies one prediction per row.
         if (nrow(out) == nrow(original)) {
-            first <- c("rowid", grep("^contrast", names(out), value = TRUE))
+            first <- c("rowid", intersect(labels, names(out)))
             data.table::setcolorder(out, first)
         }
     }
     if (!"term" %in% names(out)) out[, term := "cross"]
-    list(out = out, extra_cols = extra_cols, rows = rows)
+    list(out = out, extra_cols = extra_cols, labels = labels)
 }
 
 
-record_contrast_rows <- function(out, plan, newdata, by, grid_vars, draws) {
+record_contrast_rows <- function(out, plan, newdata, by, grid_vars, draws, rows) {
     variables <- plan$setup$variables
     original <- plan$predict_args$original
-    metadata <- comparison_metadata(out, original, by, grid_vars, plan$setup)
+    metadata <- comparison_metadata(out, original, by, grid_vars, plan$setup, rows)
     out <- metadata$out
 
-    idx <- grep("^contrast|^group$|^term$|^type$|^comparison_idx$", names(out), value = TRUE)
+    idx <- intersect(names(out), c(metadata$labels, "group", "term", "type", "comparison_idx"))
     implicit_by <- setdiff(idx, c("type", "comparison_idx"))
     if (is.data.frame(by)) {
         keys <- map_by_rows(out, by)
         # Mapped predictors replace their source keys before averaging inputs.
-        # This also covers names like contrastDose that look like output labels.
         if (all(plan$setup$reduction == "inputs") && by_maps_predictors(by, names(newdata))) {
             idx <- setdiff(idx, setdiff(keys, "term"))
             by <- c("by", setdiff(implicit_by, c(keys, "term")), "term")
@@ -212,8 +173,7 @@ record_contrast_rows <- function(out, plan, newdata, by, grid_vars, draws) {
             by,
             out = out,
             implicit = implicit_by,
-            implicit_first = FALSE,
-            prune = FALSE
+            implicit_first = FALSE
         )
     }
 
@@ -229,21 +189,6 @@ record_contrast_rows <- function(out, plan, newdata, by, grid_vars, draws) {
     data.table::set(out, j = "predicted", value = plan$baseline$or %||% NA_real_)
 
     if (is.character(by)) {
-        # Join on row identifiers only. Joining on every shared column name
-        # silently mismatched rows whenever `newdata` carried a column with an
-        # internal name such as `predicted`, `term`, or `contrast`.
-        keys <- intersect(c("rowid", "rowidcf"), intersect(colnames(newdata), colnames(out)))
-        need <- setdiff(intersect(by, colnames(newdata)), colnames(out))
-        if (length(need) > 0 && length(keys) > 0) {
-            tmp <- unique(as_data_table_select(newdata, c(keys, need)))
-            out <- tryCatch(
-                merge_original_data(out, tmp, keys = keys, payload = need),
-                error = function(e) stop_sprintf(
-                    "Internal error: the `by` columns could not be merged into the comparison estimates: %s",
-                    conditionMessage(e)
-                )
-            )
-        }
         idx <- unique(c(idx, by))
     }
 
@@ -256,22 +201,15 @@ record_contrast_rows <- function(out, plan, newdata, by, grid_vars, draws) {
         any(v$arguments %in% c("x", "newdata"))
     }, logical(1)))
     if (needs_rows) {
-        ids <- newdata[["rowid"]]
-        if (!is.null(ids) && !anyDuplicated(ids) && "rowid" %in% names(out)) {
-            comparison_context$rows <- match(out[["rowid"]], ids)
-        } else {
-            source <- rep_len(seq_len(nrow(newdata)), nrow(original))
-            comparison_context$rows <- compose_rows(source, metadata$rows)
+        comparison_context$rows <- match(out[["rowid"]], newdata[["rowid"]])
+        if (anyNA(comparison_context$rows)) {
+            stop_sprintf("Cannot align comparison inputs with `newdata`.")
         }
     }
 
-    # Verify that joining grouping metadata preserved the raw predictions.
-    aligned <- identical(out[["predicted_hi"]], plan$baseline$hi) &&
-        identical(out[["predicted_lo"]], plan$baseline$lo) &&
-        (is.null(plan$baseline$or) || identical(out[["predicted"]], plan$baseline$or))
     recorded <- comparison_plan_record_groups(out, idx, comparison_context, plan, draws)
-    list(out = recorded$out, by = by, aligned = aligned, plan = recorded$plan,
-        aggregate = plan$setup$pool && any(startsWith(names(out), "contrast")),
+    list(out = recorded$out, by = by, aligned = is.null(rows), plan = recorded$plan,
+        aggregate = plan$setup$pool && any(metadata$labels %in% names(out)),
         extra_cols = metadata$extra_cols)
 }
 

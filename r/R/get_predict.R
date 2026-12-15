@@ -1,8 +1,15 @@
 #' Get predicted values from a model object (internal function)
 #'
-#' @return A data.frame of predicted values with a number of rows equal to the
-#' number of rows in `newdata` and columns "rowid" and "estimate". A "group"
-#' column is added for multivariate models or models with categorical outcomes.
+#' @return A data frame with columns `rowid` and `estimate`. Each `rowid`
+#' is the one-based position of the corresponding observation in this call's
+#' `newdata`. For one prediction per row in input order, use
+#' `seq_len(nrow(newdata))`. If predictions are reordered or subset, apply
+#' the same operation to their positions. For multiple outcomes, repeat the
+#' positions and identify the outcome in a `group` column.
+#' @details The estimation engine can stack several interventions in one
+#' call. It maps returned positions back to the original observations.
+#' Custom methods should accept `model`, `newdata`, and `...` and should
+#' not require the internal `mfx` object.
 #' @rdname get_predict
 #' @inheritParams slopes
 #' @keywords internal
