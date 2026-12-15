@@ -32,3 +32,13 @@ sanitize_model_specific.Learner <- function(model, calling_function, ...) {
     }
     return(model)
 }
+
+
+
+sanity_inferences_model.Learner <- function(model, method, data_train = NULL, ...) {
+    if (method == "simulation") {
+        stop_sprintf("Simulation-based inference is not supported for this class.")
+    }
+    checkmate::assert_data_frame(data_train, null.ok = FALSE)
+    invisible(NULL)
+}

@@ -112,3 +112,28 @@ get_coef.workflow <- function(model, ...) {
     }
     return(out)
 }
+
+
+# Refit with the fit method of tidymodels.
+refit_model.workflow <- function(model, data, mfx, data_is_modeldata = FALSE, ...) {
+    generics::fit(model, data = data)
+}
+
+
+# Refit the engine model.
+refit_model.model_fit <- function(model, data, mfx, data_is_modeldata = FALSE, ...) {
+    refit_model.default(model[["fit"]], data = data, mfx = mfx, data_is_modeldata = data_is_modeldata, ...)
+}
+
+
+# Refits use `data_train`, and coefficients cannot be drawn.
+sanity_inferences_model.model_fit <- function(model, method, data_train = NULL, ...) {
+    if (method == "simulation") {
+        stop_sprintf("Simulation-based inference is not supported for this class.")
+    }
+    checkmate::assert_data_frame(data_train, null.ok = FALSE)
+    invisible(NULL)
+}
+
+
+sanity_inferences_model.workflow <- sanity_inferences_model.model_fit

@@ -1,3 +1,16 @@
+# Model-specific checks of `inferences()`, with methods in the `methods_*.R`
+# files. `method` is the inference method, and `data_train` the data the model
+# is refit on.
+sanity_inferences_model <- function(model, method, data_train = NULL, ...) {
+    UseMethod("sanity_inferences_model", model)
+}
+
+
+sanity_inferences_model.default <- function(model, method, data_train = NULL, ...) {
+    invisible(NULL)
+}
+
+
 sanity_inferences_conformal <- function(mfx, score, method, data_calib, R) {
     checkmate::assert_choice(
         score,

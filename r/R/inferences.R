@@ -210,17 +210,8 @@ inferences <- function(
         }
     }
 
-    if (coxph_has_sparse_frailty(mfx@model)) {
-        stop_sprintf("Sparse frailty models support point estimates only.")
-    }
-
-    if (inherits(mfx@model, c("Learner", "model_fit", "workflow"))) {
-        if (method == "simulation") {
-            msg <- "Simulation-based inference is not supported for this class."
-            stop_sprintf(msg)
-        }
-        checkmate::assert_data_frame(data_train, null.ok = FALSE)
-    }
+    # model-specific checks: `sanity_inferences_model()` methods
+    sanity_inferences_model(mfx@model, method = method, data_train = data_train)
 
     # Issue #1501: `newdata` should only use the pre-evaluated `newdata` instead of bootstrapping datagrid()
     mfx <- attr(x, "marginaleffects")

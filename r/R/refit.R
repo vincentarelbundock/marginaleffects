@@ -33,69 +33,9 @@ refit.marginaleffects <- function(object, data = NULL, newdata = NULL, vcov = NU
     # internal: `data` holds (resampled) rows of the stored model data
     data_is_modeldata <- isTRUE(list(...)[["marginaleffects_modeldata_rows"]])
 
-    fit_again <- function(model, data) {
-        # Arguments of the model call which reference objects outside `data`
-        # (e.g. `weights = wvec`) would be re-evaluated against the original,
-        # un-resampled vector while `data` holds resampled rows: silently
-        # misaligned weights. Refuse rather than guess.
-        call_model <- tryCatch(insight::get_call(model), error = function(e) NULL)
-        if (!is.call(call_model)) {
-            call_model <- mfx@call_model
-        }
-        # Issue #1803: see subset_already_applied()
-        drop_subset <- data_is_modeldata && subset_already_applied(call_model, model, mfx@modeldata)
-        if (is.call(call_model)) {
-            args <- c("weights", "offset", if (!drop_subset) "subset")
-            for (arg in intersect(args, names(call_model))) {
-                vars <- all.vars(call_model[[arg]])
-                missing_vars <- setdiff(vars, colnames(data))
-                if (length(missing_vars) > 0) {
-                    stop_sprintf(
-                        "Cannot refit the model: the `%s` argument of the model call refers to `%s`, which is not a column of the data used to fit the model. Refitting on resampled rows would misalign it. Please store it as a column of the data frame before fitting the model.",
-                        arg,
-                        toString(missing_vars)
-                    )
-                }
-            }
-        }
-        # Try stats::update first
-        model <- tryCatch(
-            if (drop_subset) {
-                stats::update(model, data = data, subset = NULL)
-            } else {
-                stats::update(model, data = data)
-            },
-            error = function(e) NULL
-        )
-        # Fallback: modify call and re-evaluate
-        if (is.null(model)) {
-            if (is.call(mfx@call_model) && "data" %in% names(mfx@call_model)) {
-                call_new <- mfx@call_model
-                call_new$data <- data
-                if (drop_subset) {
-                    call_new$subset <- NULL
-                }
-                model <- try(eval(call_new), silent = TRUE)
-                if (inherits(model, "try-error")) {
-                    stop("Failed to refit the model.", call. = FALSE)
-                }
-            } else {
-                stop("Failed to refit model: no update method available", call. = FALSE)
-            }
-        }
-        return(model)
-    }
-
     # Step 1: Refit model if data is supplied
     if (!is.null(data)) {
-        # For workflows, tidymodels provides its own fit.workflow method
-        if (inherits(model, "workflow")) {
-            model <- generics::fit(model, data = data)
-        } else if (inherits(model, "model_fit")) {
-            model <- fit_again(model[["fit"]], data = data)
-        } else {
-            model <- fit_again(model, data = data)
-        }
+        model <- refit_model(model, data = data, mfx = mfx, data_is_modeldata = data_is_modeldata)
         # Issue #1713: stats::update() stores the symbol `data` (not its
         # value) in the refitted model's call. Later data-extraction via
         # insight::get_data() would resolve that symbol in the formula's
@@ -140,6 +80,68 @@ refit.slopes <- refit.marginaleffects
 #' @rdname refit
 #' @export
 refit.hypotheses <- refit.marginaleffects
+
+
+# Refit `model` on `data`, with methods in the `methods_*.R` files. `mfx` is
+# the `marginaleffects_internal` object. `data_is_modeldata` is `TRUE` when
+# `data` holds (resampled) rows of the stored model data.
+refit_model <- function(model, data, mfx, data_is_modeldata = FALSE, ...) {
+    UseMethod("refit_model", model)
+}
+
+
+refit_model.default <- function(model, data, mfx, data_is_modeldata = FALSE, ...) {
+    # Arguments of the model call which reference objects outside `data`
+    # (e.g. `weights = wvec`) would be re-evaluated against the original,
+    # un-resampled vector while `data` holds resampled rows: silently
+    # misaligned weights. Refuse rather than guess.
+    call_model <- tryCatch(insight::get_call(model), error = function(e) NULL)
+    if (!is.call(call_model)) {
+        call_model <- mfx@call_model
+    }
+    # Issue #1803: see subset_already_applied()
+    drop_subset <- data_is_modeldata && subset_already_applied(call_model, model, mfx@modeldata)
+    if (is.call(call_model)) {
+        args <- c("weights", "offset", if (!drop_subset) "subset")
+        for (arg in intersect(args, names(call_model))) {
+            vars <- all.vars(call_model[[arg]])
+            missing_vars <- setdiff(vars, colnames(data))
+            if (length(missing_vars) > 0) {
+                stop_sprintf(
+                    "Cannot refit the model: the `%s` argument of the model call refers to `%s`, which is not a column of the data used to fit the model. Refitting on resampled rows would misalign it. Please store it as a column of the data frame before fitting the model.",
+                    arg,
+                    toString(missing_vars)
+                )
+            }
+        }
+    }
+    # Try stats::update first
+    model <- tryCatch(
+        if (drop_subset) {
+            stats::update(model, data = data, subset = NULL)
+        } else {
+            stats::update(model, data = data)
+        },
+        error = function(e) NULL
+    )
+    # Fallback: modify call and re-evaluate
+    if (is.null(model)) {
+        if (is.call(mfx@call_model) && "data" %in% names(mfx@call_model)) {
+            call_new <- mfx@call_model
+            call_new$data <- data
+            if (drop_subset) {
+                call_new$subset <- NULL
+            }
+            model <- try(eval(call_new), silent = TRUE)
+            if (inherits(model, "try-error")) {
+                stop("Failed to refit the model.", call. = FALSE)
+            }
+        } else {
+            stop("Failed to refit model: no update method available", call. = FALSE)
+        }
+    }
+    return(model)
+}
 
 
 # Issue #1803: the stored model data holds the fitted rows only, so the `subset`
