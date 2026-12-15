@@ -111,5 +111,7 @@ def sanitize_newdata(model, newdata, wts, by=None):
 
     if datagrid_explicit is not None:
         out.datagrid_explicit = datagrid_explicit
+        if hasattr(newdata, "_counterfactual_reference"):
+            out._counterfactual_reference = newdata._counterfactual_reference
 
     return out

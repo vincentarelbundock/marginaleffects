@@ -148,6 +148,7 @@ datagrid <- function(
     # grid stores in `rowidcf`, or finds in `previous_rows` (see below)
     previous_ids <- attr(newdata, "marginaleffects_rowidcf_modeldata")
     previous_rows <- attr(newdata, "marginaleffects_rowidcf_rows")
+    source <- attr(newdata, "marginaleffects_rowidcf_source")
 
     # Issue #1803: a counterfactual grid overwrites observed values, after
     # which its rows cannot be matched to the model data by value. Identify
@@ -158,6 +159,9 @@ datagrid <- function(
             !"rowidcf" %in% colnames(newdata) &&
             !internal
     ) {
+        # A standalone grid has no model yet. Save the observed rows
+        # once, indexed by rowidcf, before any intervention replaces values.
+        if (is.null(model)) source <- as.data.frame(newdata)
         id_col <- modeldata_rowid_col(mfx@modeldata)
         if (length(id_col) == 1 && !id_col %in% colnames(newdata)) {
             ids <- modeldata_row_index(newdata, mfx@modeldata, model = mfx@model)
@@ -331,6 +335,7 @@ datagrid <- function(
         out <- drop_modeldata_rowid(out)
         attr(out, "marginaleffects_rowidcf_modeldata") <- previous_ids
         attr(out, "marginaleffects_rowidcf_rows") <- previous_rows
+        attr(out, "marginaleffects_rowidcf_source") <- source
     }
 
     return(out)

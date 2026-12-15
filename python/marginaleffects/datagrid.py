@@ -432,11 +432,13 @@ def _datagridcf(model, newdata, by=None, **kwargs):
 
     df_cross = reduce(lambda df1, df2: df1.join(df2, how="cross"), dfs)
 
+    reference = newdata
     columns_to_drop = [col for col in df_cross.columns if col in newdata.columns]
     if columns_to_drop:
         newdata = newdata.drop(columns_to_drop)
 
     result = newdata.join(df_cross, how="cross")
+    result._counterfactual_reference = reference
     result.datagrid_explicit = list(kwargs.keys())
 
     return result

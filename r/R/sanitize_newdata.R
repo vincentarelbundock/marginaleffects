@@ -291,6 +291,16 @@ add_newdata <- function(mfx, scall, newdata = NULL, by = FALSE, wts = FALSE) {
         length(id_col) == 1 && identical(id_col, modeldata_rowid_col(mfx@modeldata))) {
         rows <- attr(newdata, "marginaleffects_rowidcf_rows")
         newdata[[id_col]] <- if (is.null(rows)) newdata[["rowidcf"]] else rows[newdata[["rowidcf"]]]
+    } else if (is.null(id_col) && !is.null(attr(newdata, "marginaleffects_rowidcf_source"))) {
+        # Match only the original observations, never the assigned grid values.
+        source <- attr(newdata, "marginaleffects_rowidcf_source")
+        idx <- newdata[["rowidcf"]]
+        id_col <- modeldata_rowid_col(mfx@modeldata)
+        if (length(id_col) == 1L && is.integer(idx) && all(idx %in% seq_len(nrow(source)))) {
+            rows <- modeldata_row_index(source, mfx@modeldata, model = mfx@model)
+            if (!is.null(rows)) newdata[[id_col]] <- rows[idx]
+        }
+        attr(newdata, "marginaleffects_rowidcf_source") <- NULL
     }
 
     # Step 2: Streamlined newdata processing (combines sanitize_newdata + build_newdata)
