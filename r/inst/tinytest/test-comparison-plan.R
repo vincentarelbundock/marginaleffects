@@ -163,10 +163,9 @@ bad_replay_plan <- list(
     hyp = NULL
 )
 expect_error(
-    marginaleffects:::comparison_plan_apply(
+    marginaleffects:::plan_apply_stages(
         bad_replay_plan,
-        hi = c(2, 4),
-        lo = c(1, 1)
+        list(hi = c(2, 4), lo = c(1, 1))
     ),
     pattern = "changed shape"
 )

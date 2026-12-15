@@ -329,7 +329,6 @@ Collate:
     'plot_predictions.R'
     'plot_slopes.R'
     'predictions.R'
-    'predictions_plan.R'
     'print.R'
     'prune.R'
     'refit.R'

@@ -127,16 +127,6 @@ comparison_groups <- function(plan) {
 }
 
 
-comparison_plan_apply <- function(plan, hi, lo, y = NULL) {
-    plan_apply_stages(plan, list(hi = hi, lo = lo, or = y))$post
-}
-
-
-comparison_plan_predict <- function(.plan, model_perturbed, ...) {
-    plan_predict(.plan, model_perturbed, ...)
-}
-
-
 # Apply one comparison-plan group's function to its slice of `hi`, `lo`, and
 # (optionally) `y`, checking that the output has the planned length.
 comparison_plan_group_eval <- function(g, hi, lo, y) {

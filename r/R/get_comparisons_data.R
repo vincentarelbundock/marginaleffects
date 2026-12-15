@@ -19,6 +19,30 @@ build_interventions <- function(mfx, plan) {
 }
 
 
+# Identify observations before overwriting focal variables (#1803).
+# datagrid() expands all supplied values jointly and preserves nested ids.
+counterfactual_reference <- function(mfx, variables) {
+    newdata <- mfx@newdata
+    col <- modeldata_rowid_col(mfx@modeldata)
+    if (length(col) == 1 && !col %in% names(newdata)) {
+        ids <- modeldata_row_index(
+            newdata,
+            mfx@modeldata,
+            overwritten = mfx@variable_names_datagrid)
+        if (!is.null(ids)) newdata[[col]] <- ids
+    }
+    args <- list(
+        model = mfx@model,
+        newdata = newdata,
+        grid_type = "counterfactual",
+        marginaleffects_internal = mfx
+    )
+    for (v in variables) args[[v$name]] <- v$value
+    do.call("datagrid", args)
+}
+
+
+
 intervention_terms <- function(newdata, modeldata, variables, substitutions, cross) {
     # Normalize background columns once, preserving raw inputs for callbacks.
     reference <- clean_comparison_grid(newdata)
