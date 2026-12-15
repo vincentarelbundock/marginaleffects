@@ -115,14 +115,7 @@ contrast_categories <- function(
         lo <- factor(lo, levels = levs)
         hi <- factor(hi, levels = levs)
     }
-    idx <- scenario_rows(nrow(newdata), nrow(levs_idx))
-    list(
-        lo = lo[idx],
-        hi = hi[idx],
-        lab = lab[idx],
-        rows = rep.int(seq_len(nrow(newdata)), nrow(levs_idx)),
-        contrast_null = contrast_null[idx]
-    )
+    list(scenarios = data.table::data.table(lo, hi, lab, contrast_null))
 }
 
 

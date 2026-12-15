@@ -110,17 +110,19 @@ finalize_estimates <- function(
 }
 
 
-# Counterfactual predictions and comparisons repeat observations within each scenario.
-scenario_rows <- function(n, k) rep(seq_len(k), each = n)
-
-
-# Cross join a list of data tables
-# Source: https://github.com/Rdatatable/data.table/issues/1717#issuecomment-545758165
-cjdt <- function(dtlist) {
-    Reduce(
-        function(DT1, DT2) cbind(DT1, DT2[scenario_rows(nrow(DT1), .N)]),
-        dtlist
-    )
+# Repeat observations in input order for each scenario. For predictions,
+# cbind recycles the background columns without a second full grid copy.
+# Comparisons keep values separate to avoid collisions with model columns.
+expand_scenarios <- function(data, scenarios, bind = TRUE) {
+    k <- nrow(scenarios)
+    index <- rep(seq_len(k), each = nrow(data))
+    values <- scenarios[index]
+    if (bind) return(cbind(data, values))
+    if (k != 1L) {
+        source <- rep.int(seq_len(nrow(data)), k)
+        data <- data[source]
+    }
+    list(data = data, values = values)
 }
 
 

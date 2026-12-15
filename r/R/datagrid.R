@@ -277,7 +277,7 @@ datagrid <- function(
             explicit <- do.call(data.table::CJ, values_split[[i]]$explicit)
             implicit_cols <- setdiff(names(newdata_split[[i]]), names(explicit))
             implicit <- as_data_table_select(newdata_split[[i]], implicit_cols)
-            cjdt(list(implicit, explicit))
+            expand_scenarios(implicit, explicit)
         })
     } else {
         stop_sprintf("Unknown grid_type '%s'.", grid_type)

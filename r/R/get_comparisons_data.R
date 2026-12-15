@@ -106,8 +106,11 @@ comparison_grid_piece <- function(newdata, name, spec, cross, variables) {
         }
         newdata <- newdata[, ..cols]
     }
-    rows <- spec$rows
-    if (!is.null(rows)) newdata <- newdata[rows]
+    if (!is.null(spec$scenarios)) {
+        grid <- expand_scenarios(newdata, spec$scenarios, bind = FALSE)
+        newdata <- grid$data
+        spec <- grid$values
+    }
 
     original <- clean_comparison_grid(newdata)
     lo <- hi <- original
