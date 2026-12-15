@@ -322,23 +322,28 @@ sanitize_predictor_specs <- function(predictors, mfx) {
     predictors
 }
 
-get_comparison_functions <- function(mfx) {
-    # goals:
-    # allow multiple function types: slopes() uses both difference and dydx
-    # when comparison is defined, use that if it works or turn back to defaults
-    # predictors list elements: name, value, function, label
-    comparison <- mfx@comparison
-    by <- mfx@by
+# Built-in slopes declare a step size, including their averaged variants.
+comparison_is_slope <- function(key) {
+    isTRUE(key %in% names(comparison_function_dict)) &&
+        "eps" %in% names(formals(comparison_function_dict[[key]]))
+}
 
-    if (is.null(comparison)) {
-        fun_numeric <- fun_categorical <- comparison_function_dict[["difference"]]
-        lab_numeric <- lab_categorical <- comparison_label_dict[["difference"]]
-        key_numeric <- key_categorical <- "difference"
-    } else if (is.function(comparison)) {
-        fun_numeric <- fun_categorical <- comparison
-        lab_numeric <- lab_categorical <- "custom"
-        key_numeric <- key_categorical <- NA_character_
-    } else if (is.character(comparison)) {
+get_comparison_functions <- function(mfx) {
+    comparison <- mfx@comparison
+    if (is.function(comparison)) {
+        return(list(
+            fun_numeric = comparison,
+            fun_categorical = comparison,
+            lab_numeric = "custom",
+            lab_categorical = "custom",
+            key_numeric = NA_character_,
+            key_categorical = NA_character_,
+            comparison = comparison
+        ))
+    }
+
+    if (is.character(comparison)) {
+        by <- mfx@by
         # switch to the avg version when there is a `by` function
         # Issue #1803: a `by` data frame that groups by predictors must give
         # the same estimand as a character vector: a ratio of means, not a
@@ -347,7 +352,7 @@ get_comparison_functions <- function(mfx) {
         # values. Data frames that map output labels (`term`, `contrast`,
         # `group`) are left alone: those labels change under the avg variants.
         by_df_switch <- by_maps_predictors(by, colnames(mfx@newdata)) &&
-            comparison %in% c("ratio", "lnratio", "lnor", "lift")
+            comparison %in% comparison_nonlinear_keys
         if (
             (isTRUE(checkmate::check_character(by)) || isTRUE(by) || by_df_switch) &&
                 !isTRUE(grepl("avg$", comparison))
@@ -362,30 +367,22 @@ get_comparison_functions <- function(mfx) {
         ) {
             comparison <- paste0(comparison, "wts")
         }
-
-        fun_numeric <- fun_categorical <- comparison_function_dict[[comparison]]
-        lab_numeric <- lab_categorical <- comparison_label_dict[[comparison]]
-        key_numeric <- key_categorical <- comparison
-        if (isTRUE(grepl("dydxavgwts|eyexavgwts|dyexavgwts|eydxavgwts", comparison))) {
-            fun_categorical <- comparison_function_dict[["differenceavgwts"]]
-            lab_categorical <- comparison_label_dict[["differenceavgwts"]]
-            key_categorical <- "differenceavgwts"
-        } else if (isTRUE(grepl("dydxavg|eyexavg|dyexavg|eydxavg", comparison))) {
-            fun_categorical <- comparison_function_dict[["differenceavg"]]
-            lab_categorical <- comparison_label_dict[["differenceavg"]]
-            key_categorical <- "differenceavg"
-        } else if (isTRUE(grepl("dydx$|eyex$|dyex$|eydx$", comparison))) {
-            fun_categorical <- comparison_function_dict[["difference"]]
-            lab_categorical <- comparison_label_dict[["difference"]]
-            key_categorical <- "difference"
-        }
     }
 
+    # Categorical predictors use discrete differences for every slope family.
+    # Preserve the reduction suffix (avg or avgwts) and the original NULL default.
+    key_numeric <- comparison %||% "difference"
+    key_categorical <- if (comparison_is_slope(key_numeric)) {
+        base <- sub("avg(wts)?$", "", key_numeric)
+        sub(base, "difference", key_numeric, fixed = TRUE)
+    } else {
+        key_numeric
+    }
     list(
-        fun_numeric = fun_numeric,
-        fun_categorical = fun_categorical,
-        lab_numeric = lab_numeric,
-        lab_categorical = lab_categorical,
+        fun_numeric = comparison_function_dict[[key_numeric]],
+        fun_categorical = comparison_function_dict[[key_categorical]],
+        lab_numeric = comparison_label_dict[[key_numeric]],
+        lab_categorical = comparison_label_dict[[key_categorical]],
         key_numeric = key_numeric,
         key_categorical = key_categorical,
         comparison = comparison
@@ -425,9 +422,8 @@ add_functions_and_labels <- function(predictors, comparison_config, mfx) {
 # timestamp-like predictor with a tiny range), the perturbation is rounded away
 # and slopes collapse to 0. Error instead of returning wrong slopes. Only
 # slopes use the step; contrasts are unaffected.
-check_eps_representable <- function(eps, x, variable, label) {
-    slopes <- c("dY/dX", "eY/eX", "eY/dX", "dY/eX", "d exp(Y)/dX")
-    if (!isTRUE(label %in% c(slopes, sprintf("mean(%s)", slopes))) || !is.numeric(x)) {
+check_eps_representable <- function(eps, x, variable, key) {
+    if (!comparison_is_slope(key) || !is.numeric(x)) {
         return(invisible(NULL))
     }
     x <- x[is.finite(x)]
@@ -464,7 +460,7 @@ add_epsilon_values <- function(predictors, mfx, eps) {
                 predictors[[v]][["eps"]],
                 c(modeldata[[v]], mfx@newdata[[v]]),
                 v,
-                predictors[[v]][["label"]]
+                predictors[[v]][["fun_key"]]
             )
         } else {
             predictors[[v]]["eps"] <- list(NULL)

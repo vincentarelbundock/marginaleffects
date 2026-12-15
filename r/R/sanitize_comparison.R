@@ -2,16 +2,25 @@ wmean <- function(x, w) {
     stats::weighted.mean(x, w)
 }
 
+# These averages transform group means instead of averaging unit comparisons.
+comparison_nonlinear_keys <- c("ratio", "lnratio", "lnor", "lift")
+
+comparison_nonlinear_avg <- function(variables) {
+    keys <- unlist(lapply(variables, function(v) v[["fun_key"]]), use.names = FALSE)
+    nonlinear <- paste0(comparison_nonlinear_keys, "avg")
+    length(keys) > 0 && all(keys %in% c(nonlinear, paste0(nonlinear, "wts")))
+}
+
 # Build the three variants once. Keep ordinary functions with explicit formals
 # because the plan uses them to decide which predictions and arguments to supply.
-comparison_family <- function(..., reduce_inputs = FALSE) {
+comparison_family <- function(...) {
     unit <- list(...)
-    average <- function(fun, weighted) {
+    average <- function(fun, key, weighted) {
         reduce <- function(expr) {
             if (weighted) call("wmean", expr, quote(w)) else call("mean", expr)
         }
         if (weighted) formals(fun) <- c(formals(fun), alist(w = ))
-        if (reduce_inputs) {
+        if (key %in% comparison_nonlinear_keys) {
             # Ratio of means, not mean of ratios.
             inputs <- list(hi = reduce(quote(hi)), lo = reduce(quote(lo)))
             body(fun) <- do.call(substitute, list(body(fun), inputs))
@@ -21,7 +30,7 @@ comparison_family <- function(..., reduce_inputs = FALSE) {
         fun
     }
     variants <- function(weighted, suffix) {
-        out <- lapply(unit, average, weighted = weighted)
+        out <- Map(average, unit, names(unit), weighted)
         names(out) <- paste0(names(unit), suffix)
         out
     }
@@ -36,9 +45,9 @@ comparison_function_dict <- c(
         eydx = function(hi, lo, eps, y, x) ((hi - lo) / eps) / y,
         dyex = function(hi, lo, eps, x) ((hi - lo) / eps) * x
     ),
-    comparison_family(ratio = function(hi, lo) hi / lo, reduce_inputs = TRUE),
-    comparison_family(lnratio = function(hi, lo) log(hi / lo), reduce_inputs = TRUE),
-    comparison_family(lnor = function(hi, lo) log((hi / (1 - hi)) / (lo / (1 - lo))), reduce_inputs = TRUE),
+    comparison_family(ratio = function(hi, lo) hi / lo),
+    comparison_family(lnratio = function(hi, lo) log(hi / lo)),
+    comparison_family(lnor = function(hi, lo) log((hi / (1 - hi)) / (lo / (1 - lo)))),
     # Preserve the order of operations for lift, including cancellation in hi - lo.
     list(
         lift = function(hi, lo) (hi - lo) / lo,
@@ -100,7 +109,7 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
 
     # Ratios and odds transform the means. Slopes average the transformed
     # values, so their derivatives still use the original predictions.
-    if (key %in% c("ratio", "lift", "lnratio", "lnor")) {
+    if (key %in% comparison_nonlinear_keys) {
       hi <- sum(a * hi)
       lo <- sum(a * lo)
     }

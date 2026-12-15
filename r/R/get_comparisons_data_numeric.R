@@ -21,33 +21,16 @@ get_comparisons_data_numeric <- function(
         return(out)
     }
 
-    # slope
-    # by default variable$value, so we need to check this first
-    slopes <- c(
-        "dY/dX",
-        "eY/eX",
-        "eY/dX",
-        "dY/eX",
-        "mean(dY/dX)",
-        "mean(eY/eX)",
-        "mean(eY/dX)",
-        "mean(dY/eX)"
-    )
-
     # manual high
     if (isTRUE(checkmate::check_data_frame(variable$value))) {
         tmp <- resolve_lo_hi(variable$value, variable$name)
         low <- tmp$lo
         high <- tmp$hi
         lab <- "manual"
-    } else if (isTRUE(variable$label %in% slopes)) {
+    } else if (comparison_is_slope(variable[["fun_key"]])) {
         low <- x - h / 2
         high <- x + h / 2
         lab <- variable$label
-    } else if (identical(variable$label, "d exp(Y)/dX")) {
-        low <- x - h / 2
-        high <- x + h / 2
-        lab <- "d exp(Y)/dX"
 
         # contrast_label is designed for categorical predictors
         # numeric contrasts first

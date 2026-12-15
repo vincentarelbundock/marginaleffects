@@ -193,6 +193,23 @@ prepare_elasticities <- function(variables, original, out, by, elasticity_names)
 }
 
 
+# Historically these contrasts kept the rows produced by the first grouping,
+# even when a by mapping targeted output labels. Regrouping can pool contrasts,
+# drop metadata, and change the row order used by positional hypotheses.
+comparison_keep_group_layout <- function(variables, cross) {
+    if (isTRUE(cross) && length(variables) > 1L) return(FALSE)
+    any(vapply(variables, function(v) {
+        key <- v[["fun_key"]]
+        value <- v[["value"]]
+        if (isTRUE(key %in% c("ratioavg", "ratioavgwts"))) {
+            return(!is.function(value) && !is.data.frame(value))
+        }
+        isTRUE(key %in% c("lnratioavg", "lnratioavgwts")) &&
+            is.numeric(value) && length(value) == 1L
+    }, logical(1)))
+}
+
+
 comparison_plan_build <- function(
     mfx,
     type,
@@ -233,7 +250,7 @@ comparison_plan_build <- function(
         isTRUE(checkmate::check_choice(x$comparison, choices = elasticity_names))
     }
     n_elasticities <- length(Filter(fun, variables))
-    custom_fun <- any(sapply(variables, function(x) identical(x$label, "custom")))
+    custom_fun <- any(vapply(variables, function(v) is.function(v[["comparison"]]), logical(1)))
     need_y <- n_elasticities > 0 || custom_fun
 
     if (isTRUE(need_y)) {
@@ -473,8 +490,8 @@ comparison_plan_build <- function(
         out[, "rowid_dedup" := NULL]
     }
 
-    auto_mean_fun_sub <- any(grepl("^mean\\(", unique(out$contrast)))
-    if (!auto_mean_fun_sub && any(grepl("^contrast[_]?", colnames(out)))) {
+    if (any(startsWith(colnames(out), "contrast")) &&
+        !comparison_keep_group_layout(variables, cross)) {
         agg <- record_plan_aggregation(
             out,
             newdata = newdata,
@@ -512,13 +529,4 @@ comparison_plan_build <- function(
     plan_complete(plan, out, draws, hypothesis, by, original, mfx, aligned,
         y = pred_or[["estimate"]]
     )
-}
-
-
-# TRUE when every comparison function is a nonlinear group average, whose
-# estimand differs from the mean of unit-level comparisons.
-comparison_nonlinear_avg <- function(variables) {
-    keys <- unlist(lapply(variables, function(v) v[["fun_key"]]), use.names = FALSE)
-    nonlinear <- c("ratioavg", "lnratioavg", "lnoravg", "liftavg")
-    length(keys) > 0 && all(!is.na(keys) & keys %in% c(nonlinear, paste0(nonlinear, "wts")))
 }
