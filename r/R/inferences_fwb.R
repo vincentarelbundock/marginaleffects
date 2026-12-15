@@ -10,9 +10,19 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     # become a regressor when the model is refit with a `y ~ .` formula
     modeldata <- drop_modeldata_rowid(mfx@modeldata)
 
-    # Ensure parameters are embedded in the call, not just references
+    # The stored reference excludes factor padding and includes any grid expansion.
     if (!is.null(mfx@newdata)) {
         call_mfx[["newdata"]] <- mfx@newdata
+    }
+    # `predictions(variables = )` stores `newdata` after expanding it to one
+    # copy of each row per value of `variables`. Replaying `variables` would
+    # expand it again, so the replay uses the stored rows as they are, and the
+    # weights of the expanded rows.
+    expanded_grid <- identical(mfx@calling_function, "predictions") &&
+        length(mfx@variables) > 0 &&
+        inherits(mfx@newdata, "data.frame")
+    if (expanded_grid) {
+        call_mfx[["variables"]] <- NULL
     }
     if (!is.null(mfx@comparison)) {
         call_mfx[["comparison"]] <- mfx@comparison
@@ -24,6 +34,10 @@ inferences_fwb <- function(x, R = 1000, conf_level = 0.95, conf_type = "perc", m
     # row in the model data. Otherwise, the model is refit with the random
     # weights, but the averaging over `newdata` is fixed.
     wts_user <- mfx@wts
+    if (expanded_grid && !is.null(wts_user) &&
+        "marginaleffects_wts_internal" %in% colnames(mfx@newdata)) {
+        wts_user <- mfx@newdata[["marginaleffects_wts_internal"]]
+    }
     idx <- NULL
     if (fwb_is_averaged(mfx)) {
         idx <- fwb_row_index(mfx)
@@ -157,5 +171,6 @@ fwb_row_index <- function(mfx) {
     modeldata_row_index(
         mfx@newdata,
         mfx@modeldata,
-        overwritten = c(mfx@variable_names_datagrid, focal))
+        overwritten = c(mfx@variable_names_datagrid, focal),
+        model = mfx@model)
 }

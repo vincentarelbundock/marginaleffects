@@ -73,6 +73,11 @@ multinom_vcov_is_singular <- function(V) {
 #' @rdname get_coef
 #' @export
 get_coef.multinom <- function(model, ...) {
+    # With two outcome levels, `coef()` is a named vector, as for a logit.
+    cf <- stats::coef(model)
+    if (!is.matrix(cf)) {
+        return(cf)
+    }
     get_coef.mlm(model, ...)
 }
 
@@ -114,7 +119,12 @@ get_predict.multinom <- function(
     # atomic vector means there is only one row in `newdata`
     # two levels DV returns a vector
     if (isTRUE(checkmate::check_atomic_vector(pred))) {
-        y_original <- sort(unique(insight::get_response(model)))
+        # `lev` holds the outcome levels. `insight::get_response()` returns
+        # the untransformed variable for a response such as `factor(y > 0)`.
+        y_original <- if (inherits(model, "multinom")) model[["lev"]]
+        if (is.null(y_original)) {
+            y_original <- sort(unique(insight::get_response(model)))
+        }
         two_levels <- length(y_original) == 2
         if (isTRUE(two_levels)) {
             pred <- matrix(pred)

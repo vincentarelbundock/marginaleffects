@@ -378,3 +378,17 @@ mod <- polr(
 )
 p <- predictions(mod, newdata = "median", type = "probs")
 expect_true(all(p$vs == 0))
+
+
+# polr with an offset: `predict.polr()` ignores the offset when `newdata` is
+# supplied, so the estimates were wrong. These models are rejected.
+dat_off <- mtcars
+set.seed(1)
+dat_off$off <- rnorm(nrow(dat_off), 0, 0.5)
+mod_off <- polr(factor(gear) ~ mpg + offset(off), data = dat_off, Hess = TRUE)
+expect_error(predictions(mod_off, vcov = FALSE), pattern = "offset")
+expect_error(avg_comparisons(mod_off), pattern = "offset")
+expect_error(avg_predictions(mod_off, vcov = "unconditional"), pattern = "offset")
+expect_error(get_predict(mod_off, newdata = head(dat_off)), pattern = "offset")
+# `hypotheses()` on the model tests its coefficients, without predictions.
+expect_inherits(hypotheses(mod_off), "hypotheses")

@@ -28,7 +28,8 @@ counterfactual_reference <- function(mfx, variables) {
         ids <- modeldata_row_index(
             newdata,
             mfx@modeldata,
-            overwritten = mfx@variable_names_datagrid)
+            overwritten = mfx@variable_names_datagrid,
+            model = mfx@model)
         if (!is.null(ids)) newdata[[col]] <- ids
     }
     args <- list(

@@ -63,8 +63,13 @@
 #' separately and does not determine these covariance multipliers.
 #'
 #' Unconditional variance is available for effects evaluated over original
-#' model-data rows, valid subsets of those rows, or counterfactual grids that
-#' preserve a mapping to original model-data rows. The
+#' model-data rows, subsets of those rows, or counterfactual grids built on
+#' either. Each evaluation row must correspond to a row of the model data,
+#' either because it was derived from the model data, as with
+#' `newdata = subset(...)`, `filter(...)`, or `datagrid(model = model)`, or
+#' because its values match exactly one model-data row. For
+#' example, `newdata = subset(treat == 1)` targets the treated units, as for the
+#' average treatment effect in the treated. The
 #' effect must be averaged or aggregated with `avg_*()` or `by`, or it must be a
 #' scalar comparison. Hypotheses applied directly to unit-level effects are
 #' rejected because the empirical-distribution influence function is not
@@ -87,10 +92,26 @@
 #' designs the standard errors are only valid when `wts` are the survey
 #' weights, because the design's calibration adjustment is applied to the
 #' whole linearization.
-#' Propensity-score-weighted models fitted by `WeightIt::glm_weightit()` or `WeightIt::lm_weightit()` are supported because
-#' their `estfun()` and `bread()` methods already account for estimation of the
-#' weights; the multi-equation `multinom_weightit`, `ordinal_weightit`, and
-#' `coxph_weightit` classes are not supported.
+#' Propensity-score-weighted models fitted by
+#' `WeightIt::glm_weightit()`, `WeightIt::lm_weightit()`,
+#' `WeightIt::multinom_weightit()`, or `WeightIt::ordinal_weightit()` are
+#' supported because their `estfun()` and `bread()` methods already account for
+#' estimation of the weights; `coxph_weightit` models are not supported.
+#' The correction follows the variance chosen when the model was fitted: it is
+#' included with WeightIt's default `vcov = "asympt"`, and the weights are
+#' treated as fixed with `vcov = "HC0"`, which is the default when `weights`
+#' are supplied directly. A `cluster` given to the WeightIt fitting function
+#' is not read from the model; supply it again with
+#' `vcovUnconditional(cluster = )`.
+#' Multinomial and ordinal models fitted by `nnet::multinom()` and
+#' `MASS::polr()` are also supported, with one standard error per outcome
+#' level. Some of their options give scores or a bread which do not describe
+#' the estimator which was fitted, and raise an error: `multinom()` with a
+#' matrix response, `decay`, `summ`, an offset, non-default `contrasts`, or
+#' `na.action = na.exclude`, and `polr()` with `method = "loglog"` or
+#' `model = FALSE`. Weights are sampling or balancing weights: each row of the
+#' model data is a unit, rows with zero weight included, so the standard errors
+#' do not depend on the scale of the weights.
 #' For multiple-imputation objects, unconditional variance is estimated in each
 #' completed dataset and the results are pooled using Rubin's rules. Prediction
 #' methods that return posterior draws, censored and survival models such as
@@ -574,7 +595,12 @@ rowsum_unconditional <- function(x, group, n) {
 # Supporting models with nuisance parameters requires retaining their full
 # score/bread system and, when relevant, including them in the estimand Jacobian.
 get_unconditional_beta_dot <- function(model) {
-    insight::check_if_installed("sandwich")
+    # `sandwich::estfun()` gained its `nnet::multinom()` method in 3.1-2.
+    if (identical(class(model)[1], "multinom")) {
+        insight::check_if_installed("sandwich", minimum_version = "3.1-2")
+    } else {
+        insight::check_if_installed("sandwich")
+    }
     survey <- inherits(model, "svyglm")
     if (survey) {
         # Inspired by Noah Greifer's implementation in the adrftools package.
@@ -640,6 +666,23 @@ get_unconditional_beta_dot <- function(model) {
         bread <- extract(sandwich::bread, "bread")
     }
 
+    if (!inherits(model, c("svyglm", "fixest"))) {
+        scores <- weight_unconditional_multinom_scores(model, scores)
+        bread <- rescale_unconditional_bread(model, bread, n_rows = nrow(scores))
+        check_unconditional_multinom_bread(model, bread)
+    }
+
+    # With two outcome levels, `nnet::multinom()` has one equation, and
+    # `estfun()` prefixes its columns with the second level (`yes:x`), unlike
+    # `coef()` and `vcov()`.
+    if (inherits(model, "multinom") && length(model[["lev"]]) == 2L) {
+        prefix <- paste0(model[["lev"]][2], ":")
+        cols <- colnames(scores)
+        has_prefix <- startsWith(cols, prefix)
+        cols[has_prefix] <- substring(cols[has_prefix], nchar(prefix) + 1L)
+        colnames(scores) <- cols
+    }
+
     beta <- get_coef(model)
     if (anyNA(beta)) {
         stop_sprintf("`vcov = \"unconditional\"` does not support models with aliased coefficients.")
@@ -682,6 +725,78 @@ get_unconditional_beta_dot <- function(model) {
     if (!survey) out <- out %*% bread[cols, cols, drop = FALSE]
     attr(out, "score_dimension") <- score_dimension
     out
+}
+
+
+# Every row of the model data is a unit here, rows with zero weight included,
+# so the bread must be n_rows times the inverse Hessian. `sandwich::bread()`
+# scales by the number of rows with nonzero weight for `lm` and `glm`, and by
+# the sum of the weights for `polr`. With zero weights, the first gives
+# standard errors which disagree with a fit that drops those rows; with
+# weights which do not sum to the number of rows, the second gives standard
+# errors which depend on the scale of the weights. Rescale both to n_rows.
+# WeightIt's and `multinom`'s breads already count every row.
+rescale_unconditional_bread <- function(model, bread, n_rows) {
+    cls <- class(model)[1]
+    n_bread <- if (cls %in% c("lm", "glm")) {
+        model[["rank"]] + model[["df.residual"]]
+    } else if (identical(cls, "polr")) {
+        model[["n"]]
+    }
+    if (!isTRUE(is.numeric(n_bread) && length(n_bread) == 1L &&
+        is.finite(n_bread) && n_bread > 0)) {
+        return(bread)
+    }
+    bread * n_rows / n_bread
+}
+
+
+# `sandwich::bread()` for `nnet::multinom()` is n times `vcov()`, which inverts
+# the Hessian with `MASS::ginv()`. With predictors on very different scales
+# (e.g., income in dollars), its relative tolerance drops directions, and
+# the standard errors collapse, for every `vcov`. The dropped directions
+# leave `vcov()` rank-deficient; stop rather than report them.
+check_unconditional_multinom_bread <- function(model, bread) {
+    if (!identical(class(model)[1], "multinom")) {
+        return(invisible(TRUE))
+    }
+    if (multinom_vcov_is_singular(bread)) {
+        stop_sprintf(paste0(
+            "`vcov = \"unconditional\"`: the covariance matrix of this `nnet::multinom()` ",
+            "model is singular, which usually means that predictors are on very different ",
+            "scales and `vcov()` dropped some directions. Its standard errors, including the ",
+            "default ones, are too small. Rescale the predictors (e.g., income in thousands) ",
+            "and refit."
+        ))
+    }
+    invisible(TRUE)
+}
+
+
+# `sandwich::estfun()` for `nnet::multinom()` reads the weights from the model
+# frame, but `model.frame.multinom()` rebuilds the frame without them when it
+# was not stored with `model = TRUE`, and the scores come out unweighted. Apply
+# the weights in that case only, so that they are never applied twice.
+weight_unconditional_multinom_scores <- function(model, scores) {
+    if (!identical(class(model)[1], "multinom")) {
+        return(scores)
+    }
+    wts <- model[["weights"]]
+    if (is.null(wts) || length(wts) != nrow(scores)) {
+        return(scores)
+    }
+    wts <- as.numeric(wts)
+    if (all(wts == 1)) {
+        return(scores)
+    }
+    frame_wts <- tryCatch(
+        stats::model.weights(stats::model.frame(model)),
+        error = function(e) NULL
+    )
+    if (!is.null(frame_wts)) {
+        return(scores)
+    }
+    scores * wts
 }
 
 

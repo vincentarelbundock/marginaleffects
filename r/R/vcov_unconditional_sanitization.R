@@ -34,6 +34,20 @@ sanitize_unconditional_vcov_request <- function(vcov, mfx) {
         stop_sprintf(msg)
     }
 
+    # WeightIt fits store `cluster` in their call, and use it for their own
+    # `vcov()`, but `estfun()` and `bread()` do not carry it. Ignoring it
+    # would give standard errors which treat the rows as independent.
+    if (inherits(mfx@model, c("glm_weightit", "multinom_weightit", "ordinal_weightit")) &&
+        !is.null(mfx@model[["call"]][["cluster"]]) && is.null(vcov$cluster)) {
+        msg <- paste0(
+            "This model was fitted with `cluster = %s`, which `vcov = \"unconditional\"` ",
+            "does not read from the model. Supply it explicitly, as in ",
+            "`vcov = vcovUnconditional(cluster = %s)`."
+        )
+        cl <- paste(deparse(mfx@model[["call"]][["cluster"]]), collapse = " ")
+        stop_sprintf(msg, cl, cl)
+    }
+
     # The design-based variance targets averages over the population, so the
     # user must say which averaging weights to use. Any explicit `wts` is
     # accepted, but svytotal() applies the calibration adjustment to the whole
@@ -76,17 +90,24 @@ validate_unconditional_model_support <- function(model, kind) {
         stop_sprintf(msg, primary_class)
     }
 
-    # `glm_weightit` (and its `lm_weightit` alias, which shares the class) is
-    # included because `WeightIt` supplies `estfun()` and `bread()` methods
-    # that already fold the weight-estimation correction into the
-    # outcome-coefficient scores, so `scores %*% bread` is a complete influence
-    # function in the convention used by `get_unconditional_beta_dot()`. The
-    # multi-equation siblings `multinom_weightit` and `ordinal_weightit` are
-    # deliberately excluded: their grouped estimate tables index past the
-    # length of the row IDs, which silently drops the empirical-distribution
-    # term for every group after the first. `coxph_weightit` is rejected by the
-    # survival guard above.
-    if (primary_class %in% c("lm", "glm", "svyglm", "glm_weightit")) {
+    # `glm_weightit` (and its `lm_weightit` alias, which shares the class),
+    # `multinom_weightit`, and `ordinal_weightit` are included because
+    # `WeightIt` supplies `estfun()` and `bread()` methods that already fold
+    # the weight-estimation correction into the outcome-coefficient scores, so
+    # `scores %*% bread` is a complete influence function in the convention
+    # used by `get_unconditional_beta_dot()`. `nnet::multinom()` and
+    # `MASS::polr()` are maximum-likelihood fits whose `sandwich` scores and
+    # breads are named like their coefficients, cutpoints included for `polr`.
+    # Multinomial and ordinal models return one block of predictions per
+    # outcome level; `sanitize_unconditional_plan()` maps each block back to
+    # the source rows. `coxph_weightit` is rejected by the survival guard above.
+    weightit_classes <- c("glm_weightit", "multinom_weightit", "ordinal_weightit")
+    categorical_classes <- c("multinom", "polr")
+    supported <- c("lm", "glm", "svyglm", weightit_classes, categorical_classes)
+    if (isTRUE(primary_class %in% categorical_classes)) {
+        validate_unconditional_categorical_fit(model)
+    }
+    if (isTRUE(primary_class %in% supported)) {
         return(invisible(TRUE))
     }
 
@@ -117,13 +138,124 @@ validate_unconditional_model_support <- function(model, kind) {
     reason <- paste0(
         "only explicitly validated model classes are supported. ",
         "Currently supported classes include `lm`, `glm`, `svyglm`, ",
-        "`glm_weightit`, and selected `fixest` models"
+        "`glm_weightit`, `multinom_weightit`, `ordinal_weightit`, `multinom`, ",
+        "`polr`, and selected `fixest` models"
     )
     msg <- paste0(
         "`vcov = \"unconditional\"` is not currently supported for models ",
         "of class \"%s\": %s. Use a bootstrap method instead."
     )
     stop_sprintf(msg, primary_class, reason)
+}
+
+
+# `nnet::multinom()` and `MASS::polr()` are supported by class, but some
+# options give a fit whose `sandwich` scores or bread do not describe the
+# estimator which was fitted, so `scores %*% bread` is not its influence
+# function. These options are rejected by name: checking that the scores sum
+# to zero would miss a penalized estimate which coincides with the unpenalized
+# one, and weights which are all equal.
+validate_unconditional_categorical_fit <- function(model) {
+    stop_fit <- function(what, why) {
+        stop_sprintf(
+            "`vcov = \"unconditional\"` does not support %s: %s",
+            what,
+            why
+        )
+    }
+
+    if (identical(class(model)[1], "multinom")) {
+        # A matrix response holds counts per level, and `lev` is empty.
+        # `sandwich::estfun()` assumes one categorical outcome per row.
+        if (length(model[["lev"]]) == 0L) {
+            stop_fit(
+                "`nnet::multinom()` models with a matrix response",
+                "the scores assume one categorical outcome per row. Reshape the data to one row per observation, with case weights if needed."
+            )
+        }
+
+        # The scores and the Hessian are those of the unpenalized likelihood.
+        # `decay = TRUE` is stored as a logical, so compare its numeric value.
+        decay <- model[["decay"]]
+        if (!is.null(decay) && isTRUE(any(as.numeric(decay) != 0))) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with a `decay` penalty",
+                "the scores and Hessian behind the standard errors ignore the penalty. Use a bootstrap method instead."
+            )
+        }
+
+        # `summ` sorts or collapses the observations before fitting, so the
+        # residuals in the scores are not in the order of the model data. It
+        # is only stored in the call, and a variable may have changed since
+        # the fit, so anything but a literal 0 is treated as set.
+        summ <- model[["call"]][["summ"]]
+        if (!is.null(summ)) {
+            if (!(is.numeric(summ) && length(summ) == 1L && isTRUE(summ == 0))) {
+                stop_fit(
+                    "`nnet::multinom()` models fitted with the `summ` argument",
+                    "it sorts or collapses the observations, so the scores no longer match the rows of the data. Refit with `summ = 0`, the default."
+                )
+            }
+        }
+
+        # `predict.multinom()` drops the offset from the inputs when `newdata`
+        # is supplied, so the predictions themselves are wrong.
+        if (model_has_effective_offset(model)) {
+            stop_fit(
+                "`nnet::multinom()` models with an offset",
+                "`predict.multinom()` ignores the offset when `newdata` is supplied."
+            )
+        }
+
+        # `sandwich::estfun()` rebuilds the design with the default
+        # contrasts, but labels its columns with the fitted coefficients, so
+        # non-default contrasts give scores in the wrong basis.
+        x_fit <- tryCatch(
+            stats::model.matrix(
+                stats::terms(model),
+                stats::model.frame(model),
+                contrasts.arg = model[["contrasts"]]
+            ),
+            error = function(e) NULL
+        )
+        x_sw <- tryCatch(stats::model.matrix(model), error = function(e) NULL)
+        if (!is.null(x_fit) && !is.null(x_sw) &&
+            !isTRUE(all.equal(unname(x_fit), unname(x_sw), check.attributes = FALSE))) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with non-default `contrasts`",
+                "the scores are computed with the default contrasts. Refit with the default contrasts."
+            )
+        }
+
+        # With `na.exclude`, `residuals()` is padded with `NA` for the dropped
+        # rows, and the scores no longer line up with the design.
+        if (inherits(model[["na.action"]], "exclude")) {
+            stop_fit(
+                "`nnet::multinom()` models fitted with `na.action = na.exclude`",
+                "the scores are misaligned with the rows used in the fit. Refit with `na.action = na.omit`."
+            )
+        }
+    }
+
+    if (identical(class(model)[1], "polr")) {
+        # `sandwich::estfun.polr()` builds the link with `make.link()`, which
+        # has no log-log link.
+        if (identical(model[["method"]], "loglog")) {
+            stop_fit(
+                "`MASS::polr()` models with `method = \"loglog\"`",
+                "`sandwich::estfun()` does not support this link. Use a bootstrap method instead."
+            )
+        }
+        # `sandwich::estfun.polr()` reads the model frame.
+        if (is.null(model[["model"]])) {
+            stop_fit(
+                "`MASS::polr()` models fitted with `model = FALSE`",
+                "the scores need the stored model frame. Refit with `model = TRUE`, the default."
+            )
+        }
+    }
+
+    invisible(TRUE)
 }
 
 
@@ -262,12 +394,14 @@ sanitize_unconditional_plan <- function(plan, mfx) {
         "matched by value: supply full rows (including the response) when units ",
         "share predictor values."
     )
+
     rowid <- resolve_unconditional_rowid(
         mfx@newdata,
         nrow(mfx@modeldata),
         modeldata = mfx@modeldata,
         allow_mismatch = overwritten,
-        message = msg
+        message = msg,
+        model = mfx@model
     )
 
     validate_unconditional_plan_target(plan)
@@ -288,11 +422,12 @@ resolve_unconditional_rowid <- function(
     n,
     modeldata = NULL,
     allow_mismatch = character(),
-    message = NULL) {
+    message = NULL,
+    model = NULL) {
     if (is.null(message)) {
         message <- "`vcov = \"unconditional\"` currently requires evaluation rows to map to the original model data."
     }
-    out <- modeldata_row_index(x, modeldata, overwritten = allow_mismatch)
+    out <- modeldata_row_index(x, modeldata, overwritten = allow_mismatch, model = model)
     if (is.null(out) || any(out < 1L | out > n)) {
         stop_sprintf(message)
     }
@@ -369,7 +504,8 @@ get_unconditional_cluster <- function(mfx, variable, n) {
         ids <- modeldata_row_index(
             auxdata,
             mfx@modeldata,
-            overwritten = mfx@variable_names_datagrid)
+            overwritten = mfx@variable_names_datagrid,
+            model = mfx@model)
         first <- match(seq_len(n), ids)
         labels <- auxdata[[variable]]
         if (anyNA(first) || !identical(labels[first[ids]], labels)) {

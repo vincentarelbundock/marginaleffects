@@ -158,7 +158,7 @@ datagrid <- function(
     ) {
         id_col <- modeldata_rowid_col(mfx@modeldata)
         if (length(id_col) == 1 && !id_col %in% colnames(newdata)) {
-            ids <- modeldata_row_index(newdata, mfx@modeldata)
+            ids <- modeldata_row_index(newdata, mfx@modeldata, model = mfx@model)
             if (!is.null(ids)) {
                 newdata[[id_col]] <- ids
             }
