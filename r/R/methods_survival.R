@@ -102,6 +102,14 @@ coxph_has_sparse_frailty <- function(model) {
     inherits(model, "coxph.penal") && any(model[["pterms"]] == 2L)
 }
 
+
+sanity_inferences_model.coxph <- function(model, method, data_train = NULL, ...) {
+    if (coxph_has_sparse_frailty(model)) {
+        stop_sprintf("Sparse frailty models support point estimates only.")
+    }
+    invisible(NULL)
+}
+
 #' @rdname get_predict
 #' @export
 get_predict.coxph <- function(

@@ -51,6 +51,7 @@ Bug fixes:
 
 Misc:
 
+* Refits and pre-inference checks dispatch on the model class: `inferences()` calls `sanity_inferences_model()`, and `refit()` and the folds of `inferences(method = "conformal_cv+")` call `refit_model()`. The class-specific code for tidymodels, mlr3, and `coxph` moved to their `methods_*.R` files. CV+ fold refits now share the checks of bootstrap refits: a `weights`, `offset`, or `subset` argument that refers to an object outside the data raises an error instead of being misaligned with the fold rows.
 * `mvgam`: tests now target `mvgam` 2.0.0 and use a model stored in the test archive, because `mvgam` no longer ships `mvgam_example1`. Thanks to @nicholasjclark for PR #1797.
 
 ## 1.0.0

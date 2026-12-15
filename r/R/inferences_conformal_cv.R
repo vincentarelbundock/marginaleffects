@@ -77,17 +77,7 @@ conformal_cv_plus <- function(x,
 
 
 conformal_refit_fold <- function(mfx, data_cv) {
-    model_cv <- tryCatch(stats::update(mfx@model, data = data_cv),
-        error = function(e) NULL)
-    if (is.null(model_cv)) {
-        if (is.call(mfx@call_model) && "data" %in% names(mfx@call_model)) {
-            mfx@call_model$data <- data_cv
-            model_cv <- eval(mfx@call_model)
-        } else {
-            stop_sprintf("Failed to re-fit the model on the cross-validation set.")
-        }
-    }
-    model_cv
+    refit_model(mfx@model, data = data_cv, mfx = mfx)
 }
 
 
