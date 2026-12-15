@@ -48,6 +48,15 @@ comparison_function_dict <- c(
     comparison_family(expdydx = function(hi, lo, eps) (exp(hi) - exp(lo)) / eps)
 )
 
+# Draws are columns. Only the reduction changes for scalar comparisons.
+comparison_draw_means <- lapply(
+    comparison_function_dict[c("differenceavg", "ratioavg", "lnratioavg", "liftavg", "dydxavg")],
+    function(fun) {
+        body(fun) <- do.call(substitute, list(body(fun), list(mean = quote(colMeans))))
+        fun
+    }
+)
+
 # Exact derivatives of the built-in comparison functions.
 #
 # Every entry mirrors one closed-form definition in
@@ -72,12 +81,12 @@ comparison_function_dict <- c(
 comparison_gradient_exact <- function(fun_key, hi, lo, args) {
   n <- length(hi)
 
-  # Normalized averaging weights: NULL for rowwise keys, else a vector
-  # summing to 1 which also encodes plain means.
-  avg <- grepl("avg", fun_key, fixed = TRUE)
-  a <- NULL
-  if (avg) {
-    if (grepl("wts$", fun_key)) {
+  # The derivative of an input is one for a row, or its normalized
+  # weight when differentiating a mean.
+  key <- sub("avg(wts)?$", "", fun_key)
+  a <- 1
+  if (key != fun_key) {
+    if (endsWith(fun_key, "wts")) {
       w <- args[["w"]]
       if (
         !is.numeric(w) || length(w) != n || !all(is.finite(w)) || sum(w) == 0
@@ -88,16 +97,16 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
     } else {
       a <- rep.int(1 / n, n)
     }
-  }
-  wmean_or_mean <- function(x) if (is.null(a)) mean(x) else sum(a * x)
 
-  # Slope-family keys divide by the recorded step; validate it once.
-  eps <- NULL
-  if (fun_key %in% c(
-    "dydx", "dydxavg", "dydxavgwts",
-    "dyex", "dyexavg", "dyexavgwts",
-    "expdydx", "expdydxavg", "expdydxavgwts"
-  )) {
+    # Ratios and odds transform the means. Slopes average the transformed
+    # values, so their derivatives still use the original predictions.
+    if (key %in% c("ratio", "lift", "lnratio", "lnor")) {
+      hi <- sum(a * hi)
+      lo <- sum(a * lo)
+    }
+  }
+
+  if (key %in% c("dydx", "dyex", "expdydx")) {
     eps <- args[["eps"]]
     if (
       !is.numeric(eps) || !length(eps) %in% c(1L, n) ||
@@ -106,66 +115,45 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
       return(NULL)
     }
   }
-  x <- args[["x"]]
+
+  # Differences and linear slopes have opposite partial derivatives.
+  opposite <- function(d) {
+    if (key == fun_key) d <- rep_len(d, n)
+    list(hi = d, lo = -d)
+  }
 
   switch(fun_key,
-    difference = list(hi = rep.int(1, n), lo = rep.int(-1, n)),
+    difference = ,
     differenceavg = ,
-    differenceavgwts = list(hi = a, lo = -a),
+    differenceavgwts = opposite(a),
+    dydx = ,
+    dydxavg = ,
+    dydxavgwts = opposite(a / eps),
+    dyex = ,
+    dyexavg = ,
+    dyexavgwts = {
+      x <- args[["x"]]
+      if (!is.numeric(x) || !length(x) %in% c(1L, n)) {
+        return(NULL)
+      }
+      opposite(a * x / eps)
+    },
+    # Lift is a ratio minus one and therefore has the same derivative.
     ratio = ,
-    lift = list(hi = 1 / lo, lo = -hi / lo^2),
+    lift = ,
     ratioavg = ,
     ratioavgwts = ,
     liftavg = ,
-    liftavgwts = {
-      # liftavg = wmean(hi - lo) / wmean(lo) = wmean(hi) / wmean(lo) - 1,
-      # so its gradient is the gradient of ratioavg.
-      mh <- wmean_or_mean(hi)
-      ml <- wmean_or_mean(lo)
-      list(hi = a / ml, lo = -a * mh / ml^2)
-    },
-    lnratio = list(hi = 1 / hi, lo = -1 / lo),
+    liftavgwts = list(hi = a / lo, lo = -a * hi / lo^2),
+    lnratio = ,
     lnratioavg = ,
-    lnratioavgwts = {
-      mh <- wmean_or_mean(hi)
-      ml <- wmean_or_mean(lo)
-      list(hi = a / mh, lo = -a / ml)
-    },
-    lnor = list(
-      hi = 1 / (hi * (1 - hi)),
-      lo = -1 / (lo * (1 - lo))
-    ),
+    lnratioavgwts = list(hi = a / hi, lo = -a / lo),
+    lnor = ,
     lnoravg = ,
-    lnoravgwts = {
-      mh <- wmean_or_mean(hi)
-      ml <- wmean_or_mean(lo)
-      list(hi = a / (mh * (1 - mh)), lo = -a / (ml * (1 - ml)))
-    },
-    dydx = list(hi = rep_len(1 / eps, n), lo = rep_len(-1 / eps, n)),
-    dydxavg = ,
-    dydxavgwts = list(hi = a / eps, lo = -a / eps),
-    dyex = {
-      if (!is.numeric(x) || !length(x) %in% c(1L, n)) {
-        return(NULL)
-      }
-      list(hi = rep_len(x / eps, n), lo = rep_len(-x / eps, n))
-    },
-    dyexavg = ,
-    dyexavgwts = {
-      if (!is.numeric(x) || !length(x) %in% c(1L, n)) {
-        return(NULL)
-      }
-      list(hi = a * x / eps, lo = -a * x / eps)
-    },
-    expdydx = list(
-      hi = exp(hi) / eps,
-      lo = -exp(lo) / eps
-    ),
+    lnoravgwts = list(hi = a / (hi * (1 - hi)), lo = -a / (lo * (1 - lo))),
+    expdydx = ,
     expdydxavg = ,
-    expdydxavgwts = list(
-      hi = a * exp(hi) / eps,
-      lo = -a * exp(lo) / eps
-    ),
+    expdydxavgwts = list(hi = a * exp(hi) / eps, lo = -a * exp(lo) / eps),
     NULL
   )
 }

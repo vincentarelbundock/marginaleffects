@@ -152,16 +152,11 @@ comparison_plan_record_groups <- function(
             out_wts[[j]] <- group_wts
             n_comp <- n_comp + n
         }
-        plan_groups[[j]] <- list(
-            idx = rows,
-            n = n,
-            out_idx = out_idx,
-            scalar = length(con) == 1,
-            uses_y = call$uses_y,
-            fun_key = call$fun_key,
-            fun = call$fun,
-            args = call$args
-        )
+        call$value <- NULL
+        call$idx <- rows
+        call$out_idx <- out_idx
+        call$scalar <- length(con) == 1L
+        plan_groups[[j]] <- call
     }
 
     if (isTRUE(any_scalar_aggregate)) {

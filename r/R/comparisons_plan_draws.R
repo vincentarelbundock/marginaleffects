@@ -7,72 +7,30 @@
 # such matrices, using closed forms of the built-in comparison functions where
 # possible and falling back to one call per draw otherwise.
 
-comparison_call_value <- function(call, hi, lo, y) {
-    if (call$n == 0 || length(hi) == 0) {
-        return(numeric(0))
-    }
-
-    value_args <- call$args
-    value_args$hi <- hi
-    value_args$lo <- lo
-    if (isTRUE(call$uses_y)) {
-        value_args$y <- y
-    }
-    con <- try(do_call(call$fun, value_args), silent = TRUE)
-    comparison_validate_result(con, call$n)
-    con
-}
-
-
-comparison_fast_path_vector_key <- function(call) {
-    isTRUE(call$fun_key %in% c("difference", "ratio", "lnratio", "lift", "dydx", "expdydx"))
-}
-
-
-# Closed forms of the built-in comparisons, applied to every draw (column) at
-# once. They mirror `comparison_function_dict` exactly.
-comparison_fast_path_vector <- function(call, hi, lo) {
-    if (!comparison_fast_path_vector_key(call)) return(NULL)
-    eps <- call$args$eps
-    if (call$fun_key %in% c("dydx", "expdydx") && !length(eps) %in% c(1L, nrow(hi))) {
+# Apply matrix-compatible built-ins once across all draws. Return NULL for
+# unsupported shapes so the caller can evaluate each draw separately.
+comparison_fast_path_draws <- function(call, hi, lo, n_out) {
+    key <- call$fun_key
+    rowwise <- c("difference", "ratio", "lnratio", "lift", "dydx", "expdydx")
+    if (n_out == call$n && isTRUE(key %in% rowwise)) {
+        fun <- comparison_function_dict[[key]]
+    } else if (n_out == 1L && isTRUE(key %in% names(comparison_draw_means))) {
+        fun <- comparison_draw_means[[key]]
+    } else {
         return(NULL)
     }
-    out <- switch(
-        call$fun_key,
-        "difference" = hi - lo,
-        "ratio" = hi / lo,
-        "lnratio" = log(hi / lo),
-        "lift" = (hi - lo) / lo,
-        "dydx" = (hi - lo) / eps,
-        "expdydx" = (exp(hi) - exp(lo)) / eps
-    )
+
+    if ("eps" %in% names(formals(fun))) {
+        eps <- call$args$eps
+        if (!length(eps) %in% c(1L, nrow(hi))) return(NULL)
+        out <- fun(hi, lo, eps)
+    } else {
+        out <- fun(hi, lo)
+    }
+    dim(out) <- c(n_out, ncol(hi))
     if (anyNA(out)) {
         idx <- which(colSums(is.na(out)) > 0L)[[1]]
         comparison_validate_result(out[, idx], call$n)
-    }
-    out
-}
-
-
-comparison_fast_path_scalar <- function(call, hi, lo) {
-    keys <- c("differenceavg", "ratioavg", "lnratioavg", "liftavg", "dydxavg")
-    if (!isTRUE(call$fun_key %in% keys)) {
-        return(NULL)
-    }
-    eps <- call$args$eps
-    if (identical(call$fun_key, "dydxavg") && !length(eps) %in% c(1L, nrow(hi))) {
-        return(NULL)
-    }
-    out <- switch(
-        call$fun_key,
-        "differenceavg" = colMeans(hi - lo),
-        "ratioavg" = colMeans(hi) / colMeans(lo),
-        "lnratioavg" = log(colMeans(hi) / colMeans(lo)),
-        "liftavg" = colMeans(hi - lo) / colMeans(lo),
-        "dydxavg" = colMeans((hi - lo) / eps)
-    )
-    if (anyNA(out)) {
-        comparison_validate_result(out[[which(is.na(out))[[1]]]], call$n)
     }
     out
 }
@@ -89,31 +47,17 @@ comparison_plan_group_eval_draws <- function(g, hi, lo, y) {
         y <- y[g$idx, , drop = FALSE]
     }
     n_out <- length(g$out_idx)
-    call <- list(
-        fun = g$fun,
-        fun_key = g$fun_key,
-        args = g$args,
-        uses_y = g$uses_y,
-        n = g$n %||% length(g$idx)
-    )
+    if (is.null(g$n)) g$n <- length(g$idx)
 
-    fast <- NULL
-    if (n_out == call$n) {
-        fast <- comparison_fast_path_vector(call, hi, lo)
-    }
-    if (is.null(fast) && n_out == 1L) {
-        fast <- comparison_fast_path_scalar(call, hi, lo)
-    }
-    if (!is.null(fast)) {
-        return(matrix(fast, nrow = n_out))
-    }
+    fast <- comparison_fast_path_draws(g, hi, lo, n_out)
+    if (!is.null(fast)) return(fast)
 
     cols <- lapply(seq_len(ncol(hi)), function(i) {
         con <- comparison_call_value(
-            call = call,
+            call = g,
             hi = hi[, i],
             lo = lo[, i],
-            y = if (isTRUE(call$uses_y)) y[, i] else NULL
+            y = if (isTRUE(g$uses_y)) y[, i] else NULL
         )
         if (length(con) != n_out) {
             stop_sprintf("Internal error: comparison plan group changed shape.")

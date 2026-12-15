@@ -53,7 +53,18 @@ comparison_subset_newdata <- function(newdata, idx) {
 }
 
 
-comparison_call_args <- function(term, wts, tmp_idx, context) {
+comparison_call <- function(hi, lo, y, n, term, wts, tmp_idx, context) {
+    if (n == 0 || length(hi) == 0) {
+        return(list(
+            value = numeric(0),
+            n = n,
+            fun = NULL,
+            fun_key = NULL,
+            args = list(),
+            uses_y = FALSE
+        ))
+    }
+
     tn <- term[1]
     key <- if (isTRUE(context$cross)) 1L else tn
     fun <- context$fun_list[[key]]
@@ -75,12 +86,32 @@ comparison_call_args <- function(term, wts, tmp_idx, context) {
     args[["x"]] <- context$elasticities[[tn]][tmp_idx]
     args <- args[names(args) %in% fun_formals]
 
-    list(
+    call <- list(
+        n = n,
         fun = fun,
         fun_key = context$variables[[key]][["fun_key"]],
         args = args,
         uses_y = "y" %in% fun_formals
     )
+    call$value <- comparison_call_value(call, hi, lo, y)
+    call
+}
+
+
+comparison_call_value <- function(call, hi, lo, y) {
+    if (call$n == 0 || length(hi) == 0) {
+        return(numeric(0))
+    }
+
+    value_args <- call$args
+    value_args$hi <- hi
+    value_args$lo <- lo
+    if (isTRUE(call$uses_y)) {
+        value_args$y <- y
+    }
+    con <- try(do_call(call$fun, value_args), silent = TRUE)
+    comparison_validate_result(con, call$n)
+    con
 }
 
 
@@ -96,37 +127,6 @@ comparison_validate_result <- function(con, n) {
         ) # nolint
         stop_sprintf(msg)
     }
-}
-
-
-comparison_call <- function(hi, lo, y, n, term, wts, tmp_idx, context) {
-    if (n == 0 || length(hi) == 0) {
-        return(list(
-            value = numeric(0),
-            fun = NULL,
-            fun_key = NULL,
-            args = list(),
-            uses_y = FALSE
-        ))
-    }
-
-    call <- comparison_call_args(
-        term = term,
-        wts = wts,
-        tmp_idx = tmp_idx,
-        context = context
-    )
-
-    value_args <- call$args
-    value_args$hi <- hi
-    value_args$lo <- lo
-    if (isTRUE(call$uses_y)) {
-        value_args$y <- y
-    }
-    con <- try(do_call(call$fun, value_args), silent = TRUE)
-    comparison_validate_result(con, n)
-    call$value <- con
-    call
 }
 
 
