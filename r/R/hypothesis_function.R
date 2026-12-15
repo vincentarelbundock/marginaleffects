@@ -3,17 +3,6 @@ hypothesis_function <- function(x, newdata, hypothesis, by) {
     # hypotheses for models with draws (see `plan_draws_check_hypothesis()`).
     draws <- NULL
 
-    if ("rowid" %in% colnames(x) && "rowid" %in% colnames(newdata)) {
-        x <- merge(
-            x,
-            newdata,
-            all.x = TRUE,
-            by = intersect(colnames(x), colnames(newdata))
-        )
-    } else if (isTRUE(nrow(x) == nrow(newdata))) {
-        x <- cbind(x, newdata)
-    }
-
     attr(x, "variables_datagrid") <- attr(newdata, "variables_datagrid")
 
     argnames <- names(formals(hypothesis))

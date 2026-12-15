@@ -2,7 +2,7 @@
 # grouping by a user variable with the same name gave wrong groups. `df` holds
 # the degrees of freedom used for inference (#1803).
 by_reserved_columns <- c(
-    "predicted", "predicted_lo", "predicted_hi", "tmp_idx", "rowid_dedup",
+    "predicted", "predicted_lo", "predicted_hi",
     "marginaleffects_wts_internal", "df"
 )
 
@@ -25,7 +25,6 @@ sanitize_by <- function(
         "by",
         "group",
         "term",
-        "rowid",
         "rowidcf",
         "contrast",
         colnames(mfx@newdata)
@@ -56,7 +55,7 @@ sanitize_by <- function(
     if (flag) {
         bycols <- toString(setdiff(
             colnames(mfx@newdata),
-            c("rowid", "rowidcf", "term", "group")
+            c("rowidcf", "term", "group")
         ))
         msg <- c(
             "The `by` argument must be either:",
@@ -76,23 +75,22 @@ sanitize_by <- function(
         stop(insight::format_message(msg), call. = FALSE)
     }
 
-    if (!is.null(out)) {
-        implicit <- intersect(implicit %||% character(), colnames(out))
-        if (isTRUE(by)) {
-            by <- implicit
-        } else if (isTRUE(checkmate::check_character(by))) {
-            if (isTRUE(implicit_first)) {
-                by <- unique(c(implicit, by))
-            } else {
-                by <- unique(c(by, implicit))
-            }
-            if (isTRUE(prune)) {
-                by <- intersect(by, colnames(out))
-            }
-        }
-    }
+    if (is.null(out)) return(by)
+    resolve_by_columns(by, out, implicit, implicit_first, prune)
+}
 
-    return(by)
+
+# Validation happens before grid expansion. Resolve implicit outcome and
+# contrast labels only once the model has supplied its output columns.
+resolve_by_columns <- function(by, out, implicit, implicit_first = TRUE, prune = TRUE) {
+    implicit <- intersect(implicit, names(out))
+    if (isTRUE(by)) return(implicit)
+    if (!is.character(by)) return(by)
+    cols <- if (implicit_first) c(implicit, by) else c(by, implicit)
+    if (prune && !all(by %in% names(out))) {
+        stop_sprintf("Cannot align the requested `by` columns: %s.", toString(setdiff(by, names(out))))
+    }
+    unique(cols)
 }
 
 add_by <- function(mfx, by) {

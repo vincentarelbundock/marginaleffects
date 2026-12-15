@@ -36,27 +36,12 @@ get_labels <- function(
             labels <- do.call(paste, c(as.list(lab_df), sep = " "))
 
             # duplicated labels (within groups) revert to b1, b2, ...
-            uniq <- TRUE
-            if (isTRUE(checkmate::check_character(hypothesis_by, min.len = 1))) {
-                uniq <- x[, ..hypothesis_by]
-                uniq[, marginaleffects_unique_labels := labels]
-                uniq <- uniq[,
-                    .(
-                        marginaleffects_uniq_labels = anyDuplicated(
-                            marginaleffects_unique_labels
-                        ) >
-                            0
-                    ),
-                    by = hypothesis_by
-                ]
-                # Issue #1803: the column is named, not V1 (which is NULL, so
-                # duplicates were never detected).
-                uniq <- !any(uniq$marginaleffects_uniq_labels)
-            } else if (anyDuplicated(labels) > 0) {
-                uniq <- FALSE
+            keys <- if (isTRUE(checkmate::check_character(hypothesis_by, min.len = 1))) {
+                data.frame(x[, ..hypothesis_by], labels)
+            } else {
+                labels
             }
-
-            if (!isTRUE(uniq)) {
+            if (anyDuplicated(keys)) {
                 labels <- paste0("b", seq_len(nrow(x)))
             }
         }

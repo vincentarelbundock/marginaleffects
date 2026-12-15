@@ -153,11 +153,6 @@ conformal_full <- function(x,
     compute_bounds_single <- function(i) {
         x_test <- data_test[i, , drop = FALSE]
         data.table::setDF(x_test) # Convert to data.frame for easier handling
-        # Remove marginaleffects-added columns like rowid
-        keep_cols <- !colnames(x_test) %in% c("rowid", "rowidcf")
-        if (any(keep_cols)) {
-            x_test <- x_test[, keep_cols, drop = FALSE]
-        }
         pred_value <- pred_test$estimate[i]
 
         # Get trial bounds

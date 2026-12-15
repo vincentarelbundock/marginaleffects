@@ -1,8 +1,14 @@
 #' Get predicted values from a model object (internal function)
 #'
-#' @return A data.frame of predicted values with a number of rows equal to the
-#' number of rows in `newdata` and columns "rowid" and "estimate". A "group"
-#' column is added for multivariate models or models with categorical outcomes.
+#' @return A data frame with an `estimate` column. Custom methods returning
+#' one prediction per input row in order can omit `rowid`. For reordered,
+#' subset, or expanded output, supply `rowid` with the one-based position
+#' of each prediction in the current call's `newdata`. For multiple outcomes,
+#' repeat the positions and identify the outcome in a `group` column.
+#' @details The estimation engine can stack several interventions in one
+#' call. It maps returned positions back to the original observations.
+#' Custom methods should accept `model`, `newdata`, and `...` and should
+#' not require the internal `mfx` object.
 #' @rdname get_predict
 #' @inheritParams slopes
 #' @keywords internal
@@ -18,6 +24,96 @@ get_predict <- function(
   ...
 ) {
     UseMethod("get_predict", model)
+}
+
+
+# Capabilities that depend only on the model class. Prediction types and
+# family-specific analytic eligibility belong to get_prediction_jacobian_spec().
+model_capabilities <- function(model) {
+    joint <- inherits(model, c("brmsfit", "bart"))
+    # A subclass may override predict(). Only known primary classes can
+    # cache a design matrix, and only base lm/glm can retry a failed prediction.
+    primary <- class(model)[1L]
+    retry <- primary %in% c("lm", "glm")
+    list(
+        joint_prediction = joint,
+        imputed = inherits(model, c("mira", "amest")),
+        type_class = if (inherits(model, "model_fit")) "model_fit" else primary,
+        learner = inherits(model, "Learner"),
+        ordinal_family = inherits(model, "glmmTMB"),
+        fixest = inherits(model, "fixest"),
+        delta_method = !joint && !inherits(model, "stanreg"),
+        pad_factors = !inherits(model, "mlogit"),
+        matrix_retry = retry,
+        matrix_cache = retry || primary %in% c(
+            "rq", "ols", "lrm", "ivreg", "geeglm", "svyglm",
+            "negbin", "rlm", "brglmFit", "fixest", "glm_weightit"
+        )
+    )
+}
+
+
+# Adapters choose when a supplied type needs validation. Direct calls lack
+# the request context and use the predictions() defaults.
+prediction_type <- function(model, type, mfx = NULL) {
+    caller <- if (is.null(mfx)) "predictions" else mfx@calling_function
+    sanitize_type(model, type, calling_function = caller)
+}
+
+
+# Standard adapters omit the identity mapping. Extension methods can supply
+# a positional rowid in their output, independent of any predictor names.
+prediction_rows <- function(frame) {
+    attr(frame, "marginaleffects_rows", exact = TRUE) %||% frame[["rowid"]]
+}
+
+
+prediction_table <- function(pred, group = NULL, frame = data.table, rows = NULL) {
+    out <- if (is.null(group)) frame(estimate = pred) else frame(group = group, estimate = pred)
+    if (!is.null(rows)) attr(out, "marginaleffects_rows") <- rows
+    out
+}
+
+
+# A column represents one outcome. Fitted labels can differ from the training
+# response levels, e.g. when nnet drops unused levels.
+grouped_prediction_frame <- function(
+    pred, model, newdata, frame = data.table, labels = NULL, fitted_levels = NULL
+) {
+    groups <- colnames(pred) %||% labels %||% fitted_levels
+    groups <- if (length(fitted_levels) && all(groups %in% fitted_levels)) {
+        factor(groups, levels = fitted_levels)
+    } else {
+        group_to_factor(groups, model, ncol(pred)) %||% as.character(seq_len(ncol(pred)))
+    }
+    # Column-major flattening repeats all observation positions per outcome.
+    rows <- if (ncol(pred) > 1L) rep.int(seq_len(nrow(newdata)), ncol(pred))
+    prediction_table(as.vector(pred), rep(groups, each = nrow(pred)), frame, rows)
+}
+
+
+# Keep the linear predictor before applying the inverse link. Analytical
+# derivatives can reuse it when prediction used the cached model matrix.
+cached_linear_prediction <- function(eta, frame = data.table) {
+    out <- prediction_table(unname(eta), frame = frame)
+    attr(out, "marginaleffects_linear_predictor") <- eta
+    attr(out, "marginaleffects_model_matrix_used") <- TRUE
+    out
+}
+
+
+# polr and svyolr drop the outcome dimension for a single input row.
+# Issue #1803: keep the first of each duplicated pair across all outcomes.
+predict_ordinal_probabilities <- function(model, newdata, type, mfx, ...) {
+    type <- prediction_type(model, type, mfx)
+    if (nrow(newdata) != 1L) {
+        return(get_predict.default(model, newdata = newdata, type = type, ...))
+    }
+    paired <- newdata[c(1L, 1L), , drop = FALSE]
+    out <- get_predict.default(model, newdata = paired, type = type, ...)
+    out <- out[seq_len(nrow(out)) %% 2L == 1L, , drop = FALSE]
+    attr(out, "marginaleffects_rows") <- rep.int(1L, nrow(out))
+    out
 }
 
 
@@ -39,54 +135,29 @@ get_predict.default <- function(
         type <- sanitize_type(model = model, type = type)
     }
 
-    # some predict methods raise warnings on unused arguments
+    # Some predict methods raise warnings on unused arguments.
     unused <- c(
-        "normalize_dydx",
-        "eps",
-        "numDeriv_method",
-        "internal_call",
-        "draw",
-        "modeldata",
-        "flag",
-        "marginaleffects",
-        "mfx"
+        "normalize_dydx", "eps", "numDeriv_method", "internal_call",
+        "draw", "modeldata", "flag", "marginaleffects", "mfx"
     )
     dots <- dots[setdiff(names(dots), unused)]
-
-    # first argument in the predict methods is not always named "x" or "model"
     dots[["newdata"]] <- newdata
     dots[["type"]] <- type
-    if (!is.null(newparams)) {
-        dots[["newparams"]] <- newparams
-    }
-    args <- c(list(model), dots)
+    if (!is.null(newparams)) dots[["newparams"]] <- newparams
 
-    # `pred` is a secret argument called by `predict.lm` to turn a numeric vector into a data frame with correct `rowid`
-    if ("pred" %in% ...names()) {
-        pred <- dots[["pred"]]
-    } else {
-        fun <- stats::predict
-        pred <- suppressWarnings(do_call(fun, args))
-    }
+    # The first argument has different names across predict methods.
+    pred <- suppressWarnings(do_call(stats::predict, c(list(model), dots)))
 
-    # 1-d array to vector (e.g., {mgcv})
-    if (is.array(pred) && length(dim(pred)) == 1) {
-        pred <- as.vector(pred)
-    }
-
-    # 1-d array to vector (e.g., Gam from {gam})
-    if (
-        is.array(pred) &&
-            length(dim(pred)) == 3 &&
-            dim(pred)[1] == 1 &&
-            dim(pred)[2] == 1 &&
-            dim(pred)[3] > 1
-    ) {
-        pred <- as.vector(pred)
+    # mgcv returns a 1-D array and Gam can return a 1 x 1 x n array.
+    if (is.array(pred)) {
+        shape <- dim(pred)
+        if (length(shape) == 1L || (length(shape) == 3L && all(shape[1:2] == 1L) && shape[3] > 1L)) {
+            pred <- as.vector(pred)
+        }
     }
 
     # phylolm
-    if (isTRUE(checkmate::check_matrix(pred, ncols = 1))) {
+    if (is.matrix(pred) && ncol(pred) == 1L) {
         pred <- drop(pred)
     }
 
@@ -100,19 +171,9 @@ get_predict.default <- function(
         # names become row names in data.frame(), which triggers expensive
         # duplicate checks on large character vectors
         names(pred) <- NULL
-        out <- data.frame(estimate = pred)
-
-        # matrix with outcome levels as columns
+        prediction_table(pred, frame = data.frame)
     } else if (is.matrix(pred)) {
-        if (is.null(colnames(pred))) {
-            colnames(pred) <- seq_len(ncol(pred))
-        }
-        # internal calls always includes "rowid" as a column in `newdata`
-        out <- data.frame(
-            group = rep(colnames(pred), each = nrow(pred)),
-            estimate = c(pred)
-        )
-        out$group <- group_to_factor(out$group, model)
+        grouped_prediction_frame(pred, model, newdata, frame = data.frame)
     } else {
         stop(
             sprintf(
@@ -123,10 +184,6 @@ get_predict.default <- function(
             call. = FALSE
         )
     }
-
-    out <- add_rowid(out, newdata)
-
-    return(out)
 }
 
 

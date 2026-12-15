@@ -83,7 +83,7 @@ avg_comparisons(
 \item "all": All combinations of observed levels
 \item "sequential": Each factor level is compared to the previous factor level
 \item "pairwise": Each factor level is compared to all other levels
-\item "minmax": The highest and lowest levels of a factor.
+\item "minmax": The highest and lowest levels of a factor, or TRUE versus FALSE for logical variables.
 \item "revpairwise", "revreference", "revsequential": inverse of the corresponding hypotheses.
 \item Vector of length 2 with the two values to compare.
 \item Data frame with the same number of rows as \code{newdata}, with two columns of "lo" and "hi" values to compare.
@@ -231,7 +231,7 @@ one-way clustered unconditional inference.
 \item Matrix or Vector: Each column is a vector of weights. The the output is the dot product between these vectors of weights and the vector of estimates. The matrix can have column names to label the estimates.
 \item Function:
 \itemize{
-\item Accepts an argument \code{x}: object produced by a \code{marginaleffects} function or a data frame with column \code{rowid} and \code{estimate}
+\item Accepts an argument \code{x}: object produced by a \code{marginaleffects} function or a data frame with an \code{estimate} column
 \item Returns a data frame with columns \code{term} and \code{estimate} (mandatory) and \code{rowid} (optional).
 \item The function can also accept optional input arguments: \code{newdata}, \code{by}, \code{draws}.
 \item This function approach will not work for Bayesian models or with bootstrapping. In those cases, it is easy to use \code{get_draws()} to extract and manipulate the draws directly.

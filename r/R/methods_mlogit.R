@@ -3,24 +3,19 @@
 get_predict.mlogit <- function(model, newdata, ...) {
     mat <- stats::predict(model, newdata = as.data.frame(newdata))
     if (isTRUE(checkmate::check_atomic_vector(mat))) {
-        out <- data.table(group = names(mat), estimate = mat)
-    } else {
-        out <- data.table(
-            # only for sorting; delete after
-            marginaleffects_internal_rowid = rep(seq_len(nrow(mat)), rep = ncol(mat)),
-            group = rep(colnames(mat), each = nrow(mat)),
-            estimate = as.vector(mat)
-        )
+        mat <- matrix(mat, nrow = 1L, dimnames = list(NULL, names(mat)))
     }
-    setkey(out, marginaleffects_internal_rowid, group)
-    # only for sorting; delete after
-    out[, marginaleffects_internal_rowid := NULL]
+    # Input rows represent alternatives within each choice set.
+    alternatives <- order(colnames(mat), method = "radix")
+    out <- prediction_table(
+        as.vector(t(mat[, alternatives, drop = FALSE])),
+        group = rep.int(colnames(mat)[alternatives], nrow(mat))
+    )
     if ("term" %in% colnames(newdata)) {
         out[, "term" := newdata[["term"]]]
     }
     # do not convert to factor because DV is often "yes" or "no" while the "group" is outcome levels.
     # out$group <- group_to_factor(out$group, model)
-    out <- add_rowid(out, newdata)
     return(out)
 }
 

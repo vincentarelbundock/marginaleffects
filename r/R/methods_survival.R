@@ -136,9 +136,7 @@ get_predict.coxph <- function(
         stop_sprintf(msg)
     }
     out <- stats::predict(model, newdata = newdata, type = type, ...)
-    out <- data.table(estimate = out)
-    out <- add_rowid(out, newdata)
-    return(out)
+    prediction_table(out)
 }
 
 

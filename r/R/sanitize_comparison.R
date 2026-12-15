@@ -1,105 +1,190 @@
-wmean <- function(x, w) {
-    stats::weighted.mean(x, w)
+# Reduce the first dimension. Comparison draws share a weight vector,
+# grouped draws share a matrix. Only final aggregation omits missing values.
+weighted_columns <- function(x, w, na.rm = FALSE, total = NULL) {
+    if (na.rm && anyNA(x)) {
+        # Missing rows differ across draws. Mask one weight matrix at a
+        # time instead of expanding it to the entire posterior array.
+        if (length(dim(x)) == 3L) {
+            out <- matrix(NA_real_, ncol(w), dim(x)[3L])
+            for (i in seq_len(ncol(out))) {
+                draw <- matrix(x[, , i], nrow = nrow(w))
+                out[, i] <- weighted_columns(draw, w, na.rm = TRUE, total = total)
+            }
+            return(out)
+        }
+        if (is.null(dim(w))) w <- matrix(w, nrow(x), ncol(x))
+        missing <- is.na(x)
+        x[missing] <- 0
+        w[missing] <- 0
+        total <- NULL
+    }
+    # Zero weights exclude even missing and infinite observations.
+    if (any(w == 0, na.rm = TRUE)) x[!is.na(w) & w == 0] <- 0
+    if (is.null(total)) total <- if (is.null(dim(w))) sum(w) else colSums(w)
+    colSums(x * as.vector(w)) / total
 }
 
-comparison_function_dict <- list(
-    # default = difference between predictions
-    "difference" = function(hi, lo) hi - lo,
-    "differenceavg" = function(hi, lo) mean(hi - lo),
-    "differenceavgwts" = function(hi, lo, w) wmean(hi - lo, w),
+# Compile the same arithmetic for point estimates and draw matrices. A
+# reduction either applies to each input or to the completed comparison.
+comparison_spec <- function(fun, label, gradient = NULL, nonlinear = FALSE, avg_label = label,
+                            inputs = alist(hi = hi, lo = lo), keep_layout = NULL,
+                            domain = NULL) {
+    compile <- function(reducer = NULL, weighted = FALSE) {
+        reduce <- function(expr) {
+            if (is.null(reducer)) return(expr)
+            if (weighted) as.call(list(reducer, expr, quote(w))) else call(reducer, expr)
+        }
+        if (weighted) formals(fun) <- c(formals(fun), alist(w = ))
+        if (nonlinear) {
+            body(fun) <- do.call(substitute, list(body(fun), lapply(inputs, reduce)))
+        } else {
+            body(fun) <- reduce(body(fun))
+        }
+        fun
+    }
+    variant <- function(point = NULL, draw = NULL, weighted = FALSE) {
+        unit <- is.null(point)
+        fn <- compile(point, weighted)
+        arguments <- names(formals(fn))
+        entry <- list(
+            fun = fn, arguments = arguments, label = if (unit) label else avg_label,
+            reduction = if (unit) "unit" else if (nonlinear) "inputs" else "outputs"
+        )
+        if (unit) entry$nonlinear <- nonlinear else entry$keep_layout <- keep_layout
+        entry$domain <- domain
+        entry$gradient <- gradient
+        if (all(arguments %in% c("hi", "lo", "y", "eps", "x", "w"))) {
+            entry$draw_args <- setdiff(arguments, c("hi", "lo", "y"))
+            matrix_fun <- compile(draw, weighted)
+            formals(matrix_fun) <- alist(hi = , lo = , eps = , x = , w = , y = )
+            entry$draw_fun <- matrix_fun
+        }
+        entry
+    }
+    list(
+        unit = variant(),
+        avg = variant("mean", "colMeans"),
+        avgwts = variant(quote(stats::weighted.mean), quote(weighted_columns), weighted = TRUE)
+    )
+}
 
-    # slopes and elasticities
-    "dydx" = function(hi, lo, eps) (hi - lo) / eps,
-    "eyex" = function(hi, lo, eps, y, x) (hi - lo) / eps * (x / y),
-    "eydx" = function(hi, lo, eps, y, x) ((hi - lo) / eps) / y,
-    "dyex" = function(hi, lo, eps, x) ((hi - lo) / eps) * x,
+# Keep the public shorthand order, including the block of four slopes.
+comparison_family <- function(...) {
+    specs <- list(...)
+    variants <- function(variant, suffix = variant) {
+        out <- Map(function(spec, key) {
+            entry <- spec[[variant]]
+            # Slopes of categorical variables are discrete differences.
+            categorical <- if ("eps" %in% entry$arguments) "difference" else key
+            entry$categorical <- paste0(categorical, suffix)
+            entry$unit <- key
+            entry$average <- paste0(key, "avg")
+            entry$weighted <- paste0(key, "avgwts")
+            entry
+        }, specs, names(specs))
+        names(out) <- paste0(names(specs), suffix)
+        out
+    }
+    c(variants("unit", ""), variants("avg"), variants("avgwts"))
+}
 
-    # average slopes and elasticities
-    "dydxavg" = function(hi, lo, eps) mean((hi - lo) / eps),
-    "eyexavg" = function(hi, lo, eps, y, x) mean((hi - lo) / eps * (x / y)),
-    "eydxavg" = function(hi, lo, eps, y, x) mean(((hi - lo) / eps) / y),
-    "dyexavg" = function(hi, lo, eps, x) mean(((hi - lo) / eps) * x),
-    "dydxavgwts" = function(hi, lo, eps, w) wmean((hi - lo) / eps, w),
-    "eyexavgwts" = function(hi, lo, eps, y, x, w) wmean((hi - lo) / eps * (x / y), w),
-    "eydxavgwts" = function(hi, lo, eps, y, x, w) wmean(((hi - lo) / eps) / y, w),
-    "dyexavgwts" = function(hi, lo, eps, x, w) wmean(((hi - lo) / eps) * x, w),
-
-    # ratios
-    "ratio" = function(hi, lo) hi / lo,
-    "ratioavg" = function(hi, lo) mean(hi) / mean(lo),
-    "ratioavgwts" = function(hi, lo, w) wmean(hi, w) / wmean(lo, w),
-
-    "lnratio" = function(hi, lo) log(hi / lo),
-    "lnratioavg" = function(hi, lo) log(mean(hi) / mean(lo)),
-    "lnratioavgwts" = function(hi, lo, w) log(wmean(hi, w) / wmean(lo, w)),
-
-    "lnor" = function(hi, lo) log((hi / (1 - hi)) / (lo / (1 - lo))),
-    "lnoravg" = function(hi, lo) log((mean(hi) / (1 - mean(hi))) / (mean(lo) / (1 - mean(lo)))),
-    "lnoravgwts" = function(hi, lo, w)
-        log(
-            (wmean(hi, w) / (1 - wmean(hi, w))) / (wmean(lo, w) / (1 - wmean(lo, w)))
-        ),
-
-    # others
-    "lift" = function(hi, lo) (hi - lo) / lo,
-    "liftavg" = function(hi, lo) (mean(hi - lo)) / mean(lo),
-    "liftavgwts" = function(hi, lo, w) (wmean(hi - lo, w)) / wmean(lo, w),
-
-    "expdydx" = function(hi, lo, eps) (exp(hi) - exp(lo)) / eps,
-    "expdydxavg" = function(hi, lo, eps) mean((exp(hi) - exp(lo)) / eps),
-    "expdydxavgwts" = function(hi, lo, eps, w) wmean((exp(hi) - exp(lo)) / eps, w)
+# Gradients use the normalized weight a supplied by comparison_gradient_exact.
+# Lift is a ratio minus one and has the same derivative.
+ratio_domain <- function(hi, lo, ...) {
+    if (any(lo == 0, na.rm = TRUE)) "a nonzero denominator"
+}
+elasticity_domain <- function(hi, lo, y, w) {
+    if (!is.null(w)) y <- y[w != 0]
+    if (any(y == 0, na.rm = TRUE)) "a nonzero reference prediction"
+}
+ratio_gradient <- quote(list(hi = a / lo, lo = -a * hi / lo^2))
+comparison_registry <- c(
+    comparison_family(difference = comparison_spec(
+        function(hi, lo) hi - lo, "%s - %s", quote(opposite(a))
+    )),
+    comparison_family(
+        dydx = comparison_spec(function(hi, lo, eps) (hi - lo) / eps, "dY/dX", quote(opposite(a / eps))),
+        eyex = comparison_spec(function(hi, lo, eps, y, x) (hi - lo) / eps * (x / y), "eY/eX", domain = elasticity_domain),
+        eydx = comparison_spec(function(hi, lo, eps, y, x) ((hi - lo) / eps) / y, "eY/dX", domain = elasticity_domain),
+        dyex = comparison_spec(
+            function(hi, lo, eps, x) ((hi - lo) / eps) * x, "dY/eX",
+            quote(opposite(a * x / eps))
+        )
+    ),
+    # Preserve the historical grouping and positional hypothesis order for
+    # ratio averages whose intervention labels bypassed the second grouping.
+    comparison_family(ratio = comparison_spec(
+        function(hi, lo) hi / lo, "%s / %s", ratio_gradient,
+        nonlinear = TRUE, domain = ratio_domain, avg_label = "mean(%s) / mean(%s)",
+        keep_layout = function(v) !is.function(v) && !is.data.frame(v)
+    )),
+    comparison_family(lnratio = comparison_spec(
+        function(hi, lo) log(hi / lo), "ln(%s / %s)",
+        quote(list(hi = a / hi, lo = -a / lo)),
+        nonlinear = TRUE, avg_label = "ln(mean(%s) / mean(%s))",
+        domain = function(hi, lo, ...) {
+            ratio <- hi / lo
+            if (any(!is.finite(ratio) | ratio <= 0)) "a finite, strictly positive ratio"
+        },
+        keep_layout = function(v) is.numeric(v) && length(v) == 1L
+    )),
+    comparison_family(lnor = comparison_spec(
+        function(hi, lo) log((hi / (1 - hi)) / (lo / (1 - lo))),
+        "ln(odds(%s) / odds(%s))",
+        quote(list(hi = a / (hi * (1 - hi)), lo = -a / (lo * (1 - lo)))),
+        nonlinear = TRUE,
+        domain = function(hi, lo, ...) {
+            if (any(hi <= 0 | hi >= 1 | lo <= 0 | lo >= 1, na.rm = TRUE)) {
+                "predicted probabilities strictly between 0 and 1"
+            }
+        }
+    )),
+    # Preserve subtraction before averaging for lift.
+    comparison_family(lift = comparison_spec(
+        function(hi, lo) hi / lo, "lift(%s, %s)", ratio_gradient, nonlinear = TRUE,
+        domain = ratio_domain, inputs = alist(hi = (hi - lo), lo = lo)
+    )),
+    comparison_family(expdydx = comparison_spec(
+        function(hi, lo, eps) (exp(hi) - exp(lo)) / eps, "d exp(Y)/dX",
+        quote(list(hi = a * exp(hi) / eps, lo = -a * exp(lo) / eps))
+    ))
 )
 
-# Exact derivatives of the built-in comparison functions.
-#
-# Every entry mirrors one closed-form definition in
-# `comparison_function_dict` directly above, differentiated by hand with
-# respect to the `hi` and `lo` prediction vectors. The two tables sit in one
-# file so that a shorthand cannot be added or edited here without its
-# derivative in view; R/inst/tinytest/test-comparison-registry.R asserts that
-# they stay in step. Closed forms carry no step size, no structural
-# assumption, and no verification burden: they are correct wherever they are
-# finite, and where they are not finite the caller's finiteness check rejects
-# the group and the estimand falls back to the numeric path.
-#
-# Only recorded built-ins are differentiated. A user-supplied comparison
-# closure is arbitrary code, and no finite set of probe evaluations can prove
-# structural facts about arbitrary code -- a function built to agree with the
-# probes and disagree elsewhere defeats any such scheme. Unknown keys
-# therefore return NULL and keep the whole estimand on the numeric
-# whole-pipeline path.
-#
-# `eyex` and `eydx` never reach this table because their `y` formal marks
-# their groups `uses_y`, which disqualifies the analytic path upstream.
-comparison_gradient_exact <- function(fun_key, hi, lo, args) {
+comparison_function_dict <- lapply(comparison_registry, `[[`, "fun")
+comparison_keys <- function(predicate) names(Filter(predicate, comparison_registry))
+
+# Weighted variants are selected internally when weights are supplied.
+comparison_public_keys <- comparison_keys(function(x) !"w" %in% x$arguments)
+comparison_elasticity_keys <- comparison_keys(function(x) any(c("x", "y") %in% x$arguments))
+comparison_gradient_excluded <- comparison_keys(function(x) is.null(x$gradient))
+
+# One closed form per family. The chain rule supplies the normalized
+# weights for either reduction, but only input reductions change the
+# point at which the derivative is evaluated. Unknown comparisons and
+# elasticities requiring a baseline prediction use numerical derivatives.
+comparison_gradient_exact <- eval(bquote(function(fun_key, hi, lo, args) {
   n <- length(hi)
 
-  # Normalized averaging weights: NULL for rowwise keys, else a vector
-  # summing to 1 which also encodes plain means.
-  avg <- grepl("avg", fun_key, fixed = TRUE)
-  a <- NULL
-  if (avg) {
-    if (grepl("wts$", fun_key)) {
-      w <- args[["w"]]
-      if (
-        !is.numeric(w) || length(w) != n || !all(is.finite(w)) || sum(w) == 0
-      ) {
-        return(NULL)
-      }
-      a <- w / sum(w)
-    } else {
-      a <- rep.int(1 / n, n)
-    }
+  entry <- comparison_registry[[fun_key]]
+  if (is.null(entry$gradient)) return(NULL)
+  arguments <- entry$arguments
+  unit <- entry$reduction == "unit"
+  a <- 1
+  if ("w" %in% arguments) {
+    w <- args[["w"]]
+    if (!is.numeric(w) || length(w) != n || !all(is.finite(w))) return(NULL)
+    total <- sum(w)
+    if (total == 0) return(NULL)
+    a <- w / total
+  } else if (!unit) {
+    a <- rep.int(1 / n, n)
   }
-  wmean_or_mean <- function(x) if (is.null(a)) mean(x) else sum(a * x)
+  if (entry$reduction == "inputs") {
+    hi <- sum(a * hi)
+    lo <- sum(a * lo)
+  }
 
-  # Slope-family keys divide by the recorded step; validate it once.
-  eps <- NULL
-  if (fun_key %in% c(
-    "dydx", "dydxavg", "dydxavgwts",
-    "dyex", "dyexavg", "dyexavgwts",
-    "expdydx", "expdydxavg", "expdydxavgwts"
-  )) {
+  if ("eps" %in% arguments) {
     eps <- args[["eps"]]
     if (
       !is.numeric(eps) || !length(eps) %in% c(1L, n) ||
@@ -108,127 +193,30 @@ comparison_gradient_exact <- function(fun_key, hi, lo, args) {
       return(NULL)
     }
   }
-  x <- args[["x"]]
+  if ("x" %in% arguments) {
+    x <- args[["x"]]
+    if (!is.numeric(x) || !length(x) %in% c(1L, n)) return(NULL)
+  }
 
-  switch(fun_key,
-    difference = list(hi = rep.int(1, n), lo = rep.int(-1, n)),
-    differenceavg = ,
-    differenceavgwts = list(hi = a, lo = -a),
-    ratio = ,
-    lift = list(hi = 1 / lo, lo = -hi / lo^2),
-    ratioavg = ,
-    ratioavgwts = ,
-    liftavg = ,
-    liftavgwts = {
-      # liftavg = wmean(hi - lo) / wmean(lo) = wmean(hi) / wmean(lo) - 1,
-      # so its gradient is the gradient of ratioavg.
-      mh <- wmean_or_mean(hi)
-      ml <- wmean_or_mean(lo)
-      list(hi = a / ml, lo = -a * mh / ml^2)
-    },
-    lnratio = list(hi = 1 / hi, lo = -1 / lo),
-    lnratioavg = ,
-    lnratioavgwts = {
-      mh <- wmean_or_mean(hi)
-      ml <- wmean_or_mean(lo)
-      list(hi = a / mh, lo = -a / ml)
-    },
-    lnor = list(
-      hi = 1 / (hi * (1 - hi)),
-      lo = -1 / (lo * (1 - lo))
-    ),
-    lnoravg = ,
-    lnoravgwts = {
-      mh <- wmean_or_mean(hi)
-      ml <- wmean_or_mean(lo)
-      list(hi = a / (mh * (1 - mh)), lo = -a / (ml * (1 - ml)))
-    },
-    dydx = list(hi = rep_len(1 / eps, n), lo = rep_len(-1 / eps, n)),
-    dydxavg = ,
-    dydxavgwts = list(hi = a / eps, lo = -a / eps),
-    dyex = {
-      if (!is.numeric(x) || !length(x) %in% c(1L, n)) {
-        return(NULL)
-      }
-      list(hi = rep_len(x / eps, n), lo = rep_len(-x / eps, n))
-    },
-    dyexavg = ,
-    dyexavgwts = {
-      if (!is.numeric(x) || !length(x) %in% c(1L, n)) {
-        return(NULL)
-      }
-      list(hi = a * x / eps, lo = -a * x / eps)
-    },
-    expdydx = list(
-      hi = exp(hi) / eps,
-      lo = -exp(lo) / eps
-    ),
-    expdydxavg = ,
-    expdydxavgwts = list(
-      hi = a * exp(hi) / eps,
-      lo = -a * exp(lo) / eps
-    ),
-    NULL
-  )
-}
+  # Differences and linear slopes have opposite partial derivatives.
+  opposite <- function(d) {
+    if (unit) d <- rep_len(d, n)
+    list(hi = d, lo = -d)
+  }
 
+  # Build the switch once at package load. The hot path evaluates only the
+  # selected expression, with no per-call parsing or evaluation environment.
+  .(as.call(c(
+      list(quote(switch), quote(fun_key)),
+      lapply(comparison_registry[setdiff(names(comparison_registry), comparison_gradient_excluded)],
+          `[[`, "gradient")
+  )))
+}))
 
-# Comparison keys the derivative table above is not expected to handle: `eyex`
-# and `eydx` and their averaged variants divide by the predicted outcome `y`,
-# which marks their groups `uses_y` and disqualifies the analytic path
-# upstream, so no closed form is recorded for them by design. Kept as data so
-# the registry test can assert the exclusion rather than hardcode it twice.
-comparison_gradient_excluded <- c(
-    "eyex", "eydx",
-    "eyexavg", "eydxavg",
-    "eyexavgwts", "eydxavgwts"
-)
-
-
-comparison_label_dict <- list(
-    "difference" = "%s - %s",
-    "differenceavg" = "%s - %s",
-    "differenceavgwts" = "%s - %s",
-    "dydx" = "dY/dX",
-    "eyex" = "eY/eX",
-    "eydx" = "eY/dX",
-    "dyex" = "dY/eX",
-    "dydxavg" = "dY/dX",
-    "eyexavg" = "eY/eX",
-    "eydxavg" = "eY/dX",
-    "dyexavg" = "dY/eX",
-    "dydxavgwts" = "dY/dX",
-    "eyexavgwts" = "eY/eX",
-    "eydxavgwts" = "eY/dX",
-    "dyexavgwts" = "dY/eX",
-    "ratio" = "%s / %s",
-    "ratioavg" = "mean(%s) / mean(%s)",
-    "ratioavgwts" = "mean(%s) / mean(%s)",
-    "lnratio" = "ln(%s / %s)",
-    "lnratioavg" = "ln(mean(%s) / mean(%s))",
-    "lnratioavgwts" = "ln(mean(%s) / mean(%s))",
-    "lnor" = "ln(odds(%s) / odds(%s))",
-    "lnoravg" = "ln(odds(%s) / odds(%s))",
-    "lnoravgwts" = "ln(odds(%s) / odds(%s))",
-
-    # Keep %s placeholders so categorical contrasts retain lo/hi labels.
-    "lift" = "lift(%s, %s)",
-    "liftavg" = "lift(%s, %s)",
-    "liftavgwts" = "lift(%s, %s)",
-    # All three must carry the label: get_comparisons_data_numeric() keys the
-    # eps-step derivative contrast off it, and without an entry the averaged
-    # variants silently fell back to the default "+1" unit contrast.
-    "expdydx" = "d exp(Y)/dX",
-    "expdydxavg" = "d exp(Y)/dX",
-    "expdydxavgwts" = "d exp(Y)/dX"
-)
 
 sanity_comparison <- function(comparison) {
-    # wts versions are used internally but not available directly to users
-    valid <- names(comparison_function_dict)
-    valid <- valid[!grepl("wts$", valid)]
     checkmate::assert(
-        checkmate::check_choice(comparison, choices = valid),
+        checkmate::check_choice(comparison, choices = comparison_public_keys),
         checkmate::check_function(comparison)
     )
 }

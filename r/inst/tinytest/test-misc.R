@@ -36,21 +36,6 @@ M <- attr(components(p, "newdata"), "marginaleffects_model_matrix")
 expect_inherits(M, "matrix")
 
 
-out <- data.frame(rowid = 1:2, estimate = c(0.1, 0.2))
-original <- data.frame(rowid = c(1, 1, 2), x = c("a", "b", "c"))
-merged <- marginaleffects:::merge_original_data(out, original)
-expect_equal(nrow(merged), nrow(out))
-expect_false("x" %in% colnames(merged))
-merged <- marginaleffects:::merge_original_data(out, original, deduplicate = TRUE)
-expect_equal(nrow(merged), nrow(out))
-expect_true("x" %in% colnames(merged))
-
-out <- data.frame(rowid = c(1, 1, 2, 2), estimate = c(0.1, 0.2, 0.3, 0.4))
-original <- data.frame(rowid = c(1, 1, 2, 2), x = c("a", "b", "c", "d"))
-merged <- marginaleffects:::merge_original_data(out, original)
-expect_equal(nrow(merged), nrow(out))
-expect_equal(merged$x, original$x)
-
 replay_n <- 60
 estimates <- data.table::data.table(
     rowid = seq_len(replay_n),

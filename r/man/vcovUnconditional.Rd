@@ -52,7 +52,7 @@ separately and does not determine these covariance multipliers.
 
 Unconditional variance is available for effects evaluated over original
 model-data rows, valid subsets of those rows, or counterfactual grids that
-preserve a valid \code{rowid}/\code{rowidcf} mapping to original model-data rows. The
+preserve a mapping to original model-data rows. The
 effect must be averaged or aggregated with \verb{avg_*()} or \code{by}, or it must be a
 scalar comparison. Hypotheses applied directly to unit-level effects are
 rejected because the empirical-distribution influence function is not

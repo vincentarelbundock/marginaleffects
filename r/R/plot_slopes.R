@@ -21,7 +21,7 @@
 #'   - Shortcut strings for common reference values: "minmax", "quartile", "threenum"
 #' + 1: x-axis. 2: color/shape. 3: facet (wrap if no fourth variable, otherwise cols of grid). 4: facet (rows of grid).
 #' + Numeric variables in positions 2 and 3 are summarized by Tukey's five numbers `?stats::fivenum`.
-#' @param rug TRUE displays tick marks on the axes to mark the distribution of raw data.
+#' @param rug TRUE displays tick marks on the axes to mark the distribution of raw data. If a shortcut such as `minmax` leaves observed values without a matching x-axis label, the x-axis rug is omitted with a warning.
 #' @param gray FALSE grayscale or color plot
 #' @param draw `TRUE` returns a `ggplot2` plot. `FALSE` returns a `data.frame` of the underlying data.
 #' @param newdata When `newdata` is `NULL`, the grid is determined by the `condition` argument. When `newdata` is not `NULL`, the argument behaves in the same way as in the `predictions()` function. Note that the `condition` argument builds its own grid, so the `newdata` argument is ignored if the `condition` argument is supplied.
@@ -67,7 +67,6 @@ plot_slopes <- function(
     gray = getOption("marginaleffects_plot_gray", default = FALSE),
     draw = TRUE,
     ...) {
-    vcov <- sanitize_vcov_request(vcov)
     if ("effect" %in% ...names()) {
         if (is.null(variables)) {
             variables <- ...elt(match("effect", ...names())[1L])
@@ -83,34 +82,16 @@ plot_slopes <- function(
         stop_sprintf(msg)
     }
 
-    # init
-    call <- construct_call(model, "comparisons")
-    model <- sanitize_model(model, call = call, newdata = newdata, wts = wts, vcov = vcov, by = by, ...)
-    mfx <- new_marginaleffects_internal(
-        call = call,
-        model = model
-    )
-
-    if (inherits(mfx@model, "mira") && is.null(newdata)) {
-        msg <- "Please supply a data frame to the `newdata` argument explicitly."
-        stop_sprintf(msg)
-    }
-
-    # order of the first few paragraphs is important
-    # if `newdata` is a call to `typical` or `counterfactual`, insert `model`
-    # should probably not be nested too deeply in the call stack since we eval.parent() (not sure about this)
-    scall <- rlang::enquo(newdata)
-    newdata <- sanitize_newdata_call(scall, newdata, mfx = mfx)
-
     valid <- c("dydx", "eyex", "eydx", "dyex")
     checkmate::assert_choice(slope, choices = valid)
 
+    # Forward the original newdata expression for grid and subset calls.
     out <- plot_comparisons(
-        mfx@model,
+        model,
         variables = variables,
         condition = condition,
         by = by,
-        newdata = newdata,
+        newdata = {{ newdata }},
         type = type,
         vcov = vcov,
         conf_level = conf_level,

@@ -178,19 +178,15 @@ get_delta_jacobian <- function(
         by <- if (is.null(by)) mfx@by else by
     }
     # delta method does not work for these models
-    bad <- c("brmsfit", "stanreg", "bart")
-    if (any(inherits(model_perturbed, bad))) {
+    if (!model_capabilities(model_perturbed)$delta_method) {
         return(NULL)
     }
 
     coefs <- get_coef(model_perturbed, ...)
 
     # user-supplied jacobian machine
-    if (is.null(J)) {
-        fun <- settings_get("jacobian_function")
-        if (is.null(fun)) {
-            fun <- function(...) NULL
-        }
+    fun <- if (is.null(J)) settings_get("jacobian_function")
+    if (!is.null(fun)) {
         if (!"..." %in% names(formals(fun))) {
             msg <- "The `marginaleffects_jacobian_function` option must accept the ... argument."
             stop_sprintf(msg)
@@ -211,15 +207,6 @@ get_delta_jacobian <- function(
             calling_function = calling_function
         )
         checkmate::assert_matrix(J, mode = "numeric", ncols = length(coefs), null.ok = TRUE)
-
-        # A user-supplied jacobian function computes on `mfx@newdata`, which
-        # may be padded; the reported results are not. Drop the padded rows.
-        if (!is.null(J) && !is.null(mfx) && "rowid" %in% colnames(mfx@newdata)) {
-            idx <- mfx@newdata$rowid > 0
-            if (!all(idx) && nrow(J) == nrow(mfx@newdata)) {
-                J <- J[idx, , drop = FALSE]
-            }
-        }
     }
 
     # input: named vector of coefficients
@@ -242,29 +229,19 @@ get_delta_jacobian <- function(
         if (inherits(model_perturbed, "gamlss")) {
             args[["safe"]] <- FALSE
         }
-        if (!is.null(eps)) {
-            args[["eps"]] <- eps
-        }
-        if (!is.null(type)) {
-            args[["type"]] <- type
-        }
         if (!is.null(newdata)) {
             args[["newdata"]] <- newdata
         }
-        if (!is.null(J)) {
-            args[["J"]] <- J
-        }
         if (!is.null(eps)) {
             args[["eps"]] <- eps
         }
 
-        if (inherits(model_perturbed, "glmmTMB")) {
+        # Explicit newparams override the perturbation stored by set_coef().
+        if (!is.null(args[["newparams"]]) && inherits(model_perturbed, "glmmTMB")) {
             args$newparams <- x
         }
 
-        g <- do_call(FUN, args)
-
-        return(g)
+        do_call(FUN, args)
     }
 
     # A matrix returned by the user's `marginaleffects_jacobian_function` is
@@ -274,12 +251,7 @@ get_delta_jacobian <- function(
     # falls back to numerical differentiation.
     method <- if (is.null(J)) "numeric" else "custom"
     if (is.null(J)) {
-        args <- list(
-            func = inner,
-            x = coefs,
-            numderiv = mfx@numderiv
-        )
-        J <- do.call("get_jacobian", args)
+        J <- get_jacobian(inner, coefs, mfx@numderiv)
         colnames(J) <- names(coefs)
     }
 
