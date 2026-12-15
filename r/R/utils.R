@@ -55,10 +55,11 @@ finalize_estimates <- function(
     pre_transform = NULL,
     ...,
     .plan = NULL) {
+    transforms <- list(pre_transform, transform)
     mfx <- simulation_replay_store(
         mfx,
         .plan,
-        transforms = list(pre_transform, transform),
+        transforms = transforms,
         enabled = settings_equal("marginaleffects_capture_simulation_replay", TRUE)
     )
 
@@ -68,25 +69,21 @@ finalize_estimates <- function(
 
     out <- sort_columns(out, mfx@newdata, by)
     out <- equivalence(out, equivalence = equivalence, df = mfx@df, draws = mfx@draws, ...)
-    estimate_pre_transform <- out[["estimate"]]
-    out <- backtransform(out, transform = pre_transform, draws = mfx@draws)
-    mfx <- update_unconditional_vcov_transform(mfx, estimate_pre_transform, pre_transform)
-    # pre_transform is the model's inverse link (predictions() only)
-    mfx <- add_jacobian_transform(mfx, estimate_pre_transform, out[["estimate"]], pre_transform, elementwise = TRUE)
-    # the second transform applies to draws already on the pre_transform scale
-    if (!is.null(transform_function(pre_transform))) {
-        mfx@draws <- attr(out, "posterior_draws")
-    }
 
-    estimate_pre_transform <- out[["estimate"]]
-    out <- backtransform(out, transform = transform, draws = mfx@draws)
-    mfx <- update_unconditional_vcov_transform(mfx, estimate_pre_transform, transform)
-    mfx <- add_jacobian_transform(mfx, estimate_pre_transform, out[["estimate"]], transform)
-
-    new_draws <- attr(out, "posterior_draws")
-    if (!is.null(new_draws)) {
-        mfx@draws <- new_draws
+    # Only the inverse link is known to act elementwise. Each transform
+    # consumes the estimates and posterior draws from the previous scale.
+    draws <- mfx@draws
+    for (i in seq_along(transforms)) {
+        step <- transform_function(transforms[[i]])
+        if (is.null(step)) next
+        before <- out[["estimate"]]
+        out <- backtransform(out, transform = step, draws = draws)
+        mfx <- update_unconditional_vcov_transform(mfx, before, step)
+        mfx <- add_jacobian_transform(mfx, before, out[["estimate"]], step, elementwise = i == 1L)
+        draws <- attr(out, "posterior_draws")
     }
+    # Models can attach draws directly even when no transformation runs.
+    mfx@draws <- attr(out, "posterior_draws") %||% draws
 
     out[["marginaleffects_wts_internal"]] <- NULL
     out <- drop_modeldata_rowid(out)

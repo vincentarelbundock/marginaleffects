@@ -420,7 +420,7 @@ get_jacobian_analytic.default <- function(model, type, ...) {
   if (is.null(spec)) {
     return(NULL)
   }
-  compute_analytic_plan_jacobian(spec = spec, model = model, type = type, ...)
+  compute_analytic_plan_jacobian(spec = spec, model = model, ...)
 }
 
 
@@ -431,10 +431,7 @@ compute_analytic_plan_jacobian <- function(
   spec,
   model,
   plan,
-  kind,
-  type,
-  estimate,
-  contrast_data = NULL
+  estimate
 ) {
   response_scale <- isTRUE(spec$response_scale)
   family <- if (response_scale) spec$family else NULL
@@ -466,15 +463,6 @@ compute_analytic_plan_jacobian <- function(
         return(NULL)
       }
 
-      # A non-matrix hypothesis no longer disqualifies the estimand: it is a
-      # separate stage, composed after the fact by jacobian_analytic_hypothesis().
-      if (
-        !kind %in% c("comparisons", "predictions") ||
-          !identical(plan$kind, kind)
-      ) {
-        return(NULL)
-      }
-
       align_matrix <- function(X) {
         if (
           !isTRUE(checkmate::check_matrix(X, mode = "numeric")) ||
@@ -498,10 +486,10 @@ compute_analytic_plan_jacobian <- function(
 
       # Plans saved before the derivative strategy was recorded use kind.
       if (identical(plan$derivative, "numeric")) return(NULL)
-      is_comparison <- if (is.null(plan$derivative)) identical(kind, "comparisons") else
+      is_comparison <- if (is.null(plan$derivative)) identical(plan$kind, "comparisons") else
         identical(plan$derivative, "contrast")
       if (is_comparison) {
-        if (is.null(contrast_data) || length(plan$groups) == 0L) {
+        if (length(plan$groups) == 0L) {
           return(NULL)
         }
         # Reject custom functions and dependencies on y before touching the
@@ -516,11 +504,11 @@ compute_analytic_plan_jacobian <- function(
           direct_difference <- direct_difference && identical(key, "difference") &&
             length(g$idx) == length(g$out_idx)
         }
-        grids <- list(hi = contrast_data$hi, lo = contrast_data$lo)
       } else {
         if (isTRUE(plan$has_na)) return(NULL)
-        grids <- list(pred = plan$predict_args$newdata)
       }
+      grids <- plan_grids(plan)
+      grids$or <- NULL
 
       matrices <- lapply(grids, function(grid) {
         align_matrix(attr(grid, "marginaleffects_model_matrix"))

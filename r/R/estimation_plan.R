@@ -89,15 +89,7 @@ format_estimation_result <- function(
     mfx@jacobian <- .result$jacobian
     mfx@jacobian_method <- .result$jacobian_method
     out <- .result$estimates
-    if (paired) {
-        out <- merge_original_data(out, .result$source, by = by,
-            keys = c("rowid", "rowidcf", "term", "contrast", "by"),
-            deduplicate = TRUE)
-        # A predictor named df must not supply degrees of freedom (#1803).
-        if (!(unconditional && unconditional_df_has_finite(mfx@df)) && "df" %in% names(out)) {
-            out[["df"]] <- NULL
-        }
-    } else {
+    if (!paired) {
         mfx <- add_degrees_of_freedom(mfx, df, by, mfx@hypothesis, vcov, newdata = .result$source)
         if (unconditional && !unconditional_df_has_finite(mfx@df)) {
             if ("df" %in% names(out)) out$df <- NULL
@@ -106,7 +98,18 @@ format_estimation_result <- function(
         }
         out <- data.table::data.table(out)
         data.table::setDT(mfx@newdata)
-        out <- merge_original_data(out, mfx@newdata, by = by)
+    }
+
+    # Contrasts restore metadata from the observed side of each intervention.
+    # Predictions restore it from the evaluation grid using the row ID.
+    out <- merge_original_data(out, if (paired) .result$source else mfx@newdata,
+        by = by, deduplicate = paired, keys = .request$spec$keys)
+    # A predictor named df must not supply degrees of freedom (#1803).
+    if (paired) {
+        if (!(unconditional && unconditional_df_has_finite(mfx@df)) && "df" %in% names(out)) {
+            out[["df"]] <- NULL
+        }
+    } else {
         if (.request$inverse_link) {
             pre_transform <- tryCatch(insight::link_inverse(mfx@model), error = function(e) identity)
         }
@@ -143,10 +146,8 @@ run_estimation_plan <- function(request) {
     result <- plan_std_error(
         built = built,
         mfx = mfx,
-        type = type,
         vcov = vcov,
         dots = dots,
-        contrast_data = if (paired) evaluation$grids,
         numderiv = request$numderiv
     )
     result$newdata <- mfx@newdata
@@ -170,7 +171,7 @@ compile_estimand <- function(kind, variables, cross = FALSE) {
     if (identical(kind, "predictions")) {
         return(list(
             kind = kind, variables = variables, inputs = plan_inputs(kind, FALSE),
-            grid = prediction_grids, record = record_prediction_rows,
+            grid = prediction_grids, record = record_prediction_rows, keys = "rowid",
             reduction = "unit", aggregate = TRUE, derivative = "identity",
             custom = FALSE
         ))
@@ -196,6 +197,7 @@ compile_estimand <- function(kind, variables, cross = FALSE) {
     list(
         kind = kind, variables = variables, inputs = plan_inputs(kind, need_y),
         grid = comparison_grids, record = record_comparison_rows,
+        keys = c("rowid", "rowidcf", "term", "contrast", "by"),
         reduction = reduction, aggregate = !keep,
         derivative = if (numeric) "numeric" else "contrast",
         custom = custom, cross = cross
@@ -226,6 +228,7 @@ build_estimation_plan <- function(request, mfx, grids) {
     }
     plan <- list(
         kind = spec$kind,
+        variables = spec$variables,
         inputs = spec$inputs,
         derivative = spec$derivative,
         predict_args = c(list(type = type, dots = dots), grids),

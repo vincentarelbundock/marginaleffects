@@ -459,11 +459,8 @@ compute_plan_jacobian <- function(
     plan,
     mfx,
     estimates,
-    type,
-    kind,
+    type = plan$predict_args$type,
     dots = list(),
-    contrast_data = NULL,
-    variables = NULL,
     numderiv = NULL,
     propagate = NULL) {
     # Explicit user Jacobians retain priority. Everything else prefers the
@@ -476,10 +473,8 @@ compute_plan_jacobian <- function(
         J <- get_jacobian_analytic(
             model = mfx@model,
             plan = plan,
-            kind = kind,
             type = type,
-            estimate = estimates[["estimate"]],
-            contrast_data = contrast_data
+            estimate = estimates[["estimate"]]
         )
         if (!is.null(J)) {
             method <- if (isTRUE(attr(
@@ -520,12 +515,12 @@ compute_plan_jacobian <- function(
                 plan_apply_stages(replay, values)$post
             }
         )
-        if (identical(kind, "comparisons")) {
+        if (identical(plan$kind, "comparisons")) {
             args <- c(args, list(
-                variables = variables,
-                hi = contrast_data$hi,
-                lo = contrast_data$lo,
-                original = contrast_data$original,
+                variables = plan$variables,
+                hi = plan$predict_args$hi,
+                lo = plan$predict_args$lo,
+                original = plan$predict_args$original,
                 estimates = estimates,
                 numderiv = numderiv
             ))
@@ -618,11 +613,9 @@ plan_std_error <- function(
     built,
     mfx,
     estimates = built$cmp,
-    type = mfx@type,
+    type = built$plan$predict_args$type,
     vcov = NULL,
     dots = list(),
-    contrast_data = NULL,
-    variables = mfx@variables,
     numderiv = NULL) {
     # A completed plan supplies grouping labels and any posterior draws.
     # A bare plan leaves metadata already attached to mfx intact.
@@ -641,8 +634,6 @@ plan_std_error <- function(
             estimates = estimates,
             type = type,
             dots = dots,
-            contrast_data = contrast_data,
-            variables = variables,
             numderiv = numderiv,
             unconditional = vcov
         )
@@ -669,10 +660,7 @@ plan_std_error <- function(
         mfx = mfx,
         estimates = estimates,
         type = type,
-        kind = kind,
         dots = dots,
-        contrast_data = contrast_data,
-        variables = variables,
         numderiv = numderiv,
         propagate = function(J) {
             # Model-specific arguments which no formal upstream absorbed must

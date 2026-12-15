@@ -144,8 +144,6 @@ plan_unconditional_se <- function(
     type,
     unconditional,
     dots = list(),
-    contrast_data = NULL,
-    variables = NULL,
     numderiv = NULL) {
 
     if (!is.null(mfx) && !is.null(mfx@draws)) {
@@ -176,7 +174,7 @@ plan_unconditional_se <- function(
     # predictions(). The focal variables of comparisons keep their observed
     # values in the original rows, so they identify rows too.
     allow_mismatch <- get_unconditional_allow_mismatch(
-        mfx, if (identical(kind, "predictions")) variables)
+        mfx, if (identical(kind, "predictions")) plan$variables)
     numderiv <- tryCatch(mfx@numderiv, error = function(e) numderiv) %||% list("fdforward")
 
     rowid <- sanitize_unconditional_plan(
@@ -196,9 +194,6 @@ plan_unconditional_se <- function(
         estimates = estimates,
         type = type,
         dots = dots,
-        kind = kind,
-        contrast_data = contrast_data,
-        variables = variables,
         numderiv = numderiv
     )
 
@@ -291,9 +286,6 @@ get_unconditional_plan_jacobian <- function(
     estimates,
     type,
     dots,
-    kind,
-    contrast_data = NULL,
-    variables = NULL,
     numderiv = NULL) {
 
     # This path combines the derivative with observation-level influence
@@ -306,10 +298,7 @@ get_unconditional_plan_jacobian <- function(
         mfx = mfx,
         estimates = estimates,
         type = type,
-        kind = kind,
         dots = dots,
-        contrast_data = contrast_data,
-        variables = variables,
         numderiv = numderiv
     )
 
