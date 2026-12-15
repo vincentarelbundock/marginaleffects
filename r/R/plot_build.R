@@ -47,12 +47,13 @@ plot_finish <- function(dat, setup, draw, rug, gray, label, dv = NULL, points = 
     color <- hush(axes[[2L]])
     facet1 <- hush(axes[[3L]])
     facet2 <- hush(axes[[4L]])
+    x_values <- dat[[x]]
     dat <- plot_preprocess(dat, x, color, facet1, facet2, setup$condition, setup$mfx)
     attr(dat$estimate, "label") <- label
     if (isFALSE(draw)) return(as.data.frame(dat))
 
     insight::check_if_installed("ggplot2", minimum_version = "4.0.0")
-    plot_build(dat, x, color, facet1, facet2, dv = dv, points = points,
+    plot_build(dat, x, color, facet1, facet2, x_values = x_values, dv = dv, points = points,
         rug = rug, gray = gray, mfx = setup$mfx, transform = transform,
         type = if (!is.null(dv)) tryCatch(components(dat, "type"), error = function(e) NULL))
 }
@@ -133,7 +134,8 @@ plot_build <- function(
     gray = FALSE,
     mfx = NULL,
     transform = NULL,
-    type = NULL
+    type = NULL,
+    x_values = dat[[v_x]]
 ) {
     checkmate::assert_flag(rug)
     checkmate::assert_flag(gray)
@@ -236,13 +238,21 @@ plot_build <- function(
 
     if (isTRUE(rug)) {
         rug_data <- mfx@modeldata
-        # Binary numeric predictors are drawn as factors. The rug trains
-        # the x scale first, so it must use the same discrete values.
-        if (is.factor(dat[[v_x]]) && is.numeric(rug_data[[v_x]]) &&
-            check_variable_class(mfx, v_x, "binary")) {
-            rug_data[[v_x]] <- factor(rug_data[[v_x]], levels = levels(dat[[v_x]]))
+        # Match observations to the unlabelled values before using the
+        # displayed factor levels. A summary axis may omit observed values.
+        if (is.factor(dat[[v_x]]) && is.numeric(rug_data[[v_x]])) {
+            observed <- rug_data[[v_x]]
+            idx <- match(observed, x_values)
+            if (any(is.na(idx) & !is.na(observed))) {
+                warn_sprintf("The x-axis rug was omitted because the displayed levels do not cover all observed values.")
+                rug_data <- NULL
+            } else {
+                rug_data[[v_x]] <- dat[[v_x]][idx]
+            }
         }
-        p <- p + ggplot2::geom_rug(data = rug_data, ggplot2::aes(x = .data[[v_x]]))
+        if (!is.null(rug_data)) {
+            p <- p + ggplot2::geom_rug(data = rug_data, ggplot2::aes(x = .data[[v_x]]))
+        }
         if (isTRUE(y_rug)) {
             p <- p +
                 ggplot2::geom_rug(data = mfx@modeldata, ggplot2::aes(y = .data[[dv_plot]]))

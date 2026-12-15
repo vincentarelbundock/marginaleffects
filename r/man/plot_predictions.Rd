@@ -89,7 +89,7 @@ one-way clustered unconditional inference.
 
 \item{points}{Number between 0 and 1 which controls the transparency of raw data points. 0 (default) does not display any points. Warning: The points displayed are raw data, so the resulting plot is not a "partial residual plot."}
 
-\item{rug}{TRUE displays tick marks on the axes to mark the distribution of raw data.}
+\item{rug}{TRUE displays tick marks on the axes to mark the distribution of raw data. If a shortcut such as \code{minmax} leaves observed values without a matching x-axis label, the x-axis rug is omitted with a warning.}
 
 \item{gray}{FALSE grayscale or color plot}
 

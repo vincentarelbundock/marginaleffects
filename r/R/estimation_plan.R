@@ -166,6 +166,7 @@ build_estimation_plan <- function(request, model, newdata, grids) {
 
     frames <- predict_inputs(model, plan_grids(plan, initial = TRUE), type, dots, joint = capabilities$joint_prediction)
     # Capture diagnostics before padding, joins or grouping.
+    plan$layout <- prediction_layout(frames[[1L]])
     plan$baseline <- lapply(frames, `[[`, "estimate")
     plan$n_pred <- length(plan$baseline[[1L]])
     # Capture draws before alignment can remove attributes by reference.
@@ -205,6 +206,12 @@ build_estimation_plan <- function(request, model, newdata, grids) {
 }
 
 
+# Keep only the labels needed to verify positional replay.
+prediction_layout <- function(frame) {
+    list(n = nrow(frame), rowid = frame[["rowid"]], group = frame[["group"]])
+}
+
+
 # Initial predictions carry row labels, draws and model-specific attributes.
 # Replay needs only estimates, with errors passed to the inference backend.
 predict_inputs <- function(model, grids, type, dots, replay = FALSE, joint = FALSE) {
@@ -222,16 +229,12 @@ predict_inputs <- function(model, grids, type, dots, replay = FALSE, joint = FAL
     }
 
     # Equal lengths alone cannot detect a permutation of outcomes or rows.
-    first <- frames[[1L]]
     for (i in seq_along(frames)[-1L]) {
-        other <- frames[[i]]
-        if (nrow(first) != nrow(other) ||
-            !identical(first[["rowid"]], other[["rowid"]]) ||
-            !identical(first[["group"]], other[["group"]])) {
+        if (!identical(prediction_layout(frames[[1L]]), prediction_layout(frames[[i]]))) {
             stop_sprintf("Model predictions returned different rows or outcome groups across intervention grids.")
         }
     }
-    if (replay) lapply(frames, `[[`, "estimate") else frames
+    frames
 }
 
 
@@ -254,7 +257,12 @@ plan_grids <- function(plan, initial = FALSE) {
 plan_predict <- function(.plan, model_perturbed, ...) {
     spec <- .plan$predict_args
     dots <- sanitize_plan_predict_args(spec$dots, list(...))
-    predict_inputs(model_perturbed, plan_grids(.plan), spec$type, dots, replay = TRUE)
+    frames <- predict_inputs(model_perturbed, plan_grids(.plan), spec$type, dots, replay = TRUE)
+    # All grids can change order together. Older saved plans lack labels.
+    if (!is.null(.plan$layout) && !identical(.plan$layout, prediction_layout(frames[[1L]]))) {
+        stop_sprintf("Model predictions changed rows or outcome groups during replay.")
+    }
+    lapply(frames, `[[`, "estimate")
 }
 
 

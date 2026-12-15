@@ -38,8 +38,6 @@
 \alias{get_predict.glmgee}
 \alias{get_predict.gnm}
 \alias{get_predict.merMod}
-\alias{get_predict.lmerModLmerTest}
-\alias{get_predict.lmerMod}
 \alias{get_predict.mblogit}
 \alias{get_predict.mhurdle}
 \alias{get_predict.mlogit}
@@ -50,9 +48,6 @@
 \alias{get_predict.clmm2}
 \alias{get_predict.rq}
 \alias{get_predict.rms}
-\alias{get_predict.orm}
-\alias{get_predict.lrm}
-\alias{get_predict.ols}
 \alias{get_predict.rlmerMod}
 \alias{get_predict.stanreg}
 \alias{get_predict.stpm2}
@@ -190,10 +185,6 @@ get_predict(
 
 \method{get_predict}{merMod}(model, newdata = get_modeldata(model), type = "response", ...)
 
-\method{get_predict}{lmerModLmerTest}(model, newdata = get_modeldata(model), type = "response", ...)
-
-\method{get_predict}{lmerMod}(model, newdata = get_modeldata(model), type = "response", ...)
-
 \method{get_predict}{mblogit}(model, newdata = get_modeldata(model), type = "response", ...)
 
 \method{get_predict}{mhurdle}(model, newdata = get_modeldata(model), type = "response", ...)
@@ -223,30 +214,6 @@ get_predict(
 \method{get_predict}{rq}(model, newdata = get_modeldata(model), type = NULL, ...)
 
 \method{get_predict}{rms}(
-  model,
-  newdata = get_modeldata(model),
-  type = NULL,
-  mfx = NULL,
-  ...
-)
-
-\method{get_predict}{orm}(
-  model,
-  newdata = get_modeldata(model),
-  type = NULL,
-  mfx = NULL,
-  ...
-)
-
-\method{get_predict}{lrm}(
-  model,
-  newdata = get_modeldata(model),
-  type = NULL,
-  mfx = NULL,
-  ...
-)
-
-\method{get_predict}{ols}(
   model,
   newdata = get_modeldata(model),
   type = NULL,

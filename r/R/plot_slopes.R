@@ -21,7 +21,7 @@
 #'   - Shortcut strings for common reference values: "minmax", "quartile", "threenum"
 #' + 1: x-axis. 2: color/shape. 3: facet (wrap if no fourth variable, otherwise cols of grid). 4: facet (rows of grid).
 #' + Numeric variables in positions 2 and 3 are summarized by Tukey's five numbers `?stats::fivenum`.
-#' @param rug TRUE displays tick marks on the axes to mark the distribution of raw data.
+#' @param rug TRUE displays tick marks on the axes to mark the distribution of raw data. If a shortcut such as `minmax` leaves observed values without a matching x-axis label, the x-axis rug is omitted with a warning.
 #' @param gray FALSE grayscale or color plot
 #' @param draw `TRUE` returns a `ggplot2` plot. `FALSE` returns a `data.frame` of the underlying data.
 #' @param newdata When `newdata` is `NULL`, the grid is determined by the `condition` argument. When `newdata` is not `NULL`, the argument behaves in the same way as in the `predictions()` function. Note that the `condition` argument builds its own grid, so the `newdata` argument is ignored if the `condition` argument is supplied.

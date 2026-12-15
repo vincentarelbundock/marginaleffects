@@ -7,7 +7,7 @@ Start with `estimate_request()` in `R/estimation_plan.R`. It normalizes the publ
 - The S4 object owns the fitted model, public metadata and inference results. Keep the fitted object out of the plan.
 - Put preparation-only fields such as variable specifications and model capabilities in `plan$setup`. The original request retains reporting options. The completed plan drops setup before replay.
 - Each named input points to a prediction grid. The recorded baseline holds predictions at the fitted coefficients in grid order. Use it for fixed-coefficient calculations. Numerical differentiation predicts again at perturbed coefficients.
-- Keep source observations, prediction rows and output rows distinct. A counterfactual grid can repeat a source row and a model can return multiple outcomes per grid row. Check identifiers and outcome ordering across inputs. Use `comparison_groups()` to map group indices back to input rows and `plan_output_rows()` for output selection.
+- Keep source observations, prediction rows and output rows distinct. A counterfactual grid can repeat a source row and a model can return multiple outcomes per grid row. The plan records row counts, row identifiers and outcome labels before alignment. These must agree across inputs and stay in the same order when coefficients change. An adapter must preserve row order even when labels are absent or repeated, since permutations of indistinguishable rows cannot be detected. Use `comparison_groups()` to map group indices back to input rows and `plan_output_rows()` for output selection.
 
 ## Adding a comparison
 

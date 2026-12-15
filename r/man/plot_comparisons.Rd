@@ -101,7 +101,7 @@ one-way clustered unconditional inference.
 
 \item{transform}{string or function. Transformation applied to unit-level estimates and confidence intervals just before the function returns results. Functions must accept a vector and return a vector of the same length. Support string shortcuts: "exp", "ln"}
 
-\item{rug}{TRUE displays tick marks on the axes to mark the distribution of raw data.}
+\item{rug}{TRUE displays tick marks on the axes to mark the distribution of raw data. If a shortcut such as \code{minmax} leaves observed values without a matching x-axis label, the x-axis rug is omitted with a warning.}
 
 \item{gray}{FALSE grayscale or color plot}
 

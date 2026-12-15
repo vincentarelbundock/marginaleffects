@@ -58,21 +58,6 @@ get_predict.rms <- function(
     get_predict.default(model, newdata = newdata, type = type)
 }
 
-#' @rdname get_predict
-#' @export
-get_predict.orm <- get_predict.rms
-
-
-#' @rdname get_predict
-#' @export
-get_predict.lrm <- get_predict.rms
-
-
-#' @rdname get_predict
-#' @export
-get_predict.ols <- get_predict.rms
-
-
 get_model_matrix_rms <- function(model, newdata) {
     # predictrms(type = "x") is the authoritative RMS design construction,
     # including restricted splines and Design metadata. It omits intercepts.

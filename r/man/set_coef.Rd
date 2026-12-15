@@ -36,8 +36,6 @@
 \alias{set_coef.gnm}
 \alias{set_coef.glmx}
 \alias{set_coef.merMod}
-\alias{set_coef.lmerModLmerTest}
-\alias{set_coef.lmerMod}
 \alias{set_coef.mhurdle}
 \alias{set_coef.mlm}
 \alias{set_coef.mmrm}
@@ -110,10 +108,6 @@ set_coef(model, coefs, ...)
 \method{set_coef}{glmx}(model, coefs, ...)
 
 \method{set_coef}{merMod}(model, coefs, ...)
-
-\method{set_coef}{lmerModLmerTest}(model, coefs, ...)
-
-\method{set_coef}{lmerMod}(model, coefs, ...)
 
 \method{set_coef}{mhurdle}(model, coefs, ...)
 
