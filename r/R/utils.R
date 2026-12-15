@@ -63,7 +63,8 @@ finalize_estimates <- function(
     estimate_pre_transform <- out[["estimate"]]
     out <- backtransform(out, transform = pre_transform, draws = mfx@draws)
     mfx <- update_unconditional_vcov_transform(mfx, estimate_pre_transform, pre_transform)
-    mfx <- update_jacobian_transform(mfx, estimate_pre_transform, pre_transform)
+    # pre_transform is the model's inverse link (predictions() only)
+    mfx <- add_jacobian_transform(mfx, estimate_pre_transform, out[["estimate"]], pre_transform, elementwise = TRUE)
     # the second transform applies to draws already on the pre_transform scale
     if (!is.null(transform_function(pre_transform))) {
         mfx@draws <- attr(out, "posterior_draws")
@@ -72,7 +73,7 @@ finalize_estimates <- function(
     estimate_pre_transform <- out[["estimate"]]
     out <- backtransform(out, transform = transform, draws = mfx@draws)
     mfx <- update_unconditional_vcov_transform(mfx, estimate_pre_transform, transform)
-    mfx <- update_jacobian_transform(mfx, estimate_pre_transform, transform)
+    mfx <- add_jacobian_transform(mfx, estimate_pre_transform, out[["estimate"]], transform)
 
     new_draws <- attr(out, "posterior_draws")
     if (!is.null(new_draws)) {

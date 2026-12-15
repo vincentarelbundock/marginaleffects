@@ -34,6 +34,8 @@ setClassUnion("logicalOrNULL", c("logical", "NULL"))
 #' @slot jacobian_method String naming the differentiation path which produced
 #'   the jacobian: "analytic", "analytic+numeric_stage", "numeric", "custom",
 #'   or NULL
+#' @slot jacobian_transform NULL, or a list of the transforms applied to the
+#'   estimates but not yet to `jacobian`. See `resolve_jacobian_transform()`
 #' @slot model The fitted model object
 #' @slot modeldata The model data frame
 #' @slot newdata The new data frame for predictions
@@ -65,6 +67,7 @@ setClass(
         row_keys = "ANY",
         jacobian = "matrixOrNULL",
         jacobian_method = "characterOrNULL",
+        jacobian_transform = "ANY",
         model = "ANY",
         modeldata = "ANY", # TODO: lmerTest returns nfnGroupedData
         modeldata_available = "logical",
@@ -168,6 +171,7 @@ new_marginaleffects_internal <- function(
         row_keys = NULL,
         jacobian = jacobian,
         jacobian_method = jacobian_method,
+        jacobian_transform = NULL,
         model = model,
         modeldata = modeldata,
         modeldata_available = TRUE,

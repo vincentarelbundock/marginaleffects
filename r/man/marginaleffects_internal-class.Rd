@@ -35,6 +35,9 @@ jacobian, covariance and draws cannot be used for downstream inference
 the jacobian: "analytic", "analytic+numeric_stage", "numeric", "custom",
 or NULL}
 
+\item{\code{jacobian_transform}}{NULL, or a list of the transforms applied to the
+estimates but not yet to \code{jacobian}. See \code{resolve_jacobian_transform()}}
+
 \item{\code{model}}{The fitted model object}
 
 \item{\code{modeldata}}{The model data frame}
