@@ -1,9 +1,6 @@
 get_comparisons_data_logical <- function(newdata, variable, ...) {
     # custom data frame or function
-    if (
-        isTRUE(checkmate::check_function(variable$value)) ||
-            isTRUE(checkmate::check_data_frame(variable$value))
-    ) {
+    if (variable$shape %in% c("custom", "manual")) {
         return(contrast_categories_custom(variable, newdata))
     }
 

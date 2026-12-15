@@ -50,12 +50,10 @@ get_predictors <- function(variables, mfx) {
     stop_zero(predictors)
 
     # warn if matrix column
-    mat <- sapply(names(predictors), function(v) {
-        check_variable_class(mfx, variable = v, compare = "matrix")
-    })
-    if (any(mat)) {
-        warn_sprintf("Matrix columns are not supported: %s. Use the `variables` argument to specify valid predictors, or use a function like `drop()` to convert your matrix columns into vectors.", toString(names(mat)[mat]))
-        predictors <- predictors[setdiff(names(predictors), names(mat)[mat])]
+    mat <- names(predictors)[mfx@variable_class[names(predictors)] %in% "matrix"]
+    if (length(mat)) {
+        warn_sprintf("Matrix columns are not supported: %s. Use the `variables` argument to specify valid predictors, or use a function like `drop()` to convert your matrix columns into vectors.", toString(mat))
+        predictors <- predictors[setdiff(names(predictors), mat)]
     }
     stop_zero(predictors)
 
@@ -66,17 +64,6 @@ get_predictors <- function(variables, mfx) {
     stop_zero(predictors)
 
     return(predictors)
-}
-
-sanitize_predictor_container <- function(predictors) {
-    # character -> list
-    if (isTRUE(checkmate::check_character(predictors))) {
-        predictors <- stats::setNames(
-            rep(list(NULL), length(predictors)),
-            predictors
-        )
-    }
-    predictors
 }
 
 add_prediction_functions <- function(predictors, modeldata) {
@@ -142,50 +129,17 @@ apply_numeric_shortcut <- function(value, x, name) {
     value
 }
 
-add_numeric_shortcuts <- function(predictors, mfx) {
-    # string shortcuts for predictions only
-    modeldata <- mfx@modeldata
-    for (v in names(predictors)) {
-        if (check_variable_class(mfx, v, "numeric") || check_variable_class(mfx, v, "integer")) {
-            predictors[v] <- list(apply_numeric_shortcut(predictors[[v]], modeldata[[v]], v))
-        }
+default_predictor_value <- function(type, x, comparisons) {
+    if (type %in% "binary") return(0:1)
+    if (type %in% "numeric") {
+        if (comparisons) return(1)
+        observed <- unique(x)
+        if (length(observed) < 6L) return(observed)
+        return(stats::fivenum(x))
     }
-    predictors
-}
-
-add_default_values <- function(predictors, mfx) {
-    calling_function <- mfx@calling_function
-
-    # NULL to defaults
-    for (v in names(predictors)) {
-        if (is.null(predictors[[v]])) {
-            if (check_variable_class(mfx, v, "binary")) {
-                predictors[[v]] <- 0:1
-            } else if (check_variable_class(mfx, v, "numeric") || check_variable_class(mfx, v, "integer")) {
-                if (calling_function == "comparisons") {
-                    predictors[[v]] <- 1
-                } else if (calling_function == "predictions") {
-                    v_unique <- unique(mfx@modeldata[[v]])
-                    if (length(v_unique) < 6) {
-                        predictors[[v]] <- v_unique
-                    } else {
-                        predictors[[v]] <- stats::fivenum(mfx@modeldata[[v]])
-                    }
-                }
-            } else {
-                if (calling_function == "comparisons") {
-                    predictors[[v]] <- "reference"
-                } else if (calling_function == "predictions") {
-                    if (is.factor(mfx@modeldata[[v]]) && !is.null(levels(mfx@modeldata[[v]]))) {
-                        predictors[[v]] <- as.factor(levels(mfx@modeldata[[v]]))
-                    } else {
-                        predictors[[v]] <- unique(mfx@modeldata[[v]])
-                    }
-                }
-            }
-        }
-    }
-    predictors
+    if (comparisons) return("reference")
+    if (is.factor(x) && !is.null(levels(x))) return(as.factor(levels(x)))
+    unique(x)
 }
 
 # A shortcut can also be a literal level. Check observed values and unused
@@ -211,68 +165,56 @@ check_prediction_levels <- function(value, x, name, shortcuts) {
 }
 
 
-sanitize_predictor_specs <- function(predictors, mfx) {
-    comparisons <- mfx@calling_function == "comparisons"
-    predictions <- mfx@calling_function == "predictions"
+# Classify the supplied value once. Functions are evaluated against the
+# actual comparison grid later, after padding and any row expansion.
+predictor_shape <- function(value, type, x, v, comparisons, n) {
+    if (is.data.frame(value) && nrow(value) == n) return("manual")
+    if (type %in% "binary") {
+        if (!isTRUE(checkmate::check_numeric(value)) || !is_binary(value)) {
+            stop_sprintf(
+                "The `%s` variable is binary. The corresponding entry in the `variables` argument must be 0 or 1.",
+                v
+            )
+        }
+        if (comparisons && length(value) != 2L) {
+            stop_sprintf(
+                "The `%s` variable is binary. The corresponding entry in the `variables` argument must be a vector of length 2.",
+                v
+            )
+        }
+        return(if (comparisons) "pair" else "values")
+    }
+
     shortcuts <- c(
         "reference", "sequential", "pairwise", "all",
         "revpairwise", "revsequential", "revreference"
     )
-
-    for (v in names(predictors)) {
-        value <- predictors[[v]]
-        if (isTRUE(checkmate::check_data_frame(value, nrows = nrow(mfx@newdata)))) next
-
-        type <- mfx@variable_class[v] %||% NA_character_
-        x <- mfx@modeldata[[v]]
-        if (type %in% "binary") {
-            if (!isTRUE(checkmate::check_numeric(value)) || !is_binary(value)) {
-                stop_sprintf(
-                    "The `%s` variable is binary. The corresponding entry in the `variables` argument must be 0 or 1.",
-                    v
-                )
-            }
-            if (comparisons && length(value) != 2L) {
-                stop_sprintf(
-                    "The `%s` variable is binary. The corresponding entry in the `variables` argument must be a vector of length 2.",
-                    v
-                )
-            }
-            next
-        }
-
-        numeric_predictor <- type %in% c("numeric", "integer")
-        if (predictions) {
-            if (!numeric_predictor) {
-                check_prediction_levels(value, x, v, setdiff(shortcuts, "all"))
-            } else if (is.character(value)) {
-                # Explicit shortcuts were expanded before defaults were filled.
-                predictors[v] <- list(apply_numeric_shortcut(value, x, v))
-            }
-            next
-        }
-
-        # Contrast functions and categorical data frames are validated on
-        # their returned rows when the intervention is built.
-        if (!comparisons || is.function(value)) next
-        if (numeric_predictor) {
-            if (!isTRUE(checkmate::check_numeric(value, min.len = 1, max.len = 2)) &&
-                !isTRUE(checkmate::check_choice(value, c("iqr", "minmax", "sd", "2sd")))) {
-                stop_sprintf("The %s element of the `variables` argument is invalid.", v)
-            }
-        } else {
-            if (is.data.frame(value) || isTRUE(checkmate::check_vector(value, len = 2))) next
-            # Only a factor guarantees an ordering for minmax.
-            valid <- c(shortcuts, if (is.factor(x)) "minmax")
-            if (!isTRUE(checkmate::check_choice(value, valid))) {
-                stop_sprintf(
-                    "The %s element of the `variables` argument must be a vector of length 2 or one of: %s",
-                    v, toString(valid)
-                )
-            }
-        }
+    if (!comparisons) {
+        if (!type %in% "numeric") check_prediction_levels(value, x, v, setdiff(shortcuts, "all"))
+        return("values")
     }
-    predictors
+    if (is.function(value)) return("custom")
+    if (type %in% "numeric") {
+        if (isTRUE(checkmate::check_numeric(value, min.len = 1, max.len = 2))) {
+            return(if (length(value) == 1L) "increment" else "pair")
+        }
+        if (isTRUE(checkmate::check_choice(value, c("iqr", "minmax", "sd", "2sd")))) {
+            return(as.character(value))
+        }
+        stop_sprintf("The %s element of the `variables` argument is invalid.", v)
+    }
+
+    # Categorical manual frames are checked against the final grid.
+    if (is.data.frame(value)) return("manual")
+    if (isTRUE(checkmate::check_vector(value, len = 2))) return("pair")
+    valid <- c(shortcuts, if (is.factor(x)) "minmax")
+    if (!isTRUE(checkmate::check_choice(value, valid))) {
+        stop_sprintf(
+            "The %s element of the `variables` argument must be a vector of length 2 or one of: %s",
+            v, toString(valid)
+        )
+    }
+    "shortcut"
 }
 
 comparison_is_slope <- function(key) {
@@ -301,24 +243,34 @@ resolve_comparison <- function(mfx) {
 # Resolve each predictor once. Built-ins take their operation, label and
 # categorical alternative from the same entry, including weighted averages.
 compile_variables <- function(predictors, mfx) {
+    comparisons <- mfx@calling_function == "comparisons"
     comparison <- resolve_comparison(mfx)
     custom <- is.function(comparison)
     requested <- if (custom) NA_character_ else comparison %||% "difference"
     entry <- if (custom) {
-        list(fun = comparison, label = "custom", categorical = requested)
+        list(fun = comparison, arguments = names(formals(comparison)), label = "custom", categorical = requested)
     } else {
         comparison_registry[[requested]]
     }
 
     for (v in names(predictors)) {
+        type <- unname(mfx@variable_class[v]) %||% NA_character_
+        if (type %in% "integer") type <- "numeric"
+        x <- mfx@modeldata[[v]]
+        value <- predictors[[v]] %||% default_predictor_value(type, x, comparisons)
+        if (!comparisons && type %in% "numeric" && is.character(value)) {
+            value <- apply_numeric_shortcut(value, x, v)
+        }
+        shape <- predictor_shape(value, type, x, v, comparisons, nrow(mfx@newdata))
         key <- requested
         op <- entry
-        if (!identical(entry$categorical, requested) &&
-            !check_variable_class(mfx, v, c("numeric", "integer"))) {
+        if (!identical(entry$categorical, requested) && !type %in% "numeric") {
             key <- entry$categorical
             op <- comparison_registry[[key]]
         }
-        x <- mfx@modeldata[[v]]
+        if (comparisons && type %in% "numeric" && shape != "manual" && comparison_is_slope(key)) {
+            shape <- "slope"
+        }
         eps <- mfx@eps
         if (is.null(eps) && is.numeric(x)) {
             eps <- 1e-4 * diff(range(x, na.rm = TRUE, finite = TRUE))
@@ -327,7 +279,8 @@ compile_variables <- function(predictors, mfx) {
         }
         predictors[[v]] <- list(
             name = v, "function" = op$fun, label = op$label,
-            value = predictors[[v]], comparison = comparison, fun_key = key, eps = eps
+            value = value, comparison = comparison, fun_key = key, eps = eps,
+            type = type, shape = shape, arguments = op$arguments
         )
     }
     predictors
@@ -404,17 +357,9 @@ add_variables <- function(
 
     # Extract and normalize predictors
     predictors <- get_predictors(variables, mfx)
-    predictors <- sanitize_predictor_container(predictors)
-
-    # Handle predictions-specific processing
     if (mfx@calling_function == "predictions") {
-        modeldata <- mfx@modeldata
-        predictors <- add_prediction_functions(predictors, modeldata)
-        predictors <- add_numeric_shortcuts(predictors, mfx)
+        predictors <- add_prediction_functions(predictors, mfx@modeldata)
     }
-
-    predictors <- add_default_values(predictors, mfx)
-    predictors <- sanitize_predictor_specs(predictors, mfx)
     predictors <- compile_variables(predictors, mfx)
     mfx@variables <- sanitize_internal_variables(predictors, mfx)
     return(mfx)

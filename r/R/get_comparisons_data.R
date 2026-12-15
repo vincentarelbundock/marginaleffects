@@ -17,7 +17,7 @@ contrast_interventions <- function(mfx, spec) {
     first_cross <- NULL
     if (isTRUE(cross)) {
         vnames <- vapply(variables, function(v) v$name, character(1))
-        vclass <- mfx@variable_class[vnames]
+        vclass <- vapply(variables, function(v) v$type, character(1))
         vnames <- vnames[!is.na(vclass) & vclass %in% c("factor", "character")]
         if (length(vnames) > 0) {
             first_cross <- vnames[1]
@@ -33,16 +33,16 @@ contrast_interventions <- function(mfx, spec) {
 
     pieces <- list()
     for (v in variables) {
-        fun <- switch(as.character(mfx@variable_class[v$name]),
+        fun <- switch(v$type,
             logical = get_comparisons_data_logical,
             character = get_comparisons_data_character,
             factor = , strata = , cluster = , binary = get_comparisons_data_factor,
-            numeric = , integer = get_comparisons_data_numeric,
+            numeric = get_comparisons_data_numeric,
             stop(sprintf("The class of the `%s` variable is not supported.", v$name), call. = FALSE)
         )
-        spec <- fun(newdata, v, modeldata = modeldata, mfx = mfx, first_cross = identical(v$name, first_cross))
+        values <- fun(newdata, v, modeldata = modeldata, first_cross = identical(v$name, first_cross))
         source <- if (isTRUE(cross)) cross_grid_source(newdata, v$name, names(variables)) else newdata
-        pieces[[v$name]] <- comparison_intervention(source, spec, v$name, cross)
+        pieces[[v$name]] <- comparison_intervention(source, values, v$name, cross)
     }
 
     combine <- function(side) {

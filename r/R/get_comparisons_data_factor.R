@@ -3,12 +3,11 @@ get_comparisons_data_factor <- function(
     variable,
     first_cross,
     modeldata,
-    mfx,
     ...) {
     if (is.factor(newdata[[variable$name]])) {
         levs <- levels(newdata[[variable$name]])
         convert_to_factor <- TRUE
-    } else if (check_variable_class(mfx, variable$name, "binary")) {
+    } else if (variable$type == "binary") {
         levs <- variable$value
         convert_to_factor <- FALSE
     } else {
@@ -63,26 +62,12 @@ contrast_categories <- function(
     first_cross,
     as_factor,
     numeric_pair) {
-    shortcuts <- c(
-        "reference",
-        "revreference",
-        "pairwise",
-        "revpairwise",
-        "sequential",
-        "revsequential",
-        "all",
-        "minmax"
-    )
     value <- variable$value
-
-    if (isTRUE(checkmate::check_choice(value, shortcuts))) {
+    if (variable$shape == "shortcut") {
         levs_idx <- contrast_categories_shortcuts(levs, variable)
-    } else if (
-        isTRUE(checkmate::check_function(value)) ||
-            isTRUE(checkmate::check_data_frame(value))
-    ) {
+    } else if (variable$shape %in% c("custom", "manual")) {
         return(contrast_categories_custom(variable, newdata))
-    } else if (isTRUE(checkmate::check_atomic_vector(value, len = 2))) {
+    } else {
         if (is.character(value)) {
             tmp <- modeldata[[variable$name]]
             if (!all(value %in% as.character(tmp))) {
