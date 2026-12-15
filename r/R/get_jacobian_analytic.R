@@ -501,7 +501,8 @@ compute_analytic_plan_jacobian <- function(
         }
       }
 
-      if (identical(kind, "comparisons")) {
+      is_comparison <- identical(kind, "comparisons")
+      if (is_comparison) {
         if (is.null(contrast_data) || length(plan$groups) == 0L) {
           return(NULL)
         }
@@ -527,7 +528,7 @@ compute_analytic_plan_jacobian <- function(
         align_matrix(attr(grid, "marginaleffects_model_matrix"))
       })
       if (any(vapply(matrices, is.null, logical(1))) ||
-          (identical(kind, "comparisons") && !identical(dim(matrices$hi), dim(matrices$lo)))) {
+          (is_comparison && !identical(dim(matrices$hi), dim(matrices$lo)))) {
         return(NULL)
       }
 
@@ -555,33 +556,26 @@ compute_analytic_plan_jacobian <- function(
         return(NULL)
       }
 
-      # Set by whichever branch below folds the recorded aggregation into the
-      # Jacobian it builds, so that it is not applied a second time.
-      aggregated_early <- FALSE
+      # Contract directly when the recorded weights index the matrix rows.
+      # Subsetting predictions would renumber those rows, so use the general
+      # path for padded grids.
+      J <- NULL
+      if (is_comparison && direct_difference) {
+        J <- jacobian_analytic_comparison_aggregate(
+          X_hi = matrices$hi,
+          X_lo = matrices$lo,
+          d_hi = scales$hi$d,
+          d_lo = scales$lo$d,
+          plan = plan
+        )
+      } else if (!is_comparison && is.null(plan$keep) && !is.null(plan$agg)) {
+        J <- jacobian_analytic_aggregate_direct(matrices$pred, scales$pred$d, plan$agg)
+      }
 
-      if (identical(kind, "comparisons")) {
-        # Rowwise differences feeding a recorded aggregation fold straight
-        # into the aggregation weights and come back already contracted.
-        # Every other group shape goes through the exact per-group gradients:
-        # they hand the stage its model matrices and inverse-link derivatives
-        # separately rather than the pair of prediction Jacobians, so a group
-        # which aggregates its rows composes them without ever forming an
-        # observation-level derivative either.
-        direct <- if (direct_difference) {
-          jacobian_analytic_comparison_aggregate(
-            X_hi = matrices$hi,
-            X_lo = matrices$lo,
-            d_hi = scales$hi$d,
-            d_lo = scales$lo$d,
-            plan = plan
-          )
-        } else {
-          NULL
-        }
-        if (!is.null(direct)) {
-          J <- direct
-          aggregated_early <- TRUE
-        } else {
+      # Otherwise differentiate the units or comparison groups, then select
+      # and aggregate the resulting rows in the same order as replay.
+      if (is.null(J)) {
+        if (is_comparison) {
           J <- jacobian_analytic_comparison_exact(
             X_hi = matrices$hi,
             X_lo = matrices$lo,
@@ -591,43 +585,18 @@ compute_analytic_plan_jacobian <- function(
             pred_lo = values$lo,
             plan = plan
           )
-          if (is.null(J)) {
-            return(NULL)
-          }
-          if (!is.null(plan$est_keep)) {
-            J <- J[plan$est_keep, , drop = FALSE]
-          }
-          aggregated_early <- FALSE
-        }
-      } else {
-        X <- matrices$pred
-        d_pred <- scales$pred$d
-        # An aggregating estimand contracts the prediction rows away, so the
-        # observation-level Jacobian is an intermediate the answer never needs.
-        # Row subsetting would renumber the recorded aggregation indices, so
-        # the shortcut is taken only when there is nothing to subset.
-        direct <- if (is.null(plan$keep)) {
-          jacobian_analytic_aggregate_direct(X, d_pred, plan$agg)
+          if (is.null(J)) return(NULL)
+          keep <- plan$est_keep
         } else {
-          NULL
+          J <- matrices$pred
+          if (!is.null(scales$pred$d)) J <- J * scales$pred$d
+          keep <- plan$keep
         }
-        if (is.null(direct)) {
-          J <- if (is.null(d_pred)) X else X * d_pred
-          if (!is.null(plan$keep)) {
-            J <- J[plan$keep, , drop = FALSE]
-          }
-        } else {
-          J <- direct
-          aggregated_early <- TRUE
-        }
+        if (!is.null(keep)) J <- J[keep, , drop = FALSE]
+        J <- jacobian_analytic_aggregate(J, plan$agg)
+        if (is.null(J)) return(NULL)
       }
 
-      if (!isTRUE(aggregated_early)) {
-        J <- jacobian_analytic_aggregate(J, plan$agg)
-        if (is.null(J)) {
-          return(NULL)
-        }
-      }
       J <- jacobian_analytic_hypothesis(J, plan$hyp, replay$pre)
       if (is.null(J)) {
         return(NULL)

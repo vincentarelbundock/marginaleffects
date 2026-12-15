@@ -23,7 +23,7 @@ record_plan_aggregation <- function(
     ...) {
     # Record aggregation once so SE replays do not regroup estimates.
     # We use the same data.table `by` groups as the displayed aggregate,
-    # but store source row ids and weights for each aggregate row in a list column.
+    # but store only the resolved row positions in a list column.
     # Equal-length groups are stacked into matrix blocks for replay with
     # colMeans()/colSums().
     # Issue #1803: a single estimate still goes through a `by` data frame
@@ -57,44 +57,30 @@ record_plan_aggregation <- function(
 
     weighted <- "marginaleffects_wts_internal" %in% colnames(newdata)
 
-    # Record replay indices with the same groups as the displayed aggregate.
-    # Issue #1803: read the index and weight columns by position. Named
-    # columns (`idx`, `w`) collided with grouping columns of the same name,
-    # and names held in local variables can be shadowed by columns inside the
-    # data.table call.
-    if (isTRUE(weighted)) {
-        groups_dt <- eval(substitute(
-            estimates[, list(list(.I), list(marginaleffects_wts_internal)), keyby = B],
-            list(B = bycols)
-        ))
-    } else {
-        groups_dt <- eval(substitute(
-            estimates[, list(list(.I)), keyby = B],
-            list(B = bycols)
-        ))
-    }
+    # Issue #1803: substitute grouping names and read positions by index
+    # to avoid collisions with columns named like local variables.
+    groups_dt <- eval(substitute(
+        estimates[, list(list(.I)), keyby = B],
+        list(B = bycols)
+    ))
     n_by <- length(bycols)
-
     idx <- groups_dt[[n_by + 1L]]
-    # Map row positions to source ids outside the data.table call: a column
-    # named like a local variable (e.g., `needs_source_id`) would shadow it.
-    if (isTRUE(needs_source_id)) {
-        source_id <- estimates[[plan_id]]
-        idx <- lapply(idx, function(i) source_id[i])
-    }
-    w <- if (isTRUE(weighted)) groups_dt[[n_by + 2L]] else NULL
     n_groups <- length(idx)
     group_len <- lengths(idx)
+    source_id <- if (needs_source_id) estimates[[plan_id]]
+    w <- if (weighted) estimates[["marginaleffects_wts_internal"]]
+    if (weighted && is.null(w)) {
+        stop_sprintf("Internal error: aggregation weights are missing from the estimates.")
+    }
 
-    # Equal-size blocks let replay use colSums without ragged padding.
+    # Weights follow the resolved rows. Only the predictions need mapping
+    # back to their positions before the join.
     make_block <- function(cols) {
-        n <- group_len[cols][1]
-        idx_mat <- matrix(unlist(idx[cols], use.names = FALSE), nrow = n)
-        w_mat <- NULL
-        if (isTRUE(weighted)) {
-            w_mat <- matrix(unlist(w[cols], use.names = FALSE), nrow = n)
-        }
-        list(cols = cols, idx = idx_mat, w = w_mat)
+        n <- group_len[cols[1L]]
+        rows <- unlist(idx[cols], use.names = FALSE)
+        w_mat <- if (weighted) matrix(w[rows], nrow = n)
+        if (needs_source_id) rows <- source_id[rows]
+        list(cols = cols, idx = matrix(rows, nrow = n), w = w_mat)
     }
 
     if (length(unique(group_len)) == 1L) {
@@ -209,7 +195,7 @@ plan_draws_center <- function(draws, how = c("median", "option", "collapse")) {
 
 
 # Finish both plan kinds after recording aggregation on point estimates.
-plan_complete <- function(plan, out, draws, hypothesis, by, newdata, mfx, aligned, y = NULL) {
+plan_complete <- function(plan, out, draws, hypothesis, by, newdata, mfx, aligned) {
     if (!is.null(draws) && !is.null(plan$agg)) {
         draws <- apply_plan_aggregation(plan$agg, draws)
         out[, estimate := plan_draws_center(draws, "collapse")]
@@ -232,9 +218,7 @@ plan_complete <- function(plan, out, draws, hypothesis, by, newdata, mfx, aligne
     # Retain the end-to-end guard for custom functions, uncertain alignment
     # and non-matrix hypotheses (which can invoke arbitrary functions).
     if (!aligned || (!is.null(hyp$hyp) && !identical(hyp$hyp$source, "matrix"))) {
-        values <- plan$baseline
-        values$or <- y
-        baseline <- plan_apply_stages(plan, values)$post
+        baseline <- plan_apply_stages(plan, plan$baseline)$post
         validate_plan_replay(sub("s$", "", plan$kind), baseline, out[["estimate"]])
     }
     list(cmp = out, plan = plan)

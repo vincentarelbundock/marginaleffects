@@ -62,15 +62,17 @@ pad <- function(model, newdata) {
     }
 }
 
-# unpad
+# Keep the same source rows for point estimates, draws and plan replay.
 unpad <- function(out, draws) {
-    if (!"rowid" %in% colnames(out)) {
-        return(list(out = out, draws = draws))
+    keep <- NULL
+    if ("rowid" %in% colnames(out)) {
+        idx <- out$rowid > 0
+        # The caller may remove attributes by reference, even without padding.
+        out <- out[idx, , drop = FALSE]
+        if (!all(idx)) {
+            keep <- which(idx)
+            if (!is.null(draws)) draws <- draws[keep, , drop = FALSE]
+        }
     }
-    idx <- out$rowid > 0
-    out <- out[idx, , drop = FALSE]
-    if (!is.null(draws)) {
-        draws <- draws[idx, , drop = FALSE]
-    }
-    return(list(out = out, draws = draws))
+    list(out = out, draws = draws, keep = keep)
 }

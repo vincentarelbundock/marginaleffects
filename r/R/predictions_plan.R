@@ -39,24 +39,8 @@ prediction_prepare_newdata <- function(mfx, variables = NULL) {
 }
 
 
-prediction_plan_build <- function(
-    mfx,
-    type,
-    model_perturbed = NULL,
-    by = NULL,
-    hypothesis = NULL,
-    verbose = TRUE,
-    ...) {
-    dots <- list(...)
+record_prediction_rows <- function(plan, frames, mfx, by, hypothesis) {
     newdata <- mfx@newdata
-    model <- if (is.null(model_perturbed)) mfx@model else model_perturbed
-
-    frames <- predict_inputs(model, list(pred = newdata), type, dots, mfx = mfx)
-    plan <- estimation_plan(
-        kind = "predictions",
-        frames = frames,
-        predict_args = list(type = type, newdata = newdata, mfx = mfx, dots = dots)
-    )
     out <- frames$pred
     data.table::setDT(out)
 
@@ -68,18 +52,9 @@ prediction_plan_build <- function(
         out$rowid <- newdata$rowid
     }
 
-    draws <- attr(out, "posterior_draws")
-    keep <- NULL
-    if ("rowid" %in% colnames(out)) {
-        idx_keep <- out$rowid > 0
-        if (!all(idx_keep)) {
-            keep <- which(idx_keep)
-        }
-    }
-
-    tmp <- unpad(out, draws)
+    tmp <- unpad(out, attr(out, "posterior_draws"))
     out <- tmp$out
-    draws <- tmp$draws
+    plan$keep <- tmp$keep
 
     payload <- NULL
     if (!isTRUE(checkmate::check_function(hypothesis))) {
@@ -108,19 +83,10 @@ prediction_plan_build <- function(
     data.table::setattr(out, "posterior_draws", NULL)
     # A metadata join should preserve the unpadded prediction order.
     pred <- plan$baseline$pred
-    if (!is.null(keep)) pred <- pred[keep]
-    aligned <- identical(pred, out[["estimate"]])
-    agg <- record_plan_aggregation(
-        out,
-        newdata = newdata,
-        by = by,
-        verbose = verbose,
-        ...
-    )
-    plan$keep <- keep
-    plan$agg <- agg$agg
+    if (!is.null(plan$keep)) pred <- pred[plan$keep]
     plan$has_na <- anyNA(pred)
-    plan_complete(plan, agg$out, draws, hypothesis, by, newdata, mfx, aligned)
+    list(plan = plan, out = out, by = by, draws = tmp$draws,
+        aggregate = TRUE, aligned = identical(pred, out[["estimate"]]))
 }
 
 

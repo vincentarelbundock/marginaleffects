@@ -1,14 +1,10 @@
-predictions_hi_lo <- function(model, lo, hi, type, ...) {
-    if (!inherits(model, c("brmsfit", "bart"))) {
-        return(predictions_hi_lo_frequentist(model, lo, hi, type, ...))
-    }
-
+predict_joint_pair <- function(model, lo, hi, type, dots) {
     # Predict both grids together so brms samples new levels only once.
     if (!"rowid" %in% colnames(lo)) {
         lo$rowid <- hi$rowid <- seq_len(nrow(lo))
     }
     grids <- list(both = rbindlist(list(lo, hi)))
-    pred_both <- predict_inputs(model, grids, type, list(...))$both
+    pred_both <- predict_inputs(model, grids, type, dots)$both
     pred_both[, "lo" := seq_len(.N) <= .N / 2, by = "group"]
 
     draws <- attr(pred_both, "posterior_draws")
@@ -193,48 +189,11 @@ comparison_keep_group_layout <- function(variables, cross) {
 }
 
 
-comparison_plan_build <- function(
-    mfx,
-    type,
-    variables,
-    original,
-    lo,
-    hi,
-    model_perturbed = NULL,
-    by = NULL,
-    hypothesis = NULL,
-    cross = FALSE,
-    verbose = TRUE,
-    ...) {
-    dots <- list(...)
-    on.exit(settings_rm("marginaleffects_safefun_return1"), add = TRUE)
+record_comparison_rows <- function(plan, frames, mfx, by, hypothesis, variables, cross) {
     newdata <- mfx@newdata
-    model <- if (is.null(model_perturbed)) mfx@model else model_perturbed
-
-    frames <- predictions_hi_lo(model, lo, hi, type, ...)
-
-    # Preserve original predictions for all requested elasticities, including
-    # dyex and categorical terms whose resolved function is a difference.
-    custom_fun <- any(vapply(variables, function(v) is.function(v[["comparison"]]), logical(1)))
-    need_y <- custom_fun || any(vapply(variables, function(v) {
-        isTRUE(v[["comparison"]] %in% comparison_elasticity_keys)
-    }, logical(1)))
-
-    if (isTRUE(need_y)) {
-        if (isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
-            original <- add_model_matrix_attribute_data(mfx, original)
-        }
-        pred_or <- predict_inputs(model, list(y = original), type, dots)$y
-    } else {
-        pred_or <- NULL
-    }
-
-    plan <- estimation_plan(
-        kind = "comparisons",
-        frames = frames,
-        predict_args = list(type = type, hi = hi, lo = lo, original = original, dots = dots),
-        need_y = need_y
-    )
+    original <- plan$predict_args$original
+    lo <- plan$predict_args$lo
+    pred_or <- frames$or
     out <- data.table(frames$lo)
     working_cols <- c(
         intersect(
@@ -431,7 +390,7 @@ comparison_plan_build <- function(
     # Group recording and replay share the input mapping and evaluator.
     # Verify that joining grouping metadata preserved the raw predictions.
     builtin <- function(v) isTRUE(v[["fun_key"]] %in% names(comparison_function_dict))
-    aligned <- !custom_fun && all(vapply(variables, builtin, logical(1))) &&
+    aligned <- all(vapply(variables, builtin, logical(1))) &&
         identical(out[["predicted_hi"]], plan$baseline$hi) &&
         identical(out[["predicted_lo"]], plan$baseline$lo) &&
         (is.null(pred_or) || identical(out[["predicted"]], pred_or[["estimate"]]))
@@ -448,43 +407,22 @@ comparison_plan_build <- function(
         out[, "rowid_dedup" := NULL]
     }
 
-    if (any(startsWith(colnames(out), "contrast")) &&
-        !comparison_keep_group_layout(variables, cross)) {
-        agg <- record_plan_aggregation(
-            out,
-            newdata = newdata,
-            by = by,
-            verbose = verbose
-        )
-        out <- agg$out
-        plan$agg <- agg$agg
-    }
+    list(plan = plan, out = out, by = by, draws = draws, aligned = aligned,
+        aggregate = any(startsWith(names(out), "contrast")) &&
+            !comparison_keep_group_layout(variables, cross),
+        extra_cols = extra_cols)
+}
 
-    if (
-        is.null(hypothesis) &&
-            length(extra_cols) > 0 &&
-            "rowid" %in% colnames(out) &&
-            "rowid" %in% colnames(original)
-    ) {
-        cols <- setdiff(extra_cols, colnames(out))
-        idx_extra <- match(out[["rowid"]], original[["rowid"]])
-        if (length(cols) > 0 && !anyNA(idx_extra)) {
-            prediction_cols <- if (is.null(pred_or)) {
-                c("predicted_lo", "predicted_hi", "predicted")
-            } else {
-                c("predicted_lo", "predicted_hi")
-            }
-            prediction_cols <- intersect(prediction_cols, colnames(out))
-            out_cols <- setdiff(colnames(out), prediction_cols)
-            out <- cbind(
-                out[, ..out_cols],
-                original[idx_extra, ..cols],
-                out[, ..prediction_cols]
-            )
-        }
-    }
 
-    plan_complete(plan, out, draws, hypothesis, by, original, mfx, aligned,
-        y = pred_or[["estimate"]]
-    )
+restore_comparison_columns <- function(out, original, extra_cols, need_y) {
+    if (!"rowid" %in% names(out) || !"rowid" %in% names(original)) return(out)
+    cols <- setdiff(extra_cols, names(out))
+    if (!length(cols)) return(out)
+    idx_extra <- match(out[["rowid"]], original[["rowid"]])
+    if (anyNA(idx_extra)) return(out)
+
+    last <- c("predicted_lo", "predicted_hi", if (!need_y) "predicted")
+    last <- intersect(last, names(out))
+    first <- setdiff(names(out), last)
+    cbind(out[, ..first], original[idx_extra, ..cols], out[, ..last])
 }
