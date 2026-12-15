@@ -30,7 +30,7 @@ setClassUnion("logicalOrNULL", c("logical", "NULL"))
 #' @slot inference_unavailable NULL, or a message explaining why the stored
 #'   jacobian, covariance and draws cannot be used for downstream inference
 #'   (e.g., estimates pooled across imputations)
-#' @slot jacobian The jacobian matrix or NULL
+#' @slot jacobian The Jacobian matrix, structured design, or NULL
 #' @slot jacobian_method String naming the differentiation path which produced
 #'   the jacobian: "analytic", "analytic+numeric_stage", "numeric", "custom",
 #'   or NULL
@@ -65,7 +65,7 @@ setClass(
         inferences = "ANY",
         inference_unavailable = "characterOrNULL",
         row_keys = "ANY",
-        jacobian = "matrixOrNULL",
+        jacobian = "ANY", # dense matrix, optional XtX design, or NULL
         jacobian_method = "characterOrNULL",
         jacobian_transform = "ANY",
         model = "ANY",

@@ -71,9 +71,36 @@ jacobian_group_partials <- function(g, scales) {
 }
 
 
+# Group order may differ from the original prediction order. Both unit
+# Jacobians and their weighted contractions use this same row mapping.
+jacobian_unit_partials <- function(groups, n, scales) {
+  source <- integer(n)
+  partials <- list(hi = numeric(n), lo = numeric(n))
+  for (g in groups) {
+    grad <- jacobian_group_partials(g, scales)
+    if (is.null(grad) || length(g$out_idx) != length(g$idx)) return(NULL)
+    source[g$out_idx] <- g$idx
+    partials$hi[g$out_idx] <- grad$hi
+    partials$lo[g$out_idx] <- grad$lo
+  }
+  if (any(source == 0L)) return(NULL)
+  list(source = source, partials = partials)
+}
+
+
 # Scalar operations contract each input directly with its partials.
 # Unit operations keep one Jacobian row per observation.
 jacobian_analytic_comparison_exact <- function(groups, n_comp, matrices, scales) {
+  if (inherits(matrices$hi, "xtx_matrix") && inherits(matrices$lo, "xtx_matrix") &&
+      length(groups) && all(vapply(groups, function(g) !isTRUE(g$scalar), logical(1)))) {
+    unit <- jacobian_unit_partials(groups, n_comp, scales)
+    if (is.null(unit)) return(NULL)
+    rows <- unit$source
+    if (!identical(rows, seq_len(n_comp)) || nrow(matrices$hi) != n_comp) {
+      matrices <- lapply(matrices, function(X) X[rows, , drop = FALSE])
+    }
+    return(unit$partials$hi * matrices$hi + unit$partials$lo * matrices$lo)
+  }
   out <- matrix(NA_real_, nrow = n_comp, ncol = ncol(matrices$hi))
   for (g in groups) {
     grad <- jacobian_group_partials(g, scales)
@@ -85,8 +112,8 @@ jacobian_analytic_comparison_exact <- function(groups, n_comp, matrices, scales)
         jacobian_analytic_weighted_columns(matrices$lo, idx, grad$lo)
     } else {
       if (length(g$out_idx) != length(idx)) return(NULL)
-      value <- matrices$hi[idx, , drop = FALSE] * grad$hi +
-        matrices$lo[idx, , drop = FALSE] * grad$lo
+      value <- as.matrix(matrices$hi[idx, , drop = FALSE]) * grad$hi +
+        as.matrix(matrices$lo[idx, , drop = FALSE]) * grad$lo
     }
     out[g$out_idx, ] <- value
   }
@@ -196,6 +223,9 @@ jacobian_analytic_operation <- function(plan, groups, matrices, scales) {
       d <- scales[[1L]]$d
       if (!is.null(d)) J <- J * d
     }
+    if (inherits(J, "xtx_matrix") && (!is.null(agg) || !is.null(keep) || !is.null(plan$hyp))) {
+      J <- as.matrix(J)
+    }
     J <- plan_output_rows(plan, J)
     if (is.null(agg)) return(J)
     weights <- jacobian_analytic_aggregate_weights(agg, nrow(J))
@@ -208,18 +238,10 @@ jacobian_analytic_operation <- function(plan, groups, matrices, scales) {
   if (is.null(weights)) return(NULL)
   positions <- compose_rows(keep, weights$rows)
   if (length(groups)) {
-    # Group order may differ from the original prediction order.
-    source <- integer(n)
-    partials <- list(hi = numeric(n), lo = numeric(n))
-    for (g in groups) {
-      grad <- jacobian_group_partials(g, scales)
-      if (is.null(grad)) return(NULL)
-      source[g$out_idx] <- g$idx
-      partials$hi[g$out_idx] <- grad$hi
-      partials$lo[g$out_idx] <- grad$lo
-    }
-    rows <- source[positions]
-    if (any(rows == 0L)) return(NULL)
+    unit <- jacobian_unit_partials(groups, plan$n_comp, scales)
+    if (is.null(unit)) return(NULL)
+    partials <- unit$partials
+    rows <- unit$source[positions]
     matrices <- matrices[names(partials)]
   } else {
     rows <- positions
@@ -405,8 +427,8 @@ compute_analytic_plan_jacobian <- function(
 
       align_matrix <- function(X) {
         if (
-          !isTRUE(checkmate::check_matrix(X, mode = "numeric")) ||
-            ncol(X) != length(beta) || !matrix_all_finite(X)
+          !is_cached_design(X) || ncol(X) != length(beta) ||
+            (is.matrix(X) && (!is.numeric(X) || !matrix_all_finite(X)))
         ) {
           return(NULL)
         }
@@ -489,6 +511,10 @@ compute_analytic_plan_jacobian <- function(
       # kernel: implementations which skip zero multiplicands can turn
       # 0 * Inf into 0 instead of NaN, so an Inf in a zero-weighted input row
       # is not guaranteed to surface here.
+      if (inherits(J, "xtx_matrix")) {
+        if (!identical(colnames(J), beta_names) || !isTRUE(XtX::design_finite(J))) return(NULL)
+        return(J)
+      }
       if (!matrix_all_finite(J)) {
         return(NULL)
       }
