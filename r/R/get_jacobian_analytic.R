@@ -195,6 +195,18 @@ jacobian_analytic_aggregate_contract <- function(M, agg, rows, cols, vals) {
   if (identical(as.integer(agg$n), 1L)) {
     return(matrix(jacobian_analytic_weighted_columns(M, rows, vals), nrow = 1L))
   }
+  # A single group per source row needs no sparse weight matrix. Rows
+  # excluded by selection contribute zero. Keep explicit empty outputs.
+  if (inherits(M, "xtx_matrix") && length(rows) && !anyDuplicated(rows)) {
+    weights <- numeric(nrow(M))
+    groups <- rep.int(1L, nrow(M))
+    weights[rows] <- vals
+    groups[rows] <- cols
+    sums <- XtX::design_statistic(weights * M, "sum", by = groups)
+    out <- matrix(0, agg$n, ncol(M), dimnames = list(NULL, colnames(M)))
+    out[as.integer(rownames(sums)), ] <- sums
+    return(out)
+  }
   W <- Matrix::sparseMatrix(
     i = rows,
     j = cols,
@@ -223,7 +235,10 @@ jacobian_analytic_operation <- function(plan, groups, matrices, scales) {
       d <- scales[[1L]]$d
       if (!is.null(d)) J <- J * d
     }
-    if (inherits(J, "xtx_matrix") && (!is.null(agg) || !is.null(keep) || !is.null(plan$hyp))) {
+    # Linear hypotheses can contract a design directly. Other stages
+    # still expect ordinary matrix indexing or nonlinear operations.
+    nonlinear <- !is.null(plan$hyp) && !identical(plan$hyp$kind, "matrix")
+    if (inherits(J, "xtx_matrix") && (!is.null(keep) || nonlinear)) {
       J <- as.matrix(J)
     }
     J <- plan_output_rows(plan, J)

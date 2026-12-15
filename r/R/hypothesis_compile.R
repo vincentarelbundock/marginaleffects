@@ -727,14 +727,21 @@ hypothesis_stage_pullback <- function(hyp, J, at = NULL) {
     # derivative and never enters. Probing it numerically instead cancels
     # catastrophically once the constant is large relative to the estimates.
     if (identical(hyp$kind, "matrix") && !is.null(hyp$H)) {
-        H <- as.matrix(hyp$H)
-        if (
-            nrow(H) == nrow(J) &&
-                isTRUE(checkmate::check_matrix(H, mode = "numeric")) &&
-                all(is.finite(H))
-        ) {
+        H <- hyp$H
+        # Keep compiled sparse contrasts sparse, including during validation.
+        valid <- if (inherits(H, "sparseMatrix")) {
+            inherits(H, "dMatrix") && all(is.finite(H@x))
+        } else {
+            H <- as.matrix(H)
+            isTRUE(checkmate::check_matrix(H, mode = "numeric")) && all(is.finite(H))
+        }
+        if (valid && nrow(H) == nrow(J)) {
             out <- tryCatch(
-                as.matrix(Matrix::crossprod(hyp$H, J)),
+                if (inherits(J, "xtx_matrix") && is.matrix(H)) {
+                    crossprod(H, J)
+                } else {
+                    as.matrix(Matrix::crossprod(H, J))
+                },
                 error = function(e) NULL
             )
             if (!isTRUE(checkmate::check_matrix(out, mode = "numeric"))) {

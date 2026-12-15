@@ -55,7 +55,7 @@ xtx_supported <- function(model) {
         !anyNA(model$coefficients) &&
         all(vapply(as.list(attr(stats::terms(model), "variables"))[-1L], is.symbol, logical(1))) &&
         requireNamespace("XtX", quietly = TRUE) &&
-        all(c("design_matrix", "design_finite", "quadratic_diagonal") %in% getNamespaceExports("XtX"))
+        all(c("design_matrix", "design_finite", "design_statistic", "quadratic_diagonal") %in% getNamespaceExports("XtX"))
 }
 
 

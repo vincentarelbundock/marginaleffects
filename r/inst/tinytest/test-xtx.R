@@ -47,3 +47,23 @@ transformed <- lm(mpg ~ poly(hp, 2) + cyl, d)
 expect_false(marginaleffects:::xtx_supported(transformed))
 aliased <- lm(mpg ~ hp + wt + copy, transform(d, copy = hp))
 expect_false(marginaleffects:::xtx_supported(aliased))
+
+# Dense and compiled sparse linear hypotheses contract unit Jacobians.
+H <- cbind(first = c(1, -1, rep(0, 30)), average = rep(1 / 32, 32))
+compare_xtx(predictions(g, type = "response", hypothesis = H))
+compare_xtx(comparisons(fit, variables = "wt", hypothesis = H))
+compare_xtx(predictions(fit, hypothesis = ~reference))
+compare_xtx(predictions(fit, hypothesis = ~meandev))
+
+# Verify alignment for permuted, omitted and repeated rows, empty outputs,
+# signed weights, and group numbers above 9.
+design <- XtX::design_matrix(fit, newdata = d)
+for (rows in list(c(4L, 2L, 7L), c(4L, 4L, 7L))) {
+    cols <- c(12L, 2L, 2L)
+    vals <- c(-1, 0.5, 2)
+    W <- Matrix::sparseMatrix(i = rows, j = cols, x = vals, dims = c(nrow(d), 12L))
+    expected <- as.matrix(Matrix::crossprod(W, model.matrix(fit)))
+    actual <- marginaleffects:::jacobian_analytic_aggregate_contract(
+        design, list(n = 12L), rows, cols, vals)
+    expect_equal(actual, expected)
+}
