@@ -1,3 +1,9 @@
+check_prediction_type <- function(type, valid, model) {
+    checkmate::assert_choice(type, choices = valid, null.ok = TRUE,
+        .var.name = sprintf("type for model class %s", class(model)[1L]))
+}
+
+
 #' check type sanity
 #'
 #' @param model model object
@@ -5,15 +11,14 @@
 #' @noRd
 sanitize_type <- function(model, type, by = FALSE, hypothesis = NULL, calling_function = "raw",
                           capabilities = model_capabilities(model)) {
+    checkmate::assert_character(type, len = 1, null.ok = TRUE)
     # mlr3
     if (capabilities$learner) {
         if (is.null(type)) type <- "response"
         valid <- setdiff(model$predict_types, "se")
-        checkmate::assert_choice(type, choices = valid, null.ok = TRUE)
+        check_prediction_type(type, valid, model)
         return(type)
     }
-
-    checkmate::assert_character(type, len = 1, null.ok = TRUE)
 
     cl <- capabilities$type_class
     if (capabilities$ordinal_family && glmmTMB_is_ordinal(model)) cl <- "glmmTMB_ordinal"
@@ -24,7 +29,7 @@ sanitize_type <- function(model, type, by = FALSE, hypothesis = NULL, calling_fu
         (!capabilities$fixest || isTRUE(hush(model[["method_type"]]) %in% "feglm"))
     if (!allow_link) dict <- dict[dict$type != "invlink(link)", , drop = FALSE]
     if (nrow(dict) > 0) {
-        checkmate::assert_choice(type, choices = dict$type, null.ok = TRUE)
+        check_prediction_type(type, dict$type, model)
         if (is.null(type)) {
             type <- dict$type[1]
         }

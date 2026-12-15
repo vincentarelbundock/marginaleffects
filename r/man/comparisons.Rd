@@ -83,7 +83,7 @@ avg_comparisons(
 \item "all": All combinations of observed levels
 \item "sequential": Each factor level is compared to the previous factor level
 \item "pairwise": Each factor level is compared to all other levels
-\item "minmax": The highest and lowest levels of a factor.
+\item "minmax": The highest and lowest levels of a factor, or TRUE versus FALSE for logical variables.
 \item "revpairwise", "revreference", "revsequential": inverse of the corresponding hypotheses.
 \item Vector of length 2 with the two values to compare.
 \item Data frame with the same number of rows as \code{newdata}, with two columns of "lo" and "hi" values to compare.

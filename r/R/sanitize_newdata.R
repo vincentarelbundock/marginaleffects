@@ -258,11 +258,13 @@ add_wts_column <- function(wts, newdata, model) {
         isTRUE(wts %in% colnames(newdata))
     flag2 <- isTRUE(checkmate::check_numeric(wts, len = nrow(newdata)))
     if (!flag1 && !flag2) {
-        msg <- sprintf(
-            "The `wts` argument must be a numeric vector of length %s, or a string which matches one of the `colnames()` in the data frame that you supplied to the `newdata`, or in the `marginaleffects` objects.",
-            nrow(newdata)
-        )
-        stop(msg, call. = FALSE)
+        if (is.numeric(wts)) {
+            stop_sprintf(
+                "`wts` has length %s, but `newdata` has %s rows. Supply one weight per row in the same order. If the model omitted observations with missing values, exclude their weights too.",
+                length(wts), nrow(newdata)
+            )
+        }
+        stop_sprintf("Supply `wts` as a numeric vector of length %s or the name of a column in `newdata`.", nrow(newdata))
     }
 
     # weights: before sanitize_variables

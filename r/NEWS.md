@@ -4,6 +4,7 @@
 
 Breaking changes:
 
+* Built-in comparisons report when predictions fall outside their mathematical domain. For example, `"lnor"` requires probabilities strictly between 0 and 1, and `"ratio"` requires a nonzero denominator. When a comparison operates on averages, these checks apply to the averages. PR #1817.
 * `rowid` is reserved for identifying observations. If your model uses it as a predictor, rename the column and refit the model. When `newdata` contains repeated or missing row identifiers, the package assigns new sequential identifiers before computing estimates. PR #1817.
 * Custom `get_predict()` methods should accept `model`, `newdata`, and `...`. The estimation engine no longer passes its internal `mfx` object. Return the position of each input row in `rowid`. For predictions in input order, use `seq_len(nrow(newdata))`. See the [extension guide](https://marginaleffects.com/bonus/extensions.html). PR #1817.
 * `vcov()` and `components(x, "jacobian")` are now on the scale of the displayed estimates. For predictions with `type = "invlink(link)"` (the default in `predictions()` for `glm` and similar models) and for results with a `transform`, the stored Jacobian follows the back-transformation, so `vcov()` and post-hoc `hypotheses()` agree with the estimates. Previously, they paired transformed estimates with a covariance matrix on the link or untransformed scale. A `transform` function which is not elementwise (e.g., `function(x) x - mean(x)`) now disables `vcov()` and post-hoc `hypotheses()`. Issue #1803.
@@ -13,6 +14,7 @@ Breaking changes:
 
 New features:
 
+* `comparisons()` accepts `"minmax"` for logical predictors, comparing TRUE to FALSE. PR #1817.
 * Support for `sdmTMB::sdmTMB()` models. Predictions exclude the random fields and random intercepts by default; use `re_form = "all"` or `re_form_iid = "all"` to include them. Delta, hurdle, and smoother models are not supported. Thanks to @sschooler for report #1136 and to @M-Colley for PR #1801.
 * Support for ordinal models fitted with `glmmTMB::glmmTMB(family = glmmTMB::ordinal())`. The default `type = "probs"` returns one probability per outcome level, and uncertainty accounts for both the fixed effects and the cutpoints. Thanks to @strengejacke for report #1759.
 * `vcov = "unconditional"` supports `WeightIt::glm_weightit()` and `WeightIt::lm_weightit()` models. `multinom_weightit` and `ordinal_weightit` remain unsupported. Thanks to @ngreifer for report #1765.

@@ -28,7 +28,7 @@
 #'     * "all": All combinations of observed levels
 #'     * "sequential": Each factor level is compared to the previous factor level
 #'     * "pairwise": Each factor level is compared to all other levels
-#'     * "minmax": The highest and lowest levels of a factor.
+#'     * "minmax": The highest and lowest levels of a factor, or TRUE versus FALSE for logical variables.
 #'     * "revpairwise", "revreference", "revsequential": inverse of the corresponding hypotheses.
 #'     * Vector of length 2 with the two values to compare.
 #'     * Data frame with the same number of rows as `newdata`, with two columns of "lo" and "hi" values to compare.

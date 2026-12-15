@@ -207,7 +207,7 @@ predictor_shape <- function(value, type, x, v, comparisons, n) {
     # Categorical manual frames are checked against the final grid.
     if (is.data.frame(value)) return("manual")
     if (isTRUE(checkmate::check_vector(value, len = 2))) return("pair")
-    valid <- c(shortcuts, if (is.factor(x)) "minmax")
+    valid <- c(shortcuts, if (is.factor(x) || identical(type, "logical")) "minmax")
     if (!isTRUE(checkmate::check_choice(value, valid))) {
         stop_sprintf(
             "The %s element of the `variables` argument must be a vector of length 2 or one of: %s",

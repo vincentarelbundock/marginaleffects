@@ -27,6 +27,7 @@ comparison_fast_path_draws <- function(call, hi, lo, n_out, y = NULL) {
             !length(v) %in% c(1L, nrow(hi))) return(NULL)
         if (arg == "w" && (length(v) != nrow(hi) || !all(is.finite(v)))) return(NULL)
     }
+    check_comparison_domain(call, hi, lo, y)
     out <- fun(hi, lo, call$args$eps, call$args$x, call$args$w, y)
     dim(out) <- c(n_out, ncol(hi))
     if (anyNA(out)) {

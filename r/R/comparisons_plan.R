@@ -76,11 +76,34 @@ comparison_call <- function(hi, lo, y, n, term, wts, tmp_idx, context) {
 }
 
 
+# Validate at the point where the operation applies, before taking logs or
+# dividing. Perturbed predictions replay comparison_eval() directly.
+check_comparison_domain <- function(call, hi, lo, y) {
+    entry <- comparison_registry[[call$fun_key %||% NA_character_]]
+    if (is.null(entry$domain)) return(invisible(NULL))
+    w <- call$args[["w"]]
+    if (entry$reduction == "inputs") {
+        reduce <- if (is.matrix(hi)) {
+            if (is.null(w)) colMeans else function(z) weighted_columns(z, w)
+        } else {
+            if (is.null(w)) mean else function(z) stats::weighted.mean(z, w)
+        }
+        hi <- reduce(hi)
+        lo <- reduce(lo)
+    }
+    problem <- entry$domain(hi, lo, y, w)
+    if (!is.null(problem)) {
+        stop_sprintf("The `%s` comparison requires %s.", entry$unit, problem)
+    }
+}
+
+
 comparison_call_value <- function(call, hi, lo, y) {
     if (call$n == 0 || length(hi) == 0) {
         return(numeric(0))
     }
 
+    check_comparison_domain(call, hi, lo, y)
     con <- try(comparison_eval(call, hi, lo, y), silent = TRUE)
     comparison_validate_result(con, call$n)
     con

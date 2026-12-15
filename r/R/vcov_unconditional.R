@@ -460,7 +460,7 @@ get_unconditional_known_scalar_comparison_phi <- function(
         mean_hi <- sum(w * hi) / total
         mean_lo <- sum(w * lo) / total
         if (!is.finite(mean_hi) || !is.finite(mean_lo)) return(NULL)
-        if (!is.null(entry$mean_domain) && !entry$mean_domain(mean_hi, mean_lo)) return(NULL)
+        if (!is.null(entry$domain) && !is.null(entry$domain(mean_hi, mean_lo))) return(NULL)
         grad <- comparison_gradient_exact(entry$unit, mean_hi, mean_lo, list())
         if (is.null(grad)) return(NULL)
         unit_phi <- grad$hi * (hi - mean_hi) + grad$lo * (lo - mean_lo)

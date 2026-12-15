@@ -28,7 +28,7 @@ weighted_columns <- function(x, w, na.rm = FALSE, total = NULL) {
 # reduction either applies to each input or to the completed comparison.
 comparison_spec <- function(fun, label, gradient = NULL, nonlinear = FALSE, avg_label = label,
                             inputs = alist(hi = hi, lo = lo), keep_layout = NULL,
-                            mean_domain = NULL) {
+                            domain = NULL) {
     compile <- function(reducer = NULL, weighted = FALSE) {
         reduce <- function(expr) {
             if (is.null(reducer)) return(expr)
@@ -51,8 +51,7 @@ comparison_spec <- function(fun, label, gradient = NULL, nonlinear = FALSE, avg_
             reduction = if (unit) "unit" else if (nonlinear) "inputs" else "outputs"
         )
         if (unit) entry$nonlinear <- nonlinear else entry$keep_layout <- keep_layout
-        # Empirical influence differentiates input reductions at their means.
-        if (entry$reduction == "inputs") entry$mean_domain <- mean_domain
+        entry$domain <- domain
         entry$gradient <- gradient
         if (all(arguments %in% c("hi", "lo", "y", "eps", "x", "w"))) {
             entry$draw_args <- setdiff(arguments, c("hi", "lo", "y"))
@@ -91,7 +90,13 @@ comparison_family <- function(...) {
 
 # Gradients use the normalized weight a supplied by comparison_gradient_exact.
 # Lift is a ratio minus one and has the same derivative.
-ratio_domain <- function(hi, lo) lo != 0
+ratio_domain <- function(hi, lo, ...) {
+    if (any(lo == 0, na.rm = TRUE)) "a nonzero denominator"
+}
+elasticity_domain <- function(hi, lo, y, w) {
+    if (!is.null(w)) y <- y[w != 0]
+    if (any(y == 0, na.rm = TRUE)) "a nonzero reference prediction"
+}
 ratio_gradient <- quote(list(hi = a / lo, lo = -a * hi / lo^2))
 comparison_registry <- c(
     comparison_family(difference = comparison_spec(
@@ -99,8 +104,8 @@ comparison_registry <- c(
     )),
     comparison_family(
         dydx = comparison_spec(function(hi, lo, eps) (hi - lo) / eps, "dY/dX", quote(opposite(a / eps))),
-        eyex = comparison_spec(function(hi, lo, eps, y, x) (hi - lo) / eps * (x / y), "eY/eX"),
-        eydx = comparison_spec(function(hi, lo, eps, y, x) ((hi - lo) / eps) / y, "eY/dX"),
+        eyex = comparison_spec(function(hi, lo, eps, y, x) (hi - lo) / eps * (x / y), "eY/eX", domain = elasticity_domain),
+        eydx = comparison_spec(function(hi, lo, eps, y, x) ((hi - lo) / eps) / y, "eY/dX", domain = elasticity_domain),
         dyex = comparison_spec(
             function(hi, lo, eps, x) ((hi - lo) / eps) * x, "dY/eX",
             quote(opposite(a * x / eps))
@@ -110,14 +115,17 @@ comparison_registry <- c(
     # ratio averages whose intervention labels bypassed the second grouping.
     comparison_family(ratio = comparison_spec(
         function(hi, lo) hi / lo, "%s / %s", ratio_gradient,
-        nonlinear = TRUE, mean_domain = ratio_domain, avg_label = "mean(%s) / mean(%s)",
+        nonlinear = TRUE, domain = ratio_domain, avg_label = "mean(%s) / mean(%s)",
         keep_layout = function(v) !is.function(v) && !is.data.frame(v)
     )),
     comparison_family(lnratio = comparison_spec(
         function(hi, lo) log(hi / lo), "ln(%s / %s)",
         quote(list(hi = a / hi, lo = -a / lo)),
         nonlinear = TRUE, avg_label = "ln(mean(%s) / mean(%s))",
-        mean_domain = function(hi, lo) is.finite(hi / lo) && hi / lo > 0,
+        domain = function(hi, lo, ...) {
+            ratio <- hi / lo
+            if (any(!is.finite(ratio) | ratio <= 0)) "a finite, strictly positive ratio"
+        },
         keep_layout = function(v) is.numeric(v) && length(v) == 1L
     )),
     comparison_family(lnor = comparison_spec(
@@ -125,12 +133,16 @@ comparison_registry <- c(
         "ln(odds(%s) / odds(%s))",
         quote(list(hi = a / (hi * (1 - hi)), lo = -a / (lo * (1 - lo)))),
         nonlinear = TRUE,
-        mean_domain = function(hi, lo) hi > 0 && hi < 1 && lo > 0 && lo < 1
+        domain = function(hi, lo, ...) {
+            if (any(hi <= 0 | hi >= 1 | lo <= 0 | lo >= 1, na.rm = TRUE)) {
+                "predicted probabilities strictly between 0 and 1"
+            }
+        }
     )),
     # Preserve subtraction before averaging for lift.
     comparison_family(lift = comparison_spec(
         function(hi, lo) hi / lo, "lift(%s, %s)", ratio_gradient, nonlinear = TRUE,
-        mean_domain = ratio_domain, inputs = alist(hi = (hi - lo), lo = lo)
+        domain = ratio_domain, inputs = alist(hi = (hi - lo), lo = lo)
     )),
     comparison_family(expdydx = comparison_spec(
         function(hi, lo, eps) (exp(hi) - exp(lo)) / eps, "d exp(Y)/dX",
