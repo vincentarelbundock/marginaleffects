@@ -48,34 +48,33 @@ estimate_request <- function(
     mfx <- add_hypothesis(mfx, hypothesis)
     if (paired) dots[["modeldata"]] <- NULL
 
-    # Keep the fitted model and public metadata outside the normalized request.
+    # S4 owns the fitted model and inference state. The request describes
+    # the computation and is never copied back into slots.
     request <- list(
         spec = compile_estimand(.kind, variables, cross),
+        hypothesis = mfx@hypothesis, grid_vars = mfx@variable_names_datagrid,
         by = by, vcov = vcov, dots = dots, numderiv = if (paired) numderiv,
         type = type, inverse_link = link, unconditional = unconditional
     )
     result <- run_estimation_plan(request, mfx)
     format_estimation_result(df, transform, equivalence, ...,
-        .request = request, .result = result, .context = mfx)
+        .request = request, .result = result)
 }
 
 
 format_estimation_result <- function(
-    df, transform, equivalence, ..., .request, .result, .context,
-    conf_int = TRUE, pre_transform = NULL, drop_group = !paired) {
-    kind <- .request$spec$kind
-    paired <- identical(kind, "comparisons")
+    df, transform, equivalence, ..., .request, .result,
+    conf_int = TRUE, pre_transform = NULL, drop_group = prediction) {
+    spec <- .request$spec
+    prediction <- identical(spec$kind, "predictions")
     unconditional <- .request$unconditional
     by <- .request$by
     vcov <- .request$vcov
 
-    # Apply only metadata produced by this evaluation.
-    mfx <- .context
-    for (field in names(.result$metadata)) {
-        methods::slot(mfx, field) <- .result$metadata[[field]]
-    }
+    mfx <- .result$mfx
     out <- .result$estimates
-    if (!paired) {
+    source <- .result$source
+    if (prediction) {
         mfx <- add_degrees_of_freedom(mfx, df, by, mfx@hypothesis, vcov, newdata = .result$source)
         if (unconditional && !unconditional_df_has_finite(mfx@df)) {
             if ("df" %in% names(out)) out$df <- NULL
@@ -84,28 +83,26 @@ format_estimation_result <- function(
         }
         out <- data.table::data.table(out)
         data.table::setDT(mfx@newdata)
+        source <- mfx@newdata
     }
 
-    # Contrasts restore metadata from the observed side of each intervention.
-    # Predictions restore it from the evaluation grid using the row ID.
-    out <- merge_original_data(out, if (paired) .result$source else mfx@newdata,
-        by = by, deduplicate = paired, keys = .request$spec$keys)
+    out <- merge_original_data(out, source, by = by,
+        deduplicate = !prediction, keys = spec$keys)
     # A predictor named df must not supply degrees of freedom (#1803).
-    if (paired) {
-        if (!(unconditional && unconditional_df_has_finite(mfx@df)) && "df" %in% names(out)) {
-            out[["df"]] <- NULL
-        }
-    } else {
-        if (.request$inverse_link) {
-            pre_transform <- tryCatch(insight::link_inverse(mfx@model), error = function(e) identity)
-        }
+    if (!prediction && !(unconditional && unconditional_df_has_finite(mfx@df)) && "df" %in% names(out)) {
+        out[["df"]] <- NULL
+    }
+    if (.request$inverse_link) {
+        pre_transform <- tryCatch(insight::link_inverse(mfx@model), error = function(e) identity)
+    }
+    if (prediction) {
         conf_int <- (!isFALSE(vcov) || unconditional) &&
             ("std.error" %in% names(out) || !is.null(mfx@draws))
     }
 
     finalize_estimates(
         out = out, mfx = mfx, by = by, transform = transform,
-        equivalence = equivalence, class_name = kind, drop_group = drop_group,
+        equivalence = equivalence, class_name = spec$kind, drop_group = drop_group,
         conf_int = conf_int, pre_transform = pre_transform, ..., .plan = .result$plan
     )
 }
@@ -122,10 +119,9 @@ run_estimation_plan <- function(request, mfx) {
         }
     }
     mfx@newdata <- evaluation$grids$newdata %||% mfx@newdata
-    built <- build_estimation_plan(request, mfx, evaluation$grids)
+    built <- build_estimation_plan(request, mfx@model, mfx@newdata, evaluation$grids)
     result <- plan_std_error(built, mfx, vcov = request$vcov,
         dots = request$dots, numderiv = request$numderiv)
-    result$metadata$newdata <- evaluation$grids$newdata
     result$source <- evaluation$source
     result$plan <- built$plan
     result
@@ -147,7 +143,7 @@ compile_estimand <- function(kind, variables, cross = FALSE) {
         return(list(
             kind = kind, variables = variables, inputs = plan_inputs(kind, FALSE),
             intervene = prediction_interventions, align = align_prediction_rows, keys = "rowid",
-            reduction = "unit", aggregate = TRUE, derivative = "identity",
+            evaluate = identity_estimate, derivative = "identity",
             custom = FALSE
         ))
     }
@@ -173,28 +169,27 @@ compile_estimand <- function(kind, variables, cross = FALSE) {
         kind = kind, variables = variables, inputs = plan_inputs(kind, need_y),
         intervene = contrast_interventions, align = align_comparison_rows,
         keys = c("rowid", "rowidcf", "term", "contrast", "by"),
-        reduction = reduction, aggregate = !keep,
+        evaluate = comparison_estimate, reduction = reduction, aggregate = !keep, draw_center = "option",
         derivative = if (numeric) "numeric" else "contrast",
         custom = custom, cross = cross
     )
 }
 
 
-build_estimation_plan <- function(request, mfx, grids) {
+build_estimation_plan <- function(request, model, newdata, grids) {
     spec <- request$spec
     type <- request$type
-    by <- request$by
-    hypothesis <- mfx@hypothesis
+    hypothesis <- request$hypothesis
     dots <- utils::modifyList(list(), request$dots)
     # Keep model-specific arguments separate from the internal specification.
-    model <- dots[["model_perturbed"]] %||% mfx@model
+    model <- dots[["model_perturbed"]] %||% model
     verbose <- dots[["verbose"]] %||% TRUE
     dots[["model_perturbed"]] <- dots[["verbose"]] <- NULL
     plan <- list(
         kind = spec$kind,
         variables = spec$variables,
         inputs = spec$inputs,
-        derivative = spec$derivative,
+        derivative = spec$derivative, evaluate = spec$evaluate,
         predict_args = c(list(type = type, dots = dots), grids),
         need_y = "or" %in% names(spec$inputs)
     )
@@ -213,21 +208,15 @@ build_estimation_plan <- function(request, mfx, grids) {
     draws <- if (!is.null(attr(frames[[1L]], "posterior_draws"))) {
         lapply(frames, attr, which = "posterior_draws")
     }
-    rows <- spec$align(plan, frames, mfx, by, hypothesis, spec)
+    rows <- spec$align(plan, frames, newdata, request, draws)
+    plan <- rows$plan
     out <- rows$out
-    plan$keep <- rows$keep
-    plan$has_na <- rows$has_na
-    if (!is.null(rows$context)) {
-        recorded <- comparison_plan_record_groups(out, rows$idx, rows$context, plan, draws)
-        plan <- recorded$plan
-        out <- recorded$out
-    }
     if (!is.null(draws)) {
         draws <- plan_evaluate(plan, draws)
-        if (length(plan$groups)) out[, estimate := plan_draws_center(draws, "option")]
+        if (!is.null(spec$draw_center)) out[, estimate := plan_draws_center(draws, spec$draw_center)]
     }
     if (rows$aggregate) {
-        agg <- record_plan_aggregation(out, mfx@newdata, rows$by, verbose)
+        agg <- record_plan_aggregation(out, newdata, rows$by, verbose)
         out <- agg$out
         plan$agg <- agg$agg
     }
@@ -236,7 +225,7 @@ build_estimation_plan <- function(request, mfx, grids) {
         out <- restore_comparison_columns(out, original, rows$extra_cols, plan$need_y)
     }
     plan_complete(plan, out, draws, hypothesis, rows$by,
-        original %||% mfx@newdata, mfx, rows$aligned && !isTRUE(spec$custom))
+        original %||% newdata, request$grid_vars, rows$aligned && !isTRUE(spec$custom))
 }
 
 
@@ -276,15 +265,19 @@ plan_predict <- function(.plan, model_perturbed, ...) {
 }
 
 
-# With no grouped operation the estimand is the identity. The same output
-# index selects point estimates, draw matrices and replayed values.
+identity_estimate <- function(plan, values) values[[1L]]
+
+
+comparison_estimate <- function(plan, values) {
+    comparison_plan_apply_groups(plan, values$hi, values$lo, values$or)
+}
+
+
 plan_evaluate <- function(plan, values) {
-    est <- values[[1L]]
-    stopifnot(plan_nrow(est) == plan$n_pred)
-    if (length(plan$groups)) {
-        est <- comparison_plan_apply_groups(plan, values$hi, values$lo, values$or)
-    }
-    plan_output_rows(plan, est)
+    stopifnot(plan_nrow(values[[1L]]) == plan$n_pred)
+    # Older serialized plans predate the explicit operation.
+    evaluate <- plan$evaluate %||% if (length(plan$groups)) comparison_estimate else identity_estimate
+    plan_output_rows(plan, evaluate(plan, values))
 }
 
 

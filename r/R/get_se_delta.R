@@ -241,12 +241,6 @@ get_delta_jacobian <- function(
         if (inherits(model_perturbed, "gamlss")) {
             args[["safe"]] <- FALSE
         }
-        if (!is.null(eps)) {
-            args[["eps"]] <- eps
-        }
-        if (!is.null(type)) {
-            args[["type"]] <- type
-        }
         if (!is.null(newdata)) {
             args[["newdata"]] <- newdata
         }
@@ -273,12 +267,7 @@ get_delta_jacobian <- function(
     # falls back to numerical differentiation.
     method <- if (is.null(J)) "numeric" else "custom"
     if (is.null(J)) {
-        args <- list(
-            func = inner,
-            x = coefs,
-            numderiv = mfx@numderiv
-        )
-        J <- do.call("get_jacobian", args)
+        J <- get_jacobian(inner, coefs, mfx@numderiv)
         colnames(J) <- names(coefs)
     }
 

@@ -188,7 +188,7 @@ hypothesis_compile <- function(
     cmp_skeleton,
     by = NULL,
     newdata = NULL,
-    mfx = NULL) {
+    grid_vars = NULL) {
     hypothesis_check_deprecated(hypothesis)
 
     if (is.null(hypothesis)) {
@@ -200,7 +200,7 @@ hypothesis_compile <- function(
     mat <- isTRUE(checkmate::check_matrix(hypothesis))
 
     if (isTRUE(checkmate::check_formula(hypothesis))) {
-        hyp <- hypothesis_compile_formula(hypothesis, cmp_skeleton, by = by, newdata = newdata, mfx = mfx)
+        hyp <- hypothesis_compile_formula(hypothesis, cmp_skeleton, by = by, newdata = newdata, grid_vars = grid_vars)
     } else if (isTRUE(checkmate::check_function(hypothesis))) {
         hyp <- hypothesis_compile_function(hypothesis, cmp_skeleton, by = by, newdata = newdata)
     } else if (vec || mat) {
@@ -496,7 +496,7 @@ hypothesis_compile_string <- function(hypothesis, cmp_skeleton) {
 # Formula hypotheses: `~pairwise`, `ratio ~ reference | group`,
 # `~ I(fun(x))`, etc. The estimates are split into groups (one for the
 # whole vector without `| group`), and the shortcut is applied within each.
-hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newdata = NULL, mfx = NULL) {
+hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newdata = NULL, grid_vars = NULL) {
     form <- sanitize_hypothesis_formula(hypothesis)
     group <- form$group
     x <- data.table::as.data.table(cmp_skeleton)
@@ -506,8 +506,8 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
     } else {
         bycols <- by
     }
-    if (!isTRUE(checkmate::check_character(bycols)) && !is.null(mfx) && length(mfx@variable_names_datagrid) > 0) {
-        bycols <- intersect(mfx@variable_names_datagrid, colnames(x))
+    if (!isTRUE(checkmate::check_character(bycols)) && length(grid_vars) > 0) {
+        bycols <- intersect(grid_vars, colnames(x))
     }
     # Issue #1803: group variables from newdata are not columns of the
     # estimates; supply them for the label uniqueness check.

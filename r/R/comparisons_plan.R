@@ -51,7 +51,7 @@ comparison_call <- function(hi, lo, y, n, term, wts, tmp_idx, context) {
     key <- if (isTRUE(context$cross)) 1L else tn
     variable <- context$variables[[key]]
     fun <- variable[["function"]]
-    fun_formals <- names(formals(fun))
+    fun_formals <- variable[["arguments"]] %||% names(formals(fun))
 
     args <- list(
         "eps" = context$variables[[tn]]$eps,
@@ -120,7 +120,7 @@ comparison_validate_result <- function(con, n) {
 
 
 prepare_elasticities <- function(variables, original, out, by) {
-    needs_x <- function(variable) "x" %in% names(formals(variable[["function"]]))
+    needs_x <- function(variable) "x" %in% variable[["arguments"]]
     elasticities <- Filter(needs_x, variables)
 
     if (length(elasticities) == 0) {
@@ -193,12 +193,13 @@ comparison_metadata <- function(out, original, by, grid_vars, cross) {
 }
 
 
-align_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
+align_comparison_rows <- function(plan, frames, newdata, request, draws) {
+    spec <- request$spec
     variables <- spec$variables
-    newdata <- mfx@newdata
+    by <- request$by
     original <- plan$predict_args$original
     pred_or <- frames$or
-    grid_vars <- if (inherits(hypothesis, "formula")) mfx@variable_names_datagrid
+    grid_vars <- if (inherits(request$hypothesis, "formula")) request$grid_vars
     metadata <- comparison_metadata(data.table(frames$lo), original, by, grid_vars, spec$cross)
     out <- metadata$out
 
@@ -215,8 +216,7 @@ align_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
             by <- "by"
         }
     } else {
-        by <- sanitize_by(
-            mfx,
+        by <- resolve_by_columns(
             by,
             out = out,
             implicit = implicit_by,
@@ -245,9 +245,9 @@ align_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
         need <- setdiff(intersect(by, colnames(newdata)), colnames(out))
         if (length(need) > 0 && length(keys) > 0) {
             implicit_by <- c(implicit_by, grep("^term$|^contrast|^group$", need, value = TRUE))
-            tmp <- unique(subset(newdata, select = c(keys, need)))
+            tmp <- unique(as_data_table_select(newdata, c(keys, need)))
             out <- tryCatch(
-                merge(out, tmp, by = keys, all.x = TRUE, sort = FALSE),
+                merge_original_data(out, tmp, keys = keys, payload = need),
                 error = function(e) stop_sprintf(
                     "Internal error: the `by` columns could not be merged into the comparison estimates: %s",
                     conditionMessage(e)
@@ -268,7 +268,8 @@ align_comparison_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
     aligned <- identical(out[["predicted_hi"]], plan$baseline$hi) &&
         identical(out[["predicted_lo"]], plan$baseline$lo) &&
         (is.null(pred_or) || identical(out[["predicted"]], plan$baseline$or))
-    list(out = out, by = by, aligned = aligned, idx = idx, context = comparison_context,
+    recorded <- comparison_plan_record_groups(out, idx, comparison_context, plan, draws)
+    list(out = recorded$out, by = by, aligned = aligned, plan = recorded$plan,
         aggregate = spec$aggregate && any(startsWith(names(out), "contrast")),
         extra_cols = metadata$extra_cols)
 }

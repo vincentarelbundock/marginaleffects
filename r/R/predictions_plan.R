@@ -37,8 +37,9 @@ prediction_interventions <- function(mfx, spec) {
 }
 
 
-align_prediction_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
-    newdata <- mfx@newdata
+align_prediction_rows <- function(plan, frames, newdata, request, draws) {
+    by <- request$by
+    hypothesis <- request$hypothesis
     out <- frames$pred
     data.table::setDT(out)
 
@@ -63,7 +64,7 @@ align_prediction_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
         }
         if (isTRUE(checkmate::check_formula(hypothesis))) {
             form <- sanitize_hypothesis_formula(hypothesis)
-            payload <- c(payload, form$group, mfx@variable_names_datagrid)
+            payload <- c(payload, form$group, request$grid_vars)
         }
         payload <- unique(payload)
     }
@@ -75,13 +76,13 @@ align_prediction_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
         unit_level_only = FALSE
     )
 
-    by <- sanitize_by(mfx, by, out = out, implicit = "group")
+    by <- resolve_by_columns(by, out, "group")
 
     data.table::setattr(out, "posterior_draws", NULL)
-    pred <- plan$baseline$pred
-    if (!is.null(tmp$keep)) pred <- pred[tmp$keep]
-    list(out = out, by = by, keep = tmp$keep, has_na = anyNA(pred),
-        aggregate = spec$aggregate, aligned = identical(pred, out[["estimate"]]))
+    plan$keep <- tmp$keep
+    pred <- plan_evaluate(plan, plan$baseline)
+    plan$has_na <- anyNA(pred)
+    list(out = out, plan = plan, by = by, aggregate = TRUE, aligned = identical(pred, out[["estimate"]]))
 }
 
 

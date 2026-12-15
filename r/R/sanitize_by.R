@@ -76,23 +76,19 @@ sanitize_by <- function(
         stop(insight::format_message(msg), call. = FALSE)
     }
 
-    if (!is.null(out)) {
-        implicit <- intersect(implicit %||% character(), colnames(out))
-        if (isTRUE(by)) {
-            by <- implicit
-        } else if (isTRUE(checkmate::check_character(by))) {
-            if (isTRUE(implicit_first)) {
-                by <- unique(c(implicit, by))
-            } else {
-                by <- unique(c(by, implicit))
-            }
-            if (isTRUE(prune)) {
-                by <- intersect(by, colnames(out))
-            }
-        }
-    }
+    if (is.null(out)) return(by)
+    resolve_by_columns(by, out, implicit, implicit_first, prune)
+}
 
-    return(by)
+
+# Validation happens before grid expansion. Resolve implicit outcome and
+# contrast labels only once the model has supplied its output columns.
+resolve_by_columns <- function(by, out, implicit, implicit_first = TRUE, prune = TRUE) {
+    implicit <- intersect(implicit, names(out))
+    if (isTRUE(by)) return(implicit)
+    if (!is.character(by)) return(by)
+    cols <- if (implicit_first) c(implicit, by) else c(by, implicit)
+    if (prune) intersect(cols, names(out)) else unique(cols)
 }
 
 add_by <- function(mfx, by) {

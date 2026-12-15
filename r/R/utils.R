@@ -160,38 +160,26 @@ merge_original_data <- function(
         return(out)
     }
 
-    if (is.null(payload)) {
-        payload <- setdiff(colnames(original), colnames(out))
-    } else {
-        payload <- setdiff(payload, colnames(out))
-    }
-    payload <- intersect(payload, colnames(original))
-    if (length(payload) == 0) {
-        return(out)
-    }
-
-    cols <- intersect(unique(c(keys, payload)), colnames(original))
-    tmp <- as_data_table_select(original, cols)
-    bycols <- intersect(colnames(tmp), colnames(out))
-    if (!"rowid" %in% bycols || length(bycols) == 0) {
-        return(out)
-    }
+    payload <- intersect(setdiff(payload %||% names(original), names(out)), names(original))
+    bycols <- intersect(keys, intersect(names(original), names(out)))
+    if (!length(payload) || !"rowid" %in% bycols) return(out)
 
     # Unit-level predictions usually preserve exact key order. Avoid a full
     # duplicate scan and join when the payload can be attached positionally.
     if (
         !isTRUE(deduplicate) &&
-            nrow(out) == nrow(tmp) &&
-            all(vapply(bycols, function(col) identical(out[[col]], tmp[[col]]), logical(1)))
+            nrow(out) == nrow(original) &&
+            all(vapply(bycols, function(col) identical(out[[col]], original[[col]]), logical(1)))
     ) {
-        return(cbind(out, tmp[, ..payload]))
+        return(cbind(out, as_data_table_select(original, payload)))
     }
 
+    tmp <- as_data_table_select(original, c(bycols, payload))
     if (isTRUE(deduplicate)) {
         idx <- duplicated(tmp, by = bycols)
         tmp <- tmp[!idx]
     } else if (anyDuplicated(tmp, by = bycols) > 0) {
-        if ("rowid" %in% bycols && nrow(tmp) != nrow(out)) {
+        if (nrow(tmp) != nrow(out)) {
             tmp <- tmp[rowid %in% out[["rowid"]]]
         }
         outkeys <- as_data_table_select(out, bycols)

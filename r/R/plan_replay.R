@@ -190,14 +190,14 @@ plan_draws_center <- function(draws, how = c("median", "option", "collapse")) {
 
 
 # Finish both plan kinds after recording aggregation on point estimates.
-plan_complete <- function(plan, out, draws, hypothesis, by, newdata, mfx, aligned) {
+plan_complete <- function(plan, out, draws, hypothesis, by, newdata, grid_vars, aligned) {
     if (!is.null(draws) && !is.null(plan$agg)) {
         draws <- apply_plan_aggregation(plan$agg, draws)
         out[, estimate := plan_draws_center(draws, "collapse")]
     }
 
     plan_draws_check_hypothesis(hypothesis, draws)
-    hyp <- hypothesis_compile(hypothesis, out, by = by, newdata = newdata, mfx = mfx)
+    hyp <- hypothesis_compile(hypothesis, out, by = by, newdata = newdata, grid_vars = grid_vars)
     out <- hyp$cmp
     plan$hyp <- hyp$hyp
 
@@ -504,17 +504,13 @@ compute_plan_jacobian <- function(
         # retries with the original plan, including the hypothesis.
         replay <- plan
         if (compose) replay$hyp <- NULL
-        args <- list(
-            mfx = mfx,
-            model_perturbed = mfx@model,
-            type = type,
-            hypothesis = if (compose) NULL else mfx@hypothesis,
-            FUN = function(model_perturbed, ...) {
-                values <- plan_predict(replay, model_perturbed, ...)
-                plan_apply_stages(replay, values)$post
-            }
-        )
-        if (identical(plan$kind, "comparisons")) {
+        args <- list(mfx = mfx, model_perturbed = mfx@model, type = type,
+            hypothesis = if (compose) NULL else mfx@hypothesis)
+        args$FUN <- function(model_perturbed, ...) {
+            values <- plan_predict(replay, model_perturbed, ...)
+            plan_apply_stages(replay, values)$post
+        }
+        if (!is.null(plan$predict_args$hi)) {
             args <- c(args, list(
                 variables = plan$variables,
                 hi = plan$predict_args$hi,
@@ -599,7 +595,6 @@ plan_std_error <- function(
     vcov = NULL,
     dots = list(),
     numderiv = NULL) {
-    result <- list(estimates = estimates, metadata = list())
     # A completed plan supplies grouping labels and any posterior draws.
     # A bare plan leaves metadata already attached to mfx intact.
     if (!is.null(mfx) && !is.null(built$cmp)) {
@@ -608,11 +603,10 @@ plan_std_error <- function(
             attr(built$cmp, "hypothesis_function_by")
         ))
         mfx@draws <- attr(estimates, "posterior_draws")
-        result$metadata <- list(variable_names_by = mfx@variable_names_by, draws = mfx@draws)
     }
 
     if (inherits(vcov, "marginaleffects_vcov_unconditional")) {
-        fit <- plan_unconditional_se(
+        return(plan_unconditional_se(
             built = built,
             mfx = mfx,
             estimates = estimates,
@@ -620,17 +614,11 @@ plan_std_error <- function(
             dots = dots,
             numderiv = numderiv,
             unconditional = vcov
-        )
-        result$estimates <- fit$estimates
-        result$metadata <- c(result$metadata, list(
-            vcov_model = fit$mfx@vcov_model, vcov_type = fit$mfx@vcov_type,
-            jacobian = fit$mfx@jacobian, jacobian_method = fit$mfx@jacobian_method
         ))
-        return(result)
     }
 
     if ("std.error" %in% colnames(estimates) || (!is.null(mfx) && !is.null(mfx@draws))) {
-        return(result)
+        return(list(mfx = mfx, estimates = estimates))
     }
 
     plan <- built$plan
@@ -640,7 +628,7 @@ plan_std_error <- function(
     }
 
     if (!isTRUE(checkmate::check_matrix(mfx@vcov_model))) {
-        return(result)
+        return(list(mfx = mfx, estimates = estimates))
     }
 
     jac <- compute_plan_jacobian(
@@ -669,13 +657,13 @@ plan_std_error <- function(
     # Provenance records what actually produced the stored matrix, not which
     # options were set: a custom jacobian function which returned NULL fell
     # back to numerical differentiation and must say so.
-    result$metadata$jacobian_method <- jac$method %||% "numeric"
+    mfx@jacobian_method <- jac$method %||% "numeric"
 
     # A custom Jacobian is honored, not silently recycled or dropped: if its
     # row count does not match the estimates it claims to differentiate, the
     # standard errors it implies are meaningless.
     if (
-        identical(result$metadata$jacobian_method, "custom") &&
+        identical(mfx@jacobian_method, "custom") &&
             (!is.numeric(se) || length(se) != nrow(estimates))
     ) {
         stop_sprintf(
@@ -689,11 +677,11 @@ plan_std_error <- function(
     # estimates must not be assigned, because data.table recycling would
     # silently repeat a scalar across every row.
     if (is.numeric(se) && length(se) == nrow(estimates)) {
-        result$metadata$jacobian <- jac$jacobian
-        result$estimates[["std.error"]] <- as.vector(se)
+        mfx@jacobian <- jac$jacobian
+        estimates[["std.error"]] <- as.vector(se)
     }
 
-    result
+    list(mfx = mfx, estimates = estimates)
 }
 
 
