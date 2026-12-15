@@ -1,6 +1,6 @@
 # Model-specific checks of `inferences()`, with methods in the `methods_*.R`
-# files. `method` is the inference method, and `data_train` the data the model
-# is refit on.
+# files. `method` is the inference method, `data_train` the data the model is
+# refit on, and `estimator` the user's refitting function, if any.
 sanity_inferences_model <- function(model, method, data_train = NULL, ...) {
     UseMethod("sanity_inferences_model", model)
 }

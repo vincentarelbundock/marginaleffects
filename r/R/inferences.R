@@ -211,7 +211,7 @@ inferences <- function(
     }
 
     # model-specific checks: `sanity_inferences_model()` methods
-    sanity_inferences_model(mfx@model, method = method, data_train = data_train)
+    sanity_inferences_model(mfx@model, method = method, data_train = data_train, estimator = estimator)
 
     # Issue #1501: `newdata` should only use the pre-evaluated `newdata` instead of bootstrapping datagrid()
     mfx <- attr(x, "marginaleffects")

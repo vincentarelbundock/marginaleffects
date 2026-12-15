@@ -84,13 +84,17 @@ refit.hypotheses <- refit.marginaleffects
 
 # Refit `model` on `data`, with methods in the `methods_*.R` files. `mfx` is
 # the `marginaleffects_internal` object. `data_is_modeldata` is `TRUE` when
-# `data` holds (resampled) rows of the stored model data.
-refit_model <- function(model, data, mfx, data_is_modeldata = FALSE, ...) {
+# `data` holds (resampled) rows of the stored model data. `weights` are the
+# random weights of `inferences(method = "fwb")`, with `data` the model data.
+refit_model <- function(model, data, mfx, data_is_modeldata = FALSE, weights = NULL, ...) {
     UseMethod("refit_model", model)
 }
 
 
-refit_model.default <- function(model, data, mfx, data_is_modeldata = FALSE, ...) {
+refit_model.default <- function(model, data, mfx, data_is_modeldata = FALSE, weights = NULL, ...) {
+    if (!is.null(weights)) {
+        return(refit_model_weights(model, data = data, weights = weights))
+    }
     # Arguments of the model call which reference objects outside `data`
     # (e.g. `weights = wvec`) would be re-evaluated against the original,
     # un-resampled vector while `data` holds resampled rows: silently
@@ -141,6 +145,26 @@ refit_model.default <- function(model, data, mfx, data_is_modeldata = FALSE, ...
         }
     }
     return(model)
+}
+
+
+# Refit with `weights` in place of the model weights: update the model's call
+# and evaluate it on `data` (the rows the weights correspond to; NA rows
+# already dropped), in the formula environment so function-local data and
+# variables resolve.
+refit_model_weights <- function(model, data, weights, call_model = insight::get_call(model)) {
+    if (subset_already_applied(call_model, model, data)) {
+        call_model[["subset"]] <- NULL
+    }
+    call_model[["weights"]] <- weights
+    if ("data" %in% names(call_model)) {
+        call_model[["data"]] <- data
+    }
+    env <- tryCatch(environment(stats::formula(model)), error = function(e) NULL)
+    if (is.null(env)) {
+        env <- parent.frame()
+    }
+    eval(call_model, envir = env)
 }
 
 

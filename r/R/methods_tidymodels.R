@@ -115,13 +115,19 @@ get_coef.workflow <- function(model, ...) {
 
 
 # Refit with the fit method of tidymodels.
-refit_model.workflow <- function(model, data, mfx, data_is_modeldata = FALSE, ...) {
+refit_model.workflow <- function(model, data, mfx, data_is_modeldata = FALSE, weights = NULL, ...) {
+    if (!is.null(weights)) {
+        return(refit_model.default(model, data = data, mfx = mfx, weights = weights))
+    }
     generics::fit(model, data = data)
 }
 
 
 # Refit the engine model.
-refit_model.model_fit <- function(model, data, mfx, data_is_modeldata = FALSE, ...) {
+refit_model.model_fit <- function(model, data, mfx, data_is_modeldata = FALSE, weights = NULL, ...) {
+    if (!is.null(weights)) {
+        return(refit_model.default(model, data = data, mfx = mfx, weights = weights))
+    }
     refit_model.default(model[["fit"]], data = data, mfx = mfx, data_is_modeldata = data_is_modeldata, ...)
 }
 
