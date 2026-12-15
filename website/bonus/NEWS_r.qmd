@@ -4,6 +4,9 @@
 
 Breaking changes:
 
+* The default `type` for `survival::clogit()` models changes from `"expected"`
+  to `"choice"`. The old default errored out whenever more than one variable was
+  contrasted, and was not a probability away from the observed data.
 * Unit-level results now generate `rowid` from row positions in the evaluated `newdata`. An input column named `rowid` is ordinary data and may contain duplicates, missing values, or text. Use `by = "rowid"` only when that column exists in the data. `datagrid()` no longer adds it automatically. Functions supplied to `hypothesis` receive no generated ID. PR #1817.
 * Built-in comparisons report when predictions fall outside their mathematical domain. For example, `"lnor"` requires probabilities strictly between 0 and 1, and `"ratio"` requires a nonzero denominator. When a comparison operates on averages, these checks apply to the averages. PR #1817.
 * Custom `get_predict()` methods may omit `rowid` for one prediction per input row in order. For reordered, subset, or expanded predictions, return each input position in `rowid`. The engine no longer adds identifiers to the model data or passes its internal `mfx` object. See the [extension guide](https://marginaleffects.com/bonus/extensions.html). PR #1817.
@@ -15,6 +18,13 @@ Breaking changes:
 
 New features:
 
+* New `type = "choice"` for `survival::clogit()` models returns the conditional
+  choice probability: the softmax of the linear predictor within each stratum.
+  This is now the default `type` for `clogit`. Unlike `type = "expected"`, it
+  remains a proper probability on counterfactual grids, and it fixes the "Time
+  and status are different lengths" error raised whenever the prediction grid
+  did not have exactly as many rows as the fitted data. Thanks to @hjuerges for
+  report #1738 and to @csthiago for the earlier report #395.
 * Models can use `rowid` as a predictor. Unit-level results keep the observation identifier in `rowid` and display the predictor as `rowid_predictor` (with a numeric suffix if needed). Use the original name in `variables` and `by`. Factor padding no longer appears in `components(x, "newdata")`. PR #1817.
 * `comparisons()` accepts `"minmax"` for logical predictors, comparing TRUE to FALSE. PR #1817.
 * Support for `sdmTMB::sdmTMB()` models. Predictions exclude the random fields and random intercepts by default; use `re_form = "all"` or `re_form_iid = "all"` to include them. Delta, hurdle, and smoother models are not supported. Thanks to @sschooler for report #1136 and to @M-Colley for PR #1801.
