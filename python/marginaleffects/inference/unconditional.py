@@ -22,17 +22,12 @@ from dataclasses import dataclass
 import numpy as np
 import polars as pl
 
-SUPPORTED_TYPES = ("HC0", "HC1")
+from ..comparison_registry import comparison_influence
+from ..planning import apply_plan_aggregation, evaluate_comparison
+from .jacobian import compute_plan_jacobian
+from .stage import hypothesis_jacobian
 
-# Scalar contrasts with exact empirical influence functions. Everything else
-# scalar falls back to delete-one jackknife pseudo-values.
-KNOWN_SCALAR_KEYS = (
-    "differenceavg",
-    "ratioavg",
-    "lnratioavg",
-    "lnoravg",
-    "liftavg",
-)
+SUPPORTED_TYPES = ("HC0", "HC1")
 
 
 @dataclass(frozen=True)
@@ -173,7 +168,9 @@ def beta_influence(model):
     the scores and cancels. The bread ignores any robust `cov_type` the model
     was fit with (see `_nonrobust_vcov`).
     """
-    params = np.asarray(model.get_coef(), dtype=float).reshape(-1)
+    # Multinomial coefficients are a matrix with one column per outcome level.
+    # Scores, covariance, and Jacobian all stack its columns.
+    params = np.asarray(model.get_coef(), dtype=float).reshape(-1, order="F")
     if not np.isfinite(params).all():
         raise ValueError(
             "`vcov=vcovUnconditional()` does not support models with aliased "
@@ -206,90 +203,6 @@ def _rowsum(values, group, n):
     return out
 
 
-# Slope averages are (weighted) means of unit-level slopes; their influence is
-# exact. Issue #1803: the delete-one fallback renormalized by the remaining
-# weight, which is wrong with unequal weights.
-MEAN_SLOPE_KEYS = ("dydxavg", "eyexavg", "eydxavg", "dyexavg", "expdydxavg")
-
-
-def _unit_slopes(base, h, lw, eps, x, y):
-    delta = h - lw
-    if base == "expdydxavg":
-        return (np.exp(h) - np.exp(lw)) / eps
-    if base == "dydxavg":
-        return delta / eps
-    if x is None and base in ("eyexavg", "dyexavg"):
-        return None
-    if y is None and base in ("eyexavg", "eydxavg"):
-        return None
-    if base == "eyexavg":
-        return delta / eps * (x / y)
-    if base == "eydxavg":
-        return (delta / eps) / y
-    return delta / eps * x  # dyexavg
-
-
-def _known_scalar_phi(group, hi, lo, rowid, n, y=None, eps=None):
-    """Exact empirical influence for a built-in scalar average, else None."""
-    key = group.fun_key
-    if key is None:
-        return None
-    weighted = key.endswith("wts")
-    base = key.removesuffix("wts") if weighted else key
-    if base not in KNOWN_SCALAR_KEYS and base not in MEAN_SLOPE_KEYS:
-        return None
-
-    idx = np.asarray(group.idx, dtype=int)
-    h, lw = hi[idx], lo[idx]
-    rid = np.asarray(rowid, dtype=int)[idx]
-    w = np.ones(idx.size) if not weighted else np.asarray(group.w, dtype=float)
-    if w.size != idx.size or not np.isfinite(w).all() or w.sum() == 0:
-        return None
-
-    if base in MEAN_SLOPE_KEYS:
-        if eps is None:
-            return None
-        x = None if group.x is None else np.asarray(group.x, dtype=float)
-        yi = None if y is None else np.asarray(y, dtype=float)[idx]
-        u = _unit_slopes(base, h, lw, np.asarray(eps, dtype=float), x, yi)
-        if u is None:
-            return None
-        u = np.asarray(u, dtype=float).reshape(-1)
-        if u.size != idx.size or not np.isfinite(u).all():
-            return None
-        unit = u - (w * u).sum() / w.sum()
-        return _rowsum(n * w / w.sum() * unit, rid, n)
-
-    mean_hi = float((w * h).sum() / w.sum())
-    mean_lo = float((w * lw).sum() / w.sum())
-
-    if base == "differenceavg":
-        unit = (h - lw) - (mean_hi - mean_lo)
-    elif base == "ratioavg":
-        if mean_lo == 0:
-            return None
-        unit = (h - mean_hi) / mean_lo - mean_hi * (lw - mean_lo) / mean_lo**2
-    elif base == "lnratioavg":
-        ratio = mean_hi / mean_lo if mean_lo != 0 else np.nan
-        if not np.isfinite(ratio) or ratio <= 0 or mean_hi == 0:
-            return None
-        unit = (h - mean_hi) / mean_hi - (lw - mean_lo) / mean_lo
-    elif base == "lnoravg":
-        if not (0 < mean_hi < 1 and 0 < mean_lo < 1):
-            return None
-        unit = (h - mean_hi) / (mean_hi * (1 - mean_hi)) - (lw - mean_lo) / (
-            mean_lo * (1 - mean_lo)
-        )
-    else:  # liftavg
-        if mean_lo == 0:
-            return None
-        unit = (h - mean_hi) / mean_lo - mean_hi * (lw - mean_lo) / mean_lo**2
-
-    # For equal weights this multiplier is n/ng, matching 1/P(V = v) in the
-    # subgroup influence function; with sampling weights it is n*w_i/sum(w).
-    return _rowsum(n * w / w.sum() * unit, rid, n)
-
-
 def _check_row_local(group):
     """Reject custom comparisons that return one value per row.
 
@@ -308,32 +221,19 @@ def _check_row_local(group):
     )
 
 
-def _jackknife_scalar_phi(group, hi, lo, y, eps, rowid, n):
+def _jackknife_influence(group, hi, lo, y):
     """Delete-one pseudo-values for a scalar comparison with no closed form.
 
     Exact for group means and a first-order approximation otherwise, which is
-    the only generic option for a user-supplied callable.
+    the only generic option for a user-supplied callable. As for built-in
+    comparisons, each value includes the row's share of the group.
     """
-    idx = np.asarray(group.idx, dtype=int)
-    ng = idx.size
-    out = np.zeros(n, dtype=float)
+    ng = hi.size
     if ng <= 1:
-        return out
-
-    x = None if group.x is None else np.asarray(group.x)
-    w = None if group.w is None else np.asarray(group.w, dtype=float)
+        return np.zeros(ng)
     theta_minus = np.empty(ng, dtype=float)
     for j in range(ng):
-        keep = np.arange(ng) != j
-        value = group.fun(
-            hi=pl.Series("predicted_hi", hi[idx][keep]),
-            lo=pl.Series("predicted_lo", lo[idx][keep]),
-            eps=eps,
-            x=None if x is None else pl.Series("x", x[keep]),
-            y=None if y is None else pl.Series("predicted", y[idx][keep]),
-            w=None if w is None else pl.Series("w", w[keep]),
-        )
-        value = np.asarray(value, dtype=float).reshape(-1)
+        value = evaluate_comparison(group, hi, lo, y, keep=np.arange(ng) != j)
         if value.size != 1 or not np.isfinite(value[0]):
             raise ValueError(
                 "`vcov=vcovUnconditional()` could not linearize a scalar "
@@ -344,9 +244,43 @@ def _jackknife_scalar_phi(group, hi, lo, y, eps, rowid, n):
     # Centre at the mean delete-one estimate: for a nonlinear statistic the
     # full-sample estimate need not equal that mean, and centring there would
     # leave influence values that do not sum to zero.
-    centre = theta_minus.mean()
-    rid = np.asarray(rowid, dtype=int)[idx]
-    return _rowsum((n / ng) * (ng - 1) * (centre - theta_minus), rid, n)
+    return (ng - 1) / ng * (theta_minus.mean() - theta_minus)
+
+
+def _base_influence(plan, rowid, n):
+    """Estimates at fixed coefficients, the observation behind each of them,
+    and the influence of those which already average several rows.
+
+    Unit-level estimates are linearized later by the aggregation stage. Scalar
+    comparisons have already collapsed several rows, so their influence must be
+    built here while the rows are still known. It is ``None`` when there are
+    none, rather than a large matrix of zeros.
+    """
+    if plan.groups is None:
+        return plan.baseline["pred"], rowid, None
+
+    hi, lo, y = (plan.baseline[k] for k in ("hi", "lo", "or"))
+    est = np.empty(plan.n_comp, dtype=float)
+    est_rowid = np.full(plan.n_comp, -1, dtype=int)
+    phi = None
+    for group in plan.groups:
+        idx = group.idx
+        h, lw, yi = hi[idx], lo[idx], y[idx] if group.uses_y else None
+        value = evaluate_comparison(group, h, lw, yi)
+        est[group.out_idx] = value
+        if not (group.scalar and idx.size > 1):
+            _check_row_local(group)
+            est_rowid[group.out_idx] = rowid[idx]
+            continue
+        unit = comparison_influence(
+            group.fun_key, h, lw, eps=group.eps, x=group.x, y=yi, w=group.w
+        )
+        if unit is None:
+            unit = _jackknife_influence(group, h, lw, yi)
+        if phi is None:
+            phi = np.zeros((n, plan.n_comp), dtype=float)
+        phi[:, group.out_idx[0]] = _rowsum(n * unit, rowid[idx], n)
+    return est, est_rowid, phi
 
 
 def _aggregate_phi(agg, base_est, rowid, n, base_phi):
@@ -360,7 +294,6 @@ def _aggregate_phi(agg, base_est, rowid, n, base_phi):
         return base_phi
 
     out = np.zeros((n, agg.n), dtype=float)
-    rowid = np.asarray(rowid)
     for block in agg.blocks:
         e = base_est[block.idx]
         rid = rowid[block.idx]
@@ -371,33 +304,34 @@ def _aggregate_phi(agg, base_est, rowid, n, base_phi):
             if not ok.any():
                 continue
             # theta and alpha replay the displayed (possibly weighted) mean.
-            theta = float((ej[ok] * wj[ok]).sum() / wj[ok].sum())
-            alpha = np.zeros(ej.shape, dtype=float)
-            alpha[ok] = wj[ok] / wj[ok].sum()
-            out[:, col] += base_phi[:, idx] @ alpha
-
-            ok_rowid = ok & (rj >= 0)
-            if ok_rowid.any():
-                contrib = n * wj[ok_rowid] / wj[ok].sum() * (ej[ok_rowid] - theta)
-                out[:, col] += _rowsum(contrib, rj[ok_rowid], n)
-
-    return np.nan_to_num(out, nan=0.0)
+            alpha = np.where(ok, wj, 0.0) / wj[ok].sum()
+            theta = float(ej[ok] @ alpha[ok])
+            if base_phi is not None:
+                out[:, col] += base_phi[:, idx] @ alpha
+            direct = ok & (rj >= 0)
+            if direct.any():
+                contrib = n * alpha[direct] * (ej[direct] - theta)
+                out[:, col] += _rowsum(contrib, rj[direct], n)
+    return out
 
 
-def _hypothesis_phi(phi, plan, theta):
-    """Delta method through a post-aggregation hypothesis: IF(h) = H IF."""
+def empirical_influence(plan, rowid, n):
+    """Influence of the covariate distribution on the displayed estimates."""
+    base_est, base_rowid, base_phi = _base_influence(plan, rowid, n)
+    phi = _aggregate_phi(plan.agg, base_est, base_rowid, n, base_phi)
     if plan.hyp is None:
         return phi
-    from .delta import get_jacobian
-
-    H = get_jacobian(plan.hyp.apply, np.asarray(theta, dtype=float))
-    if H.shape[1] != phi.shape[1]:
+    theta = base_est
+    if plan.agg is not None:
+        theta = apply_plan_aggregation(plan.agg, base_est)
+    # Delta method through the hypothesis: IF(h) = H' IF.
+    composed = hypothesis_jacobian(plan.hyp, phi.T, theta)
+    if composed is None:
         raise ValueError(
-            "`vcov=vcovUnconditional()` could not differentiate the hypothesis "
-            "stage: expected a Jacobian with "
-            f"{phi.shape[1]} columns, got {H.shape[1]}."
+            "`vcov=vcovUnconditional()` could not differentiate the `hypothesis` "
+            "function at the estimates."
         )
-    return phi @ H.T
+    return composed[0].T
 
 
 # --- validation ------------------------------------------------------------
@@ -443,10 +377,10 @@ def validate_model(model):
                 )
 
 
-def validate_target(plan, kind):
+def validate_target(plan):
     """Reject unit-level effects: the empirical influence is not identified."""
-    scalar_comparison = kind == "comparisons" and any(
-        group.scalar and np.asarray(group.idx).size > 1 for group in plan.groups
+    scalar_comparison = any(
+        group.scalar and group.idx.size > 1 for group in plan.groups or []
     )
     if plan.agg is not None or scalar_comparison:
         return
@@ -461,31 +395,6 @@ def validate_target(plan, kind):
         "aggregated effects. Use an `avg_*()` function, a `by` argument, or a "
         "scalar comparison."
     )
-
-
-IGNORED_MATCH_COLUMNS = (
-    "rowid",
-    "rowidcf",
-    "rowid_dedup",
-    "estimate",
-    "predicted",
-    "predicted_hi",
-    "predicted_lo",
-    "term",
-    "contrast",
-    "group",
-    "by",
-    "type",
-    "marginaleffects_comparison",
-)
-
-
-def _match_columns(source, modeldata):
-    return [
-        column
-        for column in source.columns
-        if column in modeldata.columns and column not in IGNORED_MATCH_COLUMNS
-    ]
 
 
 def _columns_agree(source, modeldata, common, candidate) -> bool:
@@ -567,45 +476,61 @@ def _match_source(source, modeldata, common):
     return out
 
 
-def resolve_rowid(plan, modeldata, n):
-    """Map each estimand row to the original model-data row it came from.
+def _match_columns(source, modeldata, overwritten=()):
+    """Columns which identify a row: shared, and not set to a chosen value."""
+    return [
+        x for x in source.columns if x in modeldata.columns and x not in overwritten
+    ]
 
-    A recorded `rowid` is only trusted once the evaluation row is shown to
-    actually hold that model-data row: `newdata` is sorted by the `by` columns
-    before its ids are assigned, so the id is a position in the sorted frame,
-    not in the model data. When it does not check out, the rows are matched on
-    their shared columns instead, and anything still unresolved is an error --
-    a wrong mapping would attribute influence to the wrong sampling unit.
+
+def resolve_model_rows(origin, modeldata):
+    """Map each evaluated row of `newdata` to the model-data row it came from.
+
+    A position is only trusted once the row is shown to hold the values of that
+    model-data row. Otherwise the rows are matched by value, and anything still
+    unresolved is an error: a wrong mapping would attribute influence to the
+    wrong sampling unit.
     """
-    source = plan.source
-    if source is None:
-        raise ValueError(
-            "`vcov=vcovUnconditional()` requires effects evaluated over "
-            "original model-data rows."
-        )
-    common = _match_columns(source, modeldata)
+    data, positions = origin.data, origin.positions
 
-    candidate = plan.rowid
-    if candidate is not None:
-        candidate = np.asarray(candidate)
-        if candidate.dtype.kind in "iu" and candidate.size == source.height:
-            candidate = candidate.astype(int)
-            in_range = (
-                candidate.size > 0 and candidate.min() >= 0 and candidate.max() < n
-            )
-            if in_range and _columns_agree(source, modeldata, common, candidate):
-                return candidate
-
-    matched = _match_source(source, modeldata, common)
-    if matched is not None:
-        return matched
+    if "rowidcf" in data.columns:
+        # Assigned values look like observed ones in a counterfactual grid, so
+        # its rows are never matched by value. Only a grid which recorded the
+        # data that it copies can identify them.
+        source = origin.counterfactual_source
+        ids = data["rowidcf"]
+        if source is not None and ids.dtype.is_integer() and ids.null_count() == 0:
+            ids = ids.to_numpy().astype(int)
+            if ids.size and ids.min() >= 0 and ids.max() < source.height:
+                common = _match_columns(data, source, origin.overwritten)
+                if _columns_agree(data, source, common, ids):
+                    found = _model_positions(
+                        source, np.arange(source.height), modeldata
+                    )
+                    if found is not None:
+                        return found[ids]
+    else:
+        found = _model_positions(data, positions, modeldata)
+        if found is not None:
+            return found
 
     raise ValueError(
-        "`vcov=vcovUnconditional()` requires effects evaluated over original "
-        "model-data rows, a subset of original rows with valid row IDs, or a "
-        "full counterfactual grid that preserves `rowidcf`. Synthetic grids "
-        'such as `newdata="mean"` are not supported.'
+        "`vcov=vcovUnconditional()` requires each row of `newdata` to identify a "
+        "unique row of the original model data: use original model-data rows, a "
+        "subset of them, or a counterfactual grid built from them by "
+        "`datagrid(model=model, ...)` (which carries its row IDs). Otherwise, rows "
+        "are matched by value: supply full rows (including the response) when "
+        'units share predictor values. Synthetic grids such as `newdata="mean"` '
+        "are not supported."
     )
+
+
+def _model_positions(data, positions, modeldata):
+    common = _match_columns(data, modeldata)
+    in_range = positions.size > 0 and positions.max() < modeldata.height
+    if common and in_range and _columns_agree(data, modeldata, common, positions):
+        return positions
+    return _match_source(data, modeldata, common)
 
 
 def resolve_cluster(request, modeldata, n):
@@ -674,122 +599,24 @@ def unconditional_vcov(Phi, request, n, k, cluster):
 # --- entry point -----------------------------------------------------------
 
 
-def _prediction_empirical(plan, model, rowid, n):
-    from ..planning import prediction_plan_predict
+def unconditional_result(*, plan, model, request, origin, estimate, eps_vcov=None):
+    """Jacobian and unconditional covariance of a plan's estimates.
 
-    estimate = prediction_plan_predict(plan, model, model.get_coef())
-    if plan.align is not None:
-        aligned = np.full(plan.align.shape[0], np.nan, dtype=float)
-        keep = plan.align >= 0
-        aligned[keep] = estimate[plan.align[keep]]
-        estimate = aligned
-    base_phi = np.zeros((n, estimate.shape[0]), dtype=float)
-    return estimate, base_phi
-
-
-def _comparison_empirical(plan, model, rowid, n):
-    """Comparison estimates at fixed beta, with per-estimand influence.
-
-    Vector-valued comparisons stay at the unit level and are linearized later
-    by the aggregation stage. Scalar comparisons have already collapsed several
-    rows, so their influence must be built here while the rows are still known.
-    """
-    from ..planning import comparison_plan_predict
-
-    hi, lo, y = comparison_plan_predict(plan, model, model.get_coef())
-
-    def align(values):
-        if values is None or plan.align is None:
-            return values
-        out = np.full(plan.align.shape[0], np.nan, dtype=float)
-        keep = plan.align >= 0
-        out[keep] = values[plan.align[keep]]
-        return out
-
-    hi, lo, y = align(hi), align(lo), align(y)
-
-    est = np.zeros(plan.n_comp, dtype=float)
-    est_rowid = np.full(plan.n_comp, -1, dtype=int)
-    phi = np.zeros((n, plan.n_comp), dtype=float)
-
-    from ..planning.core import _builtin_comparison, group_eps
-
-    for group in plan.groups:
-        idx = np.asarray(group.idx, dtype=int)
-        yi = None if y is None else y[idx]
-        eps = group_eps(plan, group)
-        value = None
-        if group.fun_key is not None:
-            value = _builtin_comparison(
-                group.fun_key, hi[idx], lo[idx], eps, group.x, yi, group.w
-            )
-        if value is None:
-            value = group.fun(
-                hi=pl.Series("predicted_hi", hi[idx]),
-                lo=pl.Series("predicted_lo", lo[idx]),
-                eps=eps,
-                x=None if group.x is None else pl.Series("x", group.x),
-                y=None if yi is None else pl.Series("predicted", yi),
-                w=None if group.w is None else pl.Series("w", group.w),
-            )
-        value = np.asarray(value, dtype=float).reshape(-1)
-        est[group.out_idx] = value
-
-        if value.size == idx.size:
-            _check_row_local(group)
-            est_rowid[group.out_idx] = np.asarray(rowid, dtype=int)[idx]
-        elif value.size == 1 and idx.size > 1:
-            if not np.isfinite(value[0]):
-                raise ValueError(
-                    "`vcov=vcovUnconditional()` requires scalar comparison "
-                    "functions to return a finite value."
-                )
-            column = _known_scalar_phi(group, hi, lo, rowid, n, y=y, eps=eps)
-            if column is None:
-                column = _jackknife_scalar_phi(group, hi, lo, y, eps, rowid, n)
-            phi[:, group.out_idx[0]] = column
-
-    return est, est_rowid, phi
-
-
-def unconditional_std_error(*, plan, model, kind, request, newdata, J, estimate):
-    """Standard errors and covariance from the combined influence function.
-
-    `J` is the derivative of the displayed estimand with respect to the model
-    coefficients -- the same matrix the delta method uses. What differs is what
-    it is combined with: the empirical influence of averaging over the observed
+    The Jacobian is the one which the delta method uses. What differs is what it
+    is combined with: the empirical influence of averaging over the observed
     covariates, added *before* the cross-product so their covariance survives.
     """
     request = as_unconditional(request)
+    # Validate before the Jacobian: an unsupported model should be reported as
+    # such, not as whatever the derivative machinery trips over first.
     validate_model(model)
-    validate_target(plan, kind)
-
+    validate_target(plan)
     modeldata = model.get_modeldata()
     n = modeldata.height
-    rowid = resolve_rowid(plan, modeldata, n)
+    rowid = resolve_model_rows(origin, modeldata)[origin.rows[plan.source_rows]]
 
-    if kind == "predictions":
-        base_est, base_phi = _prediction_empirical(plan, model, rowid, n)
-        base_rowid = rowid
-    else:
-        base_est, base_rowid, base_phi = _comparison_empirical(plan, model, rowid, n)
-
-    empirical = _aggregate_phi(plan.agg_blocks, base_est, base_rowid, n, base_phi)
-    if plan.agg_blocks is not None:
-        from ..planning import apply_plan_aggregation
-
-        theta = apply_plan_aggregation(plan.agg_blocks, base_est)
-    else:
-        theta = base_est
-    empirical = _hypothesis_phi(empirical, plan, theta)
-
-    J = np.asarray(J, dtype=float)
-    if empirical.shape[1] != J.shape[0]:
-        raise ValueError(
-            "Internal error: the empirical unconditional influence has "
-            f"{empirical.shape[1]} columns, but the Jacobian has {J.shape[0]} rows."
-        )
-
+    found = compute_plan_jacobian(plan, model, estimate, eps_vcov)
+    empirical = empirical_influence(plan, rowid, n)
     beta_dot, score_dimension = beta_influence(model)
     if beta_dot.shape[0] != n:
         raise ValueError(
@@ -798,76 +625,8 @@ def unconditional_std_error(*, plan, model, kind, request, newdata, J, estimate)
 
     # Sum before squaring: expanding this square keeps the two cross-covariance
     # terms that a component-wise variance would drop.
-    Phi = empirical + beta_dot @ J.T
+    Phi = empirical + beta_dot @ found.jacobian.T
     cluster = resolve_cluster(request, modeldata, n)
     V = unconditional_vcov(Phi, request, n, score_dimension, cluster)
-
-    se = np.sqrt(np.diag(V))
-    se = np.where(se == 0, np.nan, se)
-    if se.shape[0] != np.asarray(estimate).reshape(-1).shape[0]:
-        raise ValueError(
-            "Internal error: the unconditional covariance has "
-            f"{se.shape[0]} rows but there are "
-            f"{np.asarray(estimate).reshape(-1).shape[0]} estimates."
-        )
-    return se, V
-
-
-def plan_jacobian(plan, model, kind, estimate, eps_vcov=None):
-    """Derivative of the displayed estimand with respect to the coefficients.
-
-    The unconditional path needs the Jacobian itself, not delta-method errors
-    built from it, so `analytic_try` is asked for one against an identity
-    covariance; only its `jacobian` is kept.
-    """
-    from .analytic import analytic_try
-    from .delta import get_jacobian
-
-    estimate = np.asarray(estimate, dtype=float).reshape(-1)
-    if eps_vcov is None:
-        k = np.asarray(model.get_coef(), dtype=float).reshape(-1).size
-        found = analytic_try(
-            plan=plan, model=model, V=np.eye(k), estimate=estimate, kind=kind
-        )
-        if found is not None:
-            return found.jacobian, found.method
-
-    if kind == "predictions":
-        from ..planning import prediction_plan_apply, prediction_plan_predict
-
-        def replay(beta):
-            return prediction_plan_apply(
-                plan, prediction_plan_predict(plan, model, beta)
-            )
-    else:
-        from ..planning import comparison_plan_apply, comparison_plan_predict
-
-        def replay(beta):
-            hi, lo, y = comparison_plan_predict(plan, model, beta)
-            return comparison_plan_apply(plan, hi, lo, y)
-
-    return get_jacobian(replay, model.get_coef(), eps_vcov), "finite_difference"
-
-
-def unconditional_result(*, plan, model, kind, request, newdata, out, eps_vcov=None):
-    """Attach unconditional standard errors to an estimand table."""
-    request = as_unconditional(request)
-    # Validate before the Jacobian: an unsupported model should be reported as
-    # such, not as whatever the derivative machinery trips over first.
-    validate_model(model)
-    validate_target(plan, kind)
-
-    estimate = out["estimate"].to_numpy()
-    J, method = plan_jacobian(plan, model, kind, estimate, eps_vcov)
-    se, V = unconditional_std_error(
-        plan=plan,
-        model=model,
-        kind=kind,
-        request=request,
-        newdata=newdata,
-        J=J,
-        estimate=estimate,
-    )
-    out = out.with_columns(pl.Series(se).alias("std_error"))
     label = "unconditional" if request.cluster is None else "unconditional_clustered"
-    return out, J, f"{label}+{method}", V
+    return found.jacobian, f"{label}+{found.method}", V

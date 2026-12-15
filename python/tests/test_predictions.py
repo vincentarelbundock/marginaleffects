@@ -116,12 +116,13 @@ def test_issue161():
     assert p.shape[0] == 192
 
     # avg_predictions(variables=)
-    p1 = avg_predictions(mod)
     p2 = avg_predictions(mod, variables="cyl")
     p3 = predictions(mod, variables="cyl")
-    assert p2["estimate"][0] != p1["estimate"][0]
-    # Use approximate equality for floating point comparison
-    assert p2["estimate"][0] == pytest.approx(p3["estimate"].mean())
+    assert p2["cyl"].to_list() == [4, 6, 8]
+    expected = p3.group_by("cyl").agg(pl.col("estimate").mean()).sort("cyl")
+    assert p2["estimate"].to_list() == pytest.approx(expected["estimate"].to_list())
+    p4 = predictions(mod, variables="cyl", by=True)
+    assert p4["estimate"].to_list() == pytest.approx([p3["estimate"].mean()])
 
 
 def test_issue83():

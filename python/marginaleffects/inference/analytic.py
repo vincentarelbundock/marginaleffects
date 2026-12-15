@@ -1,27 +1,26 @@
-"""Stage-composed analytic Jacobians for model-matrix predictions."""
+"""Exact Jacobians of the stages between coefficients and estimates.
+
+The expensive stage maps coefficients to predictions: it is the only one which
+touches the model and the full data. When the design matrix and link function
+are known, that stage and every built-in comparison have exact derivatives, and
+the Jacobian of the estimates is the product of the Jacobians of the stages.
+"""
 
 from dataclasses import dataclass
 
 import numpy as np
 
-from ..planning import (
-    comparison_plan_apply_stages,
-    compile_agg_blocks,
-    group_eps,
-    plan_values_allclose,
-    prediction_plan_apply_stages,
-)
-from .delta import get_se
-from .gradients import EXACT_COMPARISON_KEYS, comparison_gradient_exact
-
-STAGE_PROBE_MAX_DIM = 500
+from ..comparison_registry import COMPARISONS, comparison_gradient
+from ..planning import plan_apply, plan_values_allclose
+from .stage import hypothesis_jacobian
 
 
 @dataclass(frozen=True)
-class AnalyticResult:
-    std_error: np.ndarray
+class JacobianResult:
+    """A Jacobian with one row per estimate, and how it was obtained."""
+
     jacobian: np.ndarray
-    method: str = "analytic"
+    method: str
 
 
 def _model_stage(model, value, n_pred):
@@ -67,15 +66,6 @@ def _model_stage(model, value, n_pred):
     return X, pred, deriv
 
 
-def _align_rows(value, align):
-    if align is None:
-        return value
-    align = np.asarray(align, dtype=int)
-    if np.any(align < 0):
-        return None
-    return value[align]
-
-
 def _aggregate_rows(X, agg):
     """Apply the recorded aggregation stage to a matrix of Jacobian rows.
 
@@ -83,7 +73,6 @@ def _aggregate_rows(X, agg):
     the weight matrix its estimate replay uses. Blocks of equal-length groups
     contract in one einsum instead of a Python loop per output row.
     """
-    agg = compile_agg_blocks(agg)
     if agg is None:
         return X
     out = np.zeros((agg.n, X.shape[1]), dtype=float)
@@ -103,151 +92,78 @@ def _aggregate_rows(X, agg):
     return out
 
 
-def _try_stage(f, x):
-    try:
-        out = np.asarray(f(x), dtype=float).reshape(-1)
-    except Exception:  # noqa: BLE001 -- arbitrary hypothesis callables fail closed
-        return None
-    return out if np.isfinite(out).all() else None
-
-
-def stage_jacobian_dense(f, x, step_scale=1.0):
-    """Differentiate cheap downstream arithmetic without re-running the model."""
-    x = np.asarray(x, dtype=float).reshape(-1)
-    if x.size == 0 or x.size > STAGE_PROBE_MAX_DIM or not np.isfinite(x).all():
-        return None
-    base = _try_stage(f, x)
-    if base is None:
-        return None
-    step = np.maximum(np.abs(x), 1.0) * np.finfo(float).eps ** (1 / 3) * step_scale
-    out = np.empty((base.size, x.size), dtype=float)
-    for j in range(x.size):
-        hi, lo = x.copy(), x.copy()
-        hi[j] += step[j]
-        lo[j] -= step[j]
-        fhi, flo = _try_stage(f, hi), _try_stage(f, lo)
-        if (
-            fhi is None
-            or flo is None
-            or fhi.shape != base.shape
-            or flo.shape != base.shape
-        ):
-            return None
-        out[:, j] = (fhi - flo) / (2 * step[j])
-    return out if np.isfinite(out).all() else None
-
-
-def _apply_hypothesis(J, hyp, estimate_pre):
-    if hyp is None:
-        return J, False
-    if hyp.kind == "matrix" and hyp.H is not None:
-        H = np.asarray(hyp.H, dtype=float)
-        if H.ndim == 2 and H.shape[0] == J.shape[0] and np.isfinite(H).all():
-            return H.T @ J, False
-        return None
-    if not callable(hyp.apply) or len(estimate_pre) != J.shape[0]:
-        return None
-    G = stage_jacobian_dense(hyp.apply, estimate_pre)
-    return None if G is None or G.shape[1] != J.shape[0] else (G @ J, True)
-
-
-def _compose_downstream(J, plan, replay_stages):
-    """Aggregate, apply the hypothesis stage, and check the final Jacobian.
-
-    ``replay_stages()`` replays the plan's post-model stages and is evaluated
-    only once aggregation succeeds.
-    """
-    if plan.agg is not None:
-        J = _aggregate_rows(J, plan.agg_blocks or plan.agg)
-        if J is None:
-            return None
-    replay = replay_stages()
-    composed = _apply_hypothesis(J, plan.hyp, replay.pre)
-    if composed is None:
-        return None
-    J, numerical_stage = composed
-    if not np.isfinite(J).all():
-        return None
-    return J, replay.post, numerical_stage
-
-
-def _prediction_jacobian(plan, model):
-    stage = _model_stage(model, plan.exog, plan.n_pred)
-    if stage is None or plan.has_na:
+def _predictions_stage(plan, model):
+    """Predictions at the fitted coefficients, and their Jacobian rows."""
+    stage = _model_stage(model, plan.inputs["pred"], plan.n_pred)
+    if stage is None:
         return None
     X, pred, deriv = stage
     J = X if deriv is None else X * deriv[:, None]
-    J = _align_rows(J, plan.align)
-    if J is None:
-        return None
-    return _compose_downstream(
-        J, plan, lambda: prediction_plan_apply_stages(plan, pred)
-    )
+    if plan.align is not None:
+        J, pred = J[plan.align], pred[plan.align]
+    return {"pred": pred}, J
 
 
-def _comparison_jacobian(plan, model):
-    if plan.has_na or any(
-        group.uses_y or group.fun_key not in EXACT_COMPARISON_KEYS
-        for group in plan.groups
-    ):
-        return None
-    hi_stage = _model_stage(model, plan.exog_hi, plan.n_pred)
-    lo_stage = _model_stage(model, plan.exog_lo, plan.n_pred)
-    if hi_stage is None or lo_stage is None:
-        return None
-    X_hi, raw_hi, d_hi = hi_stage
-    X_lo, raw_lo, d_lo = lo_stage
-    X_hi, X_lo = _align_rows(X_hi, plan.align), _align_rows(X_lo, plan.align)
-    hi, lo = _align_rows(raw_hi, plan.align), _align_rows(raw_lo, plan.align)
-    d_hi = None if d_hi is None else _align_rows(d_hi, plan.align)
-    d_lo = None if d_lo is None else _align_rows(d_lo, plan.align)
-    if any(value is None for value in (X_hi, X_lo, hi, lo)):
-        return None
-
-    beta = np.asarray(model.get_coef(), dtype=float).reshape(-1)
-    J = np.empty((plan.n_comp, beta.size), dtype=float)
+def _comparisons_stage(plan, model):
+    """Predictions at the fitted coefficients, and Jacobian rows of comparisons."""
     for group in plan.groups:
-        idx = np.asarray(group.idx, dtype=int)
-        gradients = comparison_gradient_exact(
+        spec = COMPARISONS.get(group.fun_key)
+        if spec is None or spec.family.gradient is None:
+            return None
+    pred, design, deriv = {}, {}, {}
+    for side in ("hi", "lo"):
+        stage = _model_stage(model, plan.inputs[side], plan.n_pred)
+        if stage is None:
+            return None
+        if plan.align is not None:
+            stage = [None if v is None else v[plan.align] for v in stage]
+        design[side], pred[side], deriv[side] = stage
+
+    J = np.empty((plan.n_comp, design["hi"].shape[1]), dtype=float)
+    for group in plan.groups:
+        idx = group.idx
+        gradient = comparison_gradient(
             group.fun_key,
-            hi[idx],
-            lo[idx],
-            eps=group_eps(plan, group),
+            pred["hi"][idx],
+            pred["lo"][idx],
+            eps=group.eps,
             x=group.x,
             w=group.w,
         )
-        if gradients is None:
+        if gradient is None:
             return None
-        grad_hi, grad_lo = gradients
-        if d_hi is not None:
-            grad_hi = grad_hi * d_hi[idx]
-        if d_lo is not None:
-            grad_lo = grad_lo * d_lo[idx]
-        if group.scalar:
-            value = grad_hi @ X_hi[idx] + grad_lo @ X_lo[idx]
-        else:
-            value = X_hi[idx] * grad_hi[:, None] + X_lo[idx] * grad_lo[:, None]
-        J[group.out_idx] = np.asarray(value).reshape(-1, beta.size)
-
-    return _compose_downstream(
-        J, plan, lambda: comparison_plan_apply_stages(plan, raw_hi, raw_lo)
-    )
+        rows = 0.0
+        for side, grad in zip(("hi", "lo"), gradient):
+            if deriv[side] is not None:
+                grad = grad * deriv[side][idx]
+            X = design[side][idx]
+            averaged = COMPARISONS[group.fun_key].averaged
+            rows = rows + (grad @ X if averaged else X * grad[:, None])
+        J[group.out_idx] = rows
+    return pred, J
 
 
-def analytic_try(plan, model, V, estimate, kind):
-    """Compose exact upstream stages with cheap downstream derivatives."""
-    if plan is None or V is None:
-        return None
-    built = (
-        _prediction_jacobian(plan, model)
-        if kind == "predictions"
-        else _comparison_jacobian(plan, model)
-    )
+def analytic_jacobian(plan, model, estimate) -> JacobianResult | None:
+    """Compose exact upstream stages with the derivative of the hypothesis.
+
+    Fails closed: ``None`` unless replaying the plan from the design matrix
+    reproduces the displayed estimates, which shows that the differentiated
+    function is the one that was evaluated.
+    """
+    build = _predictions_stage if plan.groups is None else _comparisons_stage
+    built = build(plan, model)
     if built is None:
         return None
-    J, replay, numerical_stage = built
-    estimate = np.asarray(estimate, dtype=float).reshape(-1)
-    if J.shape[0] != estimate.size or not plan_values_allclose(replay, estimate):
+    pred, J = built
+    J = _aggregate_rows(J, plan.agg)
+    if J is None:
         return None
-    method = "analytic+numeric_stage" if numerical_stage else "analytic"
-    return AnalyticResult(std_error=get_se(J, V), jacobian=J, method=method)
+    replay = plan_apply(plan, pred)
+    if not plan_values_allclose(replay.post, np.asarray(estimate).reshape(-1)):
+        return None
+    composed = hypothesis_jacobian(plan.hyp, J, replay.pre)
+    if composed is None:
+        return None
+    J, numeric_stage = composed
+    method = "analytic+numeric_stage" if numeric_stage else "analytic"
+    return JacobianResult(J, method) if np.isfinite(J).all() else None

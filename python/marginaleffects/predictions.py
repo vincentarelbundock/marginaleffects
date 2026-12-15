@@ -1,145 +1,122 @@
+from dataclasses import replace
+
 import numpy as np
 import polars as pl
 
-from .by import get_by_plan
 from .classes import MarginaleffectsResult
 from .docstrings import doc
-from .hypothesis_compile import hypothesis_compile
 from .inference import attach_standard_errors
-from .planning import (
-    PredictionPlan,
-    plan_values_allclose,
-    prediction_plan_apply,
-    prediction_plan_predict,
-)
+from .planning.build import EvaluationGrid, build_plan
 from .sanitize import handle_deprecated_hypotheses_argument
-from .sanitize.by import by_is_frame
 from .utils import call_avg, finalize_result, prepare_base_inputs
 
+_ROW = "marginaleffects__row"
 
-def _prepare_newdata(newdata, modeldata, variables):
-    if not variables:
-        return newdata, []
 
-    if isinstance(variables, str):
-        normalized = {variables: None}
-    elif isinstance(variables, list):
-        for v in variables:
-            if not isinstance(v, str):
-                raise TypeError("All entries in the `variables` list must be strings.")
-        normalized = {v: None for v in variables}
-    elif isinstance(variables, dict):
-        normalized = variables
-    else:
-        raise TypeError("`variables` argument must be a dictionary")
+def _fivenum(x):
+    """Tukey's five numbers, as in R's `fivenum()`."""
+    x = np.sort(np.asarray(x, dtype=float))
+    n = len(x)
+    hinge = ((n + 3) // 2) / 2
+    depth = np.array([1, hinge, (n + 1) / 2, n + 1 - hinge, n])
+    lower, upper = np.floor(depth).astype(int), np.ceil(depth).astype(int)
+    return (x[lower - 1] + x[upper - 1]) / 2
 
-    if "rowid" in newdata.columns and "rowidcf" not in newdata.columns:
-        newdata = newdata.rename({"rowid": "rowidcf"})
 
-    for variable, spec in normalized.items():
-        if callable(spec):
-            val = spec()
-        elif spec is None:
-            val = modeldata[variable].unique()
-        elif spec == "sd":
-            std = modeldata[variable].std()
-            mean = modeldata[variable].mean()
-            val = [mean - std / 2, mean + std / 2]
-        elif spec == "2sd":
-            std = modeldata[variable].std()
-            mean = modeldata[variable].mean()
-            val = [mean - std, mean + std]
-        elif spec == "iqr":
-            val = [
-                np.percentile(newdata[variable], 75),
-                np.percentile(newdata[variable], 25),
-            ]
-        elif spec == "minmax":
-            val = [np.max(newdata[variable]), np.min(newdata[variable])]
-        elif spec == "threenum":
-            std = modeldata[variable].std()
-            mean = modeldata[variable].mean()
-            val = [mean - std / 2, mean, mean + std / 2]
-        elif spec == "fivenum":
-            val = np.percentile(
-                modeldata[variable], [0, 25, 50, 75, 100], method="midpoint"
+_NUMERIC_SHORTCUTS = {
+    "iqr": lambda x: np.percentile(x, [25, 75]),
+    "minmax": lambda x: [x.min(), x.max()],
+    "sd": lambda x: [x.mean() - x.std() / 2, x.mean() + x.std() / 2],
+    "2sd": lambda x: [x.mean() - x.std(), x.mean() + x.std()],
+    "threenum": lambda x: [x.mean() - x.std(), x.mean(), x.mean() + x.std()],
+    "fivenum": _fivenum,
+}
+
+
+def _focal_values(model, modeldata, variable, spec):
+    """Values assigned to one of the ``variables``, as a list or series.
+
+    Defaults and shortcuts summarize the model data, not ``newdata``, so that the
+    grid does not depend on the rows over which predictions are averaged.
+    """
+    if variable not in modeldata.columns:
+        raise ValueError(f"There is no `{variable}` variable in the model data.")
+    observed = modeldata[variable].drop_nulls()
+    vartype = model.get_variable_type(variable) if spec is None else None
+    if callable(spec):
+        spec = spec(observed)
+    elif spec is None and vartype == "binary":
+        spec = [0, 1]
+    elif spec is None:
+        spec = observed.unique()
+        if vartype in ("numeric", "integer") and len(spec) > 5:
+            spec = "fivenum"
+
+    if isinstance(spec, str) and observed.dtype.is_numeric():
+        if spec not in _NUMERIC_SHORTCUTS:
+            raise ValueError(
+                f"`{variable}` is a numeric variable. The shortcuts supported by the "
+                f"`variables` argument are: {', '.join(_NUMERIC_SHORTCUTS)}."
             )
-        else:
-            val = spec
-
-        newdata = newdata.drop(variable)
-        newdata = newdata.join(pl.DataFrame({variable: val}), how="cross")
-        newdata = newdata.sort(variable)
-
-    if "rowidcf" in newdata.columns:
-        newdata = newdata.with_columns(
-            pl.Series(range(newdata.height), dtype=pl.Int32).alias("rowid")
-        )
-
-    return newdata, list(normalized.keys())
-
-
-def _predictions_build(model, exog, newdata, by, wts, hypothesis):
-    raw = model.get_predict(params=np.asarray(model.get_coef()), newdata=exog)
-    n_pred = raw.shape[0]
-    align = None
-
-    if raw.shape[0] == newdata.shape[0]:
-        cols = [x for x in newdata.columns if x not in raw.columns]
-        out = pl.concat([raw, newdata.select(cols)], how="horizontal_extend")
-
-    elif "group" in raw.columns:
-        raw = raw.with_columns(
-            pl.Series("_pred_row", range(raw.height), dtype=pl.Int32)
-        )
-        meta = newdata.join(raw.select("group").unique(), how="cross")
-        cols = [x for x in meta.columns if x in raw.columns]
-        out = meta.join(raw, on=cols, how="left")
-        align = out["_pred_row"].fill_null(-1).cast(pl.Int64).to_numpy()
-        out = out.drop("_pred_row")
-
-    else:
-        raise ValueError(
-            "Could not align predictions with `newdata`: "
-            f"the model returned {raw.shape[0]} prediction rows for "
-            f"{newdata.shape[0]} input rows and did not provide a `group` column."
-        )
-
-    aligned_baseline = out["estimate"].to_numpy()
-    has_na = np.isnan(np.asarray(aligned_baseline, dtype=float)).any()
-    # Which original model-data row each estimand row came from. Recorded
-    # before aggregation, which is where unconditional variance needs it.
-    rowid = out["rowid"].to_numpy() if "rowid" in out.columns else None
-    source = out
-
-    out, agg = get_by_plan(model, out, newdata=newdata, by=by, wts=wts)
-    if by_is_frame(by):
-        # The frame has done its work; downstream only sees the label column.
-        by = ["by"]
-    out, hyp = hypothesis_compile(out, hypothesis=hypothesis, by=by, newdata=newdata)
-    plan = PredictionPlan(
-        n_pred=n_pred,
-        exog=exog,
-        align=align,
-        has_na=bool(has_na),
-        agg=agg,
-        hyp=hyp,
-        n_out=out.height,
-        rowid=rowid,
-        source=source,
-    )
-
-    # Reuse the predictions already computed above. Re-predicting here doubled
-    # point-estimate work for every predictions() call.
-    replay = prediction_plan_apply(plan, raw["estimate"].to_numpy())
-    if not plan_values_allclose(
-        replay,
-        out["estimate"].to_numpy(),
+        spec = _NUMERIC_SHORTCUTS[spec](observed)
+    if isinstance(spec, str) or not isinstance(
+        spec, (list, tuple, range, np.ndarray, pl.Series)
     ):
-        raise RuntimeError(
-            "marginaleffects internal error: prediction plan baseline check failed"
-        )
-    return out, plan, by
+        spec = [spec]
+    spec = pl.Series(variable, list(spec)) if not isinstance(spec, pl.Series) else spec
+
+    if observed.dtype in (pl.String, pl.Categorical, pl.Enum):
+        levels = observed.cast(pl.String).unique().to_list()
+        if isinstance(observed.dtype, pl.Enum):
+            levels += observed.dtype.categories.to_list()
+        unknown = [str(x) for x in spec if str(x) not in levels]
+        if unknown:
+            raise ValueError(
+                f"These values of the `{variable}` variable are not in the model data: "
+                f"{', '.join(unknown)}. Shortcuts such as 'pairwise' are only supported "
+                "by the `variables` argument of `comparisons()`."
+            )
+        spec = spec.cast(observed.dtype)
+    return spec
+
+
+def _focal_variables(variables) -> dict:
+    """Normalize ``variables`` to a dictionary of names and requested values."""
+    if not variables:
+        return {}
+    if isinstance(variables, str):
+        return {variables: None}
+    if isinstance(variables, (list, tuple)):
+        if not all(isinstance(v, str) for v in variables):
+            raise TypeError("All entries in the `variables` list must be strings.")
+        return dict.fromkeys(variables)
+    if isinstance(variables, dict):
+        return variables
+    raise TypeError("`variables` must be a string, a list of strings, or a dictionary.")
+
+
+def _prepare_newdata(model, newdata, modeldata, variables):
+    """Assign values to the focal ``variables``, repeating each row."""
+    variables = _focal_variables(variables)
+    if not variables:
+        return newdata
+
+    origin = newdata.origin
+    newdata = newdata.with_columns(pl.Series(_ROW, np.arange(newdata.height)))
+    if "rowidcf" not in newdata.columns:
+        newdata = newdata.with_columns(pl.col(_ROW).alias("rowidcf"))
+
+    for variable, spec in variables.items():
+        values = _focal_values(model, modeldata, variable, spec).alias(variable)
+        newdata = newdata.drop(variable, strict=False)
+        newdata = newdata.join(values.to_frame(), how="cross")
+    newdata = newdata.sort(list(variables), maintain_order=True)
+
+    rows = newdata[_ROW].to_numpy()
+    newdata = newdata.drop(_ROW)
+    newdata.datagrid_explicit = list(variables)
+    newdata.origin = replace(origin, rows=origin.rows[rows])
+    return newdata
 
 
 @doc("""
@@ -199,6 +176,10 @@ predictions(mod, by = "village")
 
 avg_predictions(mod, by = "village")
 
+avg_predictions(mod, variables = "incentive")
+
+avg_predictions(mod, variables = {{"distance": [1, 2]}})
+
 predictions(mod, hypothesis = 3)
 
 avg_predictions(mod, hypothesis = 3)
@@ -244,32 +225,18 @@ def predictions(
         hypothesis=hypothesis,
     )
 
-    newdata, datagrid = _prepare_newdata(newdata, modeldata, variables)
-    if datagrid:
-        newdata.datagrid_explicit = datagrid
-
-    exog = model.get_exog(newdata)
-
-    out, plan, by = _predictions_build(
-        model=model,
-        exog=exog,
-        newdata=newdata,
+    newdata = _prepare_newdata(model, newdata, modeldata, variables)
+    out, plan, by = build_plan(
+        model,
+        EvaluationGrid(inputs={"pred": model.get_exog(newdata)}, data=newdata),
         by=by,
         wts=wts,
         hypothesis=hypothesis,
+        newdata=newdata,
     )
 
-    out, J, jacobian_method = attach_standard_errors(
-        out,
-        plan=plan,
-        model=model,
-        V=V,
-        kind="predictions",
-        newdata=newdata,
-        eps_vcov=eps_vcov,
-        replay=lambda beta: prediction_plan_apply(
-            plan, prediction_plan_predict(plan, model, beta)
-        ),
+    out, inference = attach_standard_errors(
+        out, plan=plan, model=model, V=V, newdata=newdata, eps_vcov=eps_vcov
     )
 
     return finalize_result(
@@ -280,8 +247,7 @@ def predictions(
         equivalence=equivalence,
         newdata=newdata,
         conf_level=conf_level,
-        J=J,
-        jacobian_method=jacobian_method,
+        inference=inference,
         hypothesis_null=hypothesis_null,
     )
 
@@ -299,6 +265,9 @@ def avg_predictions(
     wts=None,
     **kwargs,
 ) -> MarginaleffectsResult:
+    # One average per value of the focal variables, unless `by` says otherwise.
+    if by is True and variables:
+        by = list(_focal_variables(variables))
     return call_avg(
         predictions,
         model=model,

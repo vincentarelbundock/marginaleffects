@@ -1,32 +1,43 @@
-"""Core estimation plan types and replay operations."""
+"""One estimation plan for predictions and comparisons.
+
+Every estimand is the same pipeline:
+
+    coefficients -> predictions -> comparison -> aggregation -> hypothesis
+
+A plan records that pipeline once, on the fitted coefficients. Point estimates,
+numerical derivatives, exact derivatives, and unconditional variance all read
+the same record, so they cannot drift apart. Predictions are the special case
+with a single grid and no comparison stage.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 import polars as pl
+
+from ..comparison_registry import comparison_value
 
 __all__ = [
     "AggBlock",
     "AggGroup",
     "AggPlan",
     "CompGroup",
-    "ComparisonPlan",
+    "EstimationPlan",
     "Hyp",
-    "PredictionPlan",
+    "PredictionLayout",
     "Stages",
     "apply_plan_aggregation",
-    "comparison_plan_apply",
-    "comparison_plan_apply_stages",
-    "comparison_plan_predict",
     "compile_agg_blocks",
+    "evaluate_comparison",
+    "plan_apply",
+    "plan_predict",
+    "plan_replay",
     "plan_values_allclose",
-    "prediction_plan_apply",
-    "prediction_plan_apply_stages",
-    "prediction_plan_predict",
+    "prediction_layout",
 ]
 
 
@@ -143,43 +154,57 @@ def apply_plan_aggregation(agg, est) -> np.ndarray:
     return out
 
 
-@dataclass
 class Hyp:
-    kind: str
-    apply: Callable[[np.ndarray], np.ndarray]
-    H: np.ndarray | None = None
-    # Affine hypotheses evaluate as `estimate @ H + offset`. The derivative
-    # is H alone -- it does not depend on the constant -- so recording the
-    # offset lets "b1 + 1e8 = 0" keep an exact Jacobian instead of
-    # differentiating through a constant that cancels the probe step.
-    offset: np.ndarray | float = 0.0
+    """A compiled hypothesis stage: a map of the estimates, and its derivative.
+
+    ``kind="matrix"`` marks an affine map, ``estimate @ H + offset``. Its
+    derivative is ``H`` alone, so a large constant ("b1 + 1e8 = 0") can never
+    cancel a numerical probe step. ``pullback(J)`` applies that derivative to a
+    matrix of Jacobian rows without forming ``H``, which would be dense for
+    contrasts such as deviations from the mean.
+    """
+
+    def __init__(self, kind, apply, H=None, offset=0.0, pullback=None, n=None):
+        self.kind = kind
+        self.apply = apply
+        self.offset = offset
+        self._H = None if H is None else np.asarray(H, dtype=float)
+        self._pullback = pullback
+        self._n = n
+
+    @property
+    def H(self) -> np.ndarray | None:
+        if self._H is None and self._pullback is not None:
+            self._H = np.asarray(self._pullback(np.eye(self._n)), dtype=float).T
+        return self._H
+
+    @property
+    def exact(self) -> bool:
+        return self.kind == "matrix"
+
+    def pullback(self, J) -> np.ndarray | None:
+        """Derivative of the hypothesis applied to ``J``, else ``None``."""
+        if not self.exact:
+            return None
+        if self._pullback is not None:
+            return np.asarray(self._pullback(J), dtype=float)
+        if self._H is None or self._H.ndim != 2 or self._H.shape[0] != J.shape[0]:
+            return None
+        return self._H.T @ J
 
 
 @dataclass(frozen=True)
 class Stages:
+    """Estimates before and after the hypothesis stage."""
+
     pre: np.ndarray
     post: np.ndarray
 
 
 @dataclass
-class PredictionPlan:
-    n_pred: int
-    exog: Any
-    align: np.ndarray | None
-    has_na: bool
-    agg: list[AggGroup] | None
-    hyp: Hyp | None
-    n_out: int
-    rowid: np.ndarray | None = None
-    source: Any | None = None
-    agg_blocks: AggPlan | None = field(default=None, repr=False, compare=False)
-
-    def __post_init__(self):
-        self.agg_blocks = compile_agg_blocks(self.agg)
-
-
-@dataclass
 class CompGroup:
+    """One call of a comparison function: the prediction rows it reads."""
+
     idx: np.ndarray
     out_idx: np.ndarray
     scalar: bool
@@ -188,146 +213,148 @@ class CompGroup:
     x: np.ndarray | None
     w: np.ndarray | None
     uses_y: bool = False
-    # Per-variable eps step, as in R: 1e-4 times the finite range of the
-    # variable unless the user supplied a scalar `eps`. None means the group
-    # was recorded without one; consumers then fall back to the plan's eps.
+    # Per-variable step, as in R: 1e-4 times the finite range of the variable
+    # unless the user supplied a scalar `eps`.
     eps: float | None = None
 
 
-def group_eps(plan, group) -> float | None:
-    """The eps step for one comparison group, preferring the recorded value."""
-    return plan.eps if group.eps is None else group.eps
+@dataclass(frozen=True)
+class PredictionLayout:
+    """How the rows returned by ``get_predict()`` map to its input grid.
+
+    ``align`` orders the predictions by input row, then outcome level (``None``
+    when they already are). ``rows`` is the input row of each aligned
+    prediction, and ``group`` its outcome level.
+    """
+
+    n_pred: int
+    align: np.ndarray | None
+    rows: np.ndarray
+    group: pl.Series | None
+    raw_group: pl.Series | None = None
+
+    def check(self, out: pl.DataFrame) -> None:
+        """Predictions must keep the recorded rows and outcome levels."""
+        group = out["group"] if "group" in out.columns else None
+        same = out.height == self.n_pred and (group is None) == (self.raw_group is None)
+        if same and group is not None:
+            same = group.cast(pl.String).equals(self.raw_group)
+        if not same:
+            raise ValueError(
+                "The rows or outcome levels returned by the model's "
+                "`get_predict()` method changed between two sets of predictions "
+                "of the same estimation plan."
+            )
+
+
+def prediction_layout(out: pl.DataFrame, n_input: int) -> PredictionLayout:
+    """Record the row layout of a ``get_predict()`` frame."""
+    group = out["group"] if "group" in out.columns else None
+    rowid = out["rowid"].to_numpy() if "rowid" in out.columns else None
+    positions = np.arange(out.height)
+
+    if rowid is None or rowid.dtype.kind not in "iu":
+        valid = False
+    else:
+        valid = out.height == 0 or (rowid.min() >= 0 and rowid.max() < n_input)
+    if not valid:
+        # One prediction per input row, in order, needs no identifier.
+        if out.height != n_input:
+            raise ValueError(
+                "Could not align predictions with the data: the model returned "
+                f"{out.height} prediction rows for {n_input} input rows, without "
+                "a `rowid` column holding the position of each input row."
+            )
+        rowid = positions
+    elif group is None and out.height != n_input:
+        raise ValueError(
+            "Could not align predictions with the data: the model returned "
+            f"{out.height} prediction rows for {n_input} input rows and did not "
+            "provide a `group` column."
+        )
+
+    if group is None:
+        order = np.argsort(rowid, kind="stable")
+    else:
+        levels = group.cast(pl.String)
+        unique = levels.unique(maintain_order=True)
+        codes = levels.replace_strict(unique, range(len(unique))).to_numpy()
+        order = np.lexsort((codes, rowid))
+    align = None if np.array_equal(order, positions) else order
+    return PredictionLayout(
+        n_pred=out.height,
+        align=align,
+        rows=np.asarray(rowid, dtype=int)[order],
+        group=None if group is None else group.gather(order),
+        raw_group=None if group is None else group.cast(pl.String),
+    )
 
 
 @dataclass
-class ComparisonPlan:
+class EstimationPlan:
+    """Record of a coefficient-to-estimate computation.
+
+    ``inputs`` holds the design of each grid at which the model is evaluated:
+    ``{"pred"}`` for predictions, ``{"hi", "lo"}`` for comparisons, with the
+    unmodified grid ``"or"`` when a comparison reads the reference prediction.
+    ``baseline`` holds the aligned predictions at the fitted coefficients.
+    """
+
+    inputs: dict[str, Any]
     n_pred: int
-    exog_hi: Any
-    exog_lo: Any
-    exog_nd: Any | None
-    need_y: bool
-    align: np.ndarray | None
-    eps: float | None
-    groups: list[CompGroup]
-    n_comp: int
-    hyp: Hyp | None
-    has_na: bool = False
-    agg: list[AggGroup] | None = None
-    n_out: int | None = None
-    rowid: np.ndarray | None = None
-    source: Any | None = None
-    agg_blocks: AggPlan | None = field(default=None, repr=False, compare=False)
+    n_out: int
+    groups: list[CompGroup] | None = None
+    n_comp: int | None = None
+    align: np.ndarray | None = None
+    agg: AggPlan | None = None
+    hyp: Hyp | None = None
+    layout: PredictionLayout | None = None
+    baseline: dict[str, np.ndarray] | None = None
+    # Row of the evaluated grid behind each aligned prediction.
+    source_rows: np.ndarray | None = None
 
     def __post_init__(self):
-        self.agg_blocks = compile_agg_blocks(self.agg)
-        if self.n_out is None:
-            self.n_out = self.n_comp if self.agg_blocks is None else self.agg_blocks.n
+        self.agg = compile_agg_blocks(self.agg)
+        if self.groups is not None and self.n_comp is None:
+            self.n_comp = sum(len(group.out_idx) for group in self.groups)
+
+    @property
+    def kind(self) -> str:
+        return "predictions" if self.groups is None else "comparisons"
 
 
 def _as_float_array(x) -> np.ndarray:
     return np.asarray(x, dtype=float).reshape(-1)
 
 
-def _apply_align(values: np.ndarray, align: np.ndarray | None) -> np.ndarray:
-    values = _as_float_array(values)
-    if align is None:
-        return values
-
-    align = np.asarray(align, dtype=int)
-    out = np.full(align.shape[0], np.nan, dtype=float)
-    keep = align >= 0
-    out[keep] = values[align[keep]]
-    return out
+def _series(x, name: str) -> pl.Series | None:
+    return None if x is None else pl.Series(name, np.asarray(x).reshape(-1))
 
 
-def _nan_weighted_mean(values: np.ndarray, weights: np.ndarray | None) -> float:
-    values = _as_float_array(values)
-    mask = ~np.isnan(values)
-    if weights is not None:
-        weights = _as_float_array(weights)
-        mask = mask & ~np.isnan(weights)
-    if not np.any(mask):
-        return np.nan
-    if weights is None:
-        return float(np.mean(values[mask]))
-    denominator = np.sum(weights[mask])
-    if denominator == 0:
-        return np.nan
-    return float(np.sum(values[mask] * weights[mask]) / denominator)
+def evaluate_comparison(group: CompGroup, hi, lo, y=None, *, keep=None) -> np.ndarray:
+    """Evaluate one comparison group on its slice of the predictions.
 
-
-def _series(x, name: str | None = None) -> pl.Series:
-    if x is None:
-        return None
-    return pl.Series(name or "", np.asarray(x).reshape(-1))
-
-
-def _estimand_to_numpy(x) -> np.ndarray:
-    if isinstance(x, pl.Series):
-        return _as_float_array(x.to_numpy())
-    return _as_float_array(x)
-
-
-def _weighted_mean(values, weights):
-    return _nan_weighted_mean(values, weights)
-
-
-def _builtin_comparison(key, hi, lo, eps, x, y, w):
-    """NumPy fast paths used repeatedly during Jacobian replay."""
-    delta = hi - lo
-    if key == "difference":
-        return delta
-    if key == "ratio":
-        return hi / lo
-    if key == "lnratio":
-        return np.log(hi / lo)
-    if key == "lnor":
-        return np.log((hi / (1 - hi)) / (lo / (1 - lo)))
-    if key == "lift":
-        return delta / lo
-    if key == "dydx":
-        return delta / eps
-    if key == "eyex":
-        return delta / eps * (x / y)
-    if key == "eydx":
-        return (delta / eps) / y
-    if key == "dyex":
-        return delta / eps * x
-
-    weighted = key.endswith("avgwts")
-    weights = w if weighted else None
-    base = key.removesuffix("wts") if weighted else key
-    if base == "differenceavg":
-        return np.asarray([_weighted_mean(hi, weights) - _weighted_mean(lo, weights)])
-    if base == "ratioavg":
-        return np.asarray([_weighted_mean(hi, weights) / _weighted_mean(lo, weights)])
-    if base == "lnratioavg":
-        return np.asarray(
-            [np.log(_weighted_mean(hi, weights) / _weighted_mean(lo, weights))]
-        )
-    if base == "lnoravg":
-        hi_mean = _weighted_mean(hi, weights)
-        lo_mean = _weighted_mean(lo, weights)
-        return np.asarray(
-            [np.log((hi_mean / (1 - hi_mean)) / (lo_mean / (1 - lo_mean)))]
-        )
-    if base == "liftavg":
-        hi_mean = _weighted_mean(hi, weights)
-        lo_mean = _weighted_mean(lo, weights)
-        return np.asarray([(hi_mean - lo_mean) / lo_mean])
-
-    slope = base.removesuffix("avg")
-    if slope == "dydx":
-        values = delta / eps
-    elif slope == "eyex":
-        values = delta / eps * (x / y)
-    elif slope == "eydx":
-        values = (delta / eps) / y
-    elif slope == "dyex":
-        values = delta / eps * x
-    else:
-        return None
-    return np.asarray([_weighted_mean(values, weights)])
+    ``keep`` selects some of the group's rows, e.g. to delete one at a time.
+    """
+    x, w = group.x, group.w
+    if keep is not None:
+        hi, lo = hi[keep], lo[keep]
+        x = None if x is None else x[keep]
+        w = None if w is None else w[keep]
+        y = None if y is None else y[keep]
+    if group.fun_key is not None:
+        return comparison_value(group.fun_key, hi, lo, eps=group.eps, x=x, y=y, w=w)
+    out = group.fun(
+        hi=_series(hi, "predicted_hi"),
+        lo=_series(lo, "predicted_lo"),
+        eps=group.eps,
+        x=_series(x, "x"),
+        y=_series(y, "predicted"),
+        w=_series(w, "w"),
+    )
+    if isinstance(out, pl.Series):
+        out = out.to_numpy()
+    return _as_float_array(out)
 
 
 def plan_values_allclose(replay, target) -> bool:
@@ -340,97 +367,56 @@ def plan_values_allclose(replay, target) -> bool:
         for x in (replay, target)
     ):
         tol = 1e-6
+    if replay.shape != target.shape:
+        return False
     return np.allclose(replay, target, rtol=tol, atol=tol, equal_nan=True)
 
 
-def prediction_plan_predict(plan: PredictionPlan, model, coefs) -> np.ndarray:
-    out = model.get_predict(params=np.asarray(coefs), newdata=plan.exog)
-    return _as_float_array(out["estimate"].to_numpy())
+def plan_predict(plan: EstimationPlan, model, coefs) -> dict[str, np.ndarray]:
+    """Aligned predictions on every grid of the plan."""
+    coefs = np.asarray(coefs)
+    out = {}
+    for name, grid in plan.inputs.items():
+        pred = model.get_predict(params=coefs, newdata=grid)
+        if plan.layout is not None:
+            plan.layout.check(pred)
+        value = _as_float_array(pred["estimate"].to_numpy())
+        out[name] = value if plan.align is None else value[plan.align]
+    return out
 
 
-def prediction_plan_apply(plan: PredictionPlan, pred) -> np.ndarray:
-    return prediction_plan_apply_stages(plan, pred).post
-
-
-def prediction_plan_apply_stages(plan: PredictionPlan, pred) -> Stages:
-    est = _apply_align(pred, plan.align)
+def plan_apply(plan: EstimationPlan, pred: dict[str, np.ndarray]) -> Stages:
+    """Replay every stage downstream of the aligned predictions."""
+    if plan.groups is None:
+        est = _as_float_array(pred["pred"])
+    else:
+        hi, lo, y = pred["hi"], pred["lo"], pred.get("or")
+        est = np.empty(plan.n_comp, dtype=float)
+        for group in plan.groups:
+            value = evaluate_comparison(
+                group,
+                hi[group.idx],
+                lo[group.idx],
+                y[group.idx] if group.uses_y and y is not None else None,
+            )
+            if value.size != len(group.out_idx):
+                raise RuntimeError(
+                    "marginaleffects internal error: comparison plan group changed shape"
+                )
+            est[group.out_idx] = value
 
     if plan.agg is not None:
-        est = apply_plan_aggregation(plan.agg_blocks or plan.agg, est)
-
+        est = apply_plan_aggregation(plan.agg, est)
     pre = est
     if plan.hyp is not None:
         est = _as_float_array(plan.hyp.apply(est))
-
     if est.shape[0] != plan.n_out:
         raise RuntimeError(
-            "marginaleffects internal error: prediction plan replay changed shape"
+            "marginaleffects internal error: estimation plan replay changed shape"
         )
     return Stages(pre=pre, post=est)
 
 
-def comparison_plan_predict(plan: ComparisonPlan, model, coefs):
-    coefs = np.asarray(coefs)
-    hi = model.get_predict(params=coefs, newdata=plan.exog_hi)["estimate"].to_numpy()
-    lo = model.get_predict(params=coefs, newdata=plan.exog_lo)["estimate"].to_numpy()
-    y = None
-    if plan.need_y and plan.exog_nd is not None:
-        y = model.get_predict(params=coefs, newdata=plan.exog_nd)["estimate"].to_numpy()
-    return (
-        _as_float_array(hi),
-        _as_float_array(lo),
-        (None if y is None else _as_float_array(y)),
-    )
-
-
-def comparison_plan_apply(plan: ComparisonPlan, hi, lo, y=None) -> np.ndarray:
-    return comparison_plan_apply_stages(plan, hi, lo, y).post
-
-
-def comparison_plan_apply_stages(plan: ComparisonPlan, hi, lo, y=None) -> Stages:
-    hi = _apply_align(hi, plan.align)
-    lo = _apply_align(lo, plan.align)
-    y = None if y is None else _apply_align(y, plan.align)
-
-    out = np.empty(plan.n_comp, dtype=float)
-    for group in plan.groups:
-        idx = np.asarray(group.idx, dtype=int)
-        yi = None if y is None else y[idx]
-        eps = group_eps(plan, group)
-        est = None
-        if group.fun_key is not None:
-            est = _builtin_comparison(
-                group.fun_key, hi[idx], lo[idx], eps, group.x, yi, group.w
-            )
-        if est is None:
-            est = group.fun(
-                hi=_series(hi[idx], "predicted_hi"),
-                lo=_series(lo[idx], "predicted_lo"),
-                eps=eps,
-                x=_series(group.x, "x"),
-                y=None if yi is None else _series(yi, "predicted"),
-                w=_series(group.w, "w"),
-            )
-        est = _estimand_to_numpy(est)
-        if group.scalar and est.shape[0] != 1:
-            raise RuntimeError(
-                "marginaleffects internal error: comparison plan scalar group changed shape"
-            )
-        if not group.scalar and est.shape[0] != group.out_idx.shape[0]:
-            raise RuntimeError(
-                "marginaleffects internal error: comparison plan group changed shape"
-            )
-        out[group.out_idx] = est
-
-    if plan.agg is not None:
-        out = apply_plan_aggregation(plan.agg_blocks or plan.agg, out)
-
-    pre = out
-    if plan.hyp is not None:
-        out = _as_float_array(plan.hyp.apply(out))
-
-    if plan.n_out is not None and out.shape[0] != plan.n_out:
-        raise RuntimeError(
-            "marginaleffects internal error: comparison plan replay changed shape"
-        )
-    return Stages(pre=pre, post=out)
+def plan_replay(plan: EstimationPlan, model, coefs) -> Stages:
+    """Estimates of the plan at ``coefs``."""
+    return plan_apply(plan, plan_predict(plan, model, coefs))

@@ -2,8 +2,8 @@ import numpy as np
 import polars as pl
 import pytest
 
+from marginaleffects.comparison_registry import comparison_gradient
 from marginaleffects.estimands import estimands
-from marginaleffects.inference.gradients import comparison_gradient_exact
 
 
 @pytest.mark.parametrize(
@@ -41,12 +41,10 @@ def test_exact_comparison_gradients(key):
     x = np.asarray([1.0, 2.0, 3.0])
     w = np.asarray([1.0, 2.0, 4.0]) if key.endswith("wts") else None
     eps = 0.1
-    exact = comparison_gradient_exact(key, hi, lo, eps=eps, x=x, w=w)
+    exact = comparison_gradient(key, hi, lo, eps=eps, x=x, w=w)
     assert exact is not None
 
     def evaluate(a, b):
-        if key == "expdydxavg":
-            return np.atleast_1d(np.mean((np.exp(a) - np.exp(b)) / eps))
         a = pl.Series(a)
         b = pl.Series(b)
         x_arg = pl.Series(x)

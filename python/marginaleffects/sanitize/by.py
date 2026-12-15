@@ -1,5 +1,7 @@
 import polars as pl
 
+from .reserved import sanity_by_names
+
 
 def by_is_frame(by) -> bool:
     """True when `by` is a data frame of group labels rather than column names."""
@@ -44,4 +46,7 @@ def sanitize_by(by):
                 "besides `by`, to match against the estimates."
             )
         by = frame
+    if by is not False:
+        names = by_frame_keys(by) if by_is_frame(by) else by
+        sanity_by_names(names)
     return by

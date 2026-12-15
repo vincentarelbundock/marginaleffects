@@ -23,8 +23,58 @@ first estimate; R starts at `b1`).
 * Bare strings such as `hypothesis="pairwise"` raise R's deprecation error;
   use the formula interface (`hypothesis="~pairwise"`).
 
+The estimation engine is now aligned with the R package (#1803, #1806, #1817):
+
+* Unit-level results generate `rowid` from row positions in the evaluated
+  `newdata`. An input column named `rowid` is ordinary data, displayed as
+  `rowid_predictor`, and it can be a predictor.
+* Output columns such as `estimate` or `std_error` in `newdata` are dropped
+  instead of raising an error, so the result of `predictions()` can be reused
+  as `newdata`. The same names in the model data still raise an error.
+* Built-in comparisons raise an error when predictions fall outside their
+  mathematical domain: `"lnor"` requires probabilities strictly between 0 and
+  1, and `"ratio"` a nonzero denominator. When a comparison operates on
+  averages, the averages are checked.
+* `avg_predictions()`, `avg_comparisons()`, and `avg_slopes()` no longer
+  return the columns of `newdata` when the grid has a single row.
+* `avg_predictions(variables=...)` returns one average per combination of values
+  of the `variables`, instead of a single average over all of them. Use
+  `predictions(variables=..., by=True)` for the previous estimate.
+* `predictions(variables=...)` and `avg_predictions(variables=...)`: numeric
+  variables with six or more unique values default to Tukey's five numbers
+  instead of every unique value. Shortcuts are always computed on the model
+  data. `"threenum"` uses one standard deviation on both sides of the mean, as
+  documented, instead of half. Functions receive the observed values of the
+  variable. Values of categorical variables which are not in the model data
+  raise an error.
+* `cross=True` returns every combination of the contrasts of each variable.
+  Previously, only the last contrast of a factor was returned (`8 - 4`, without
+  `6 - 4`). With `"all"`, both directions of each contrast are returned.
+  `cross=True` with slopes or elasticities raises an error.
+* The `lift` contrasts are labelled `lift(6, 4)` instead of `lift`, and custom
+  comparisons of categorical variables `6, 4` instead of `custom`.
+* `"revreference"` reverses the contrasts of `"reference"` (`4 - 6`, `4 - 8`),
+  and `"revsequential"` lists them in the same order as `"sequential"`.
+* Entries of `variables` which do not apply to binary variables raise an error.
+* `by` data frames must identify each group once, and can only use columns
+  available in the estimates. `by` cannot use the reserved names `predicted`,
+  `predicted_lo`, and `predicted_hi`.
+* The `jacobian` attribute is on the scale of the displayed estimates after
+  `transform`. It is `None` when the rows were subset, reordered, or modified
+  after estimation, or when `transform` is not elementwise.
+* `vcov=vcovUnconditional()` accepts counterfactual grids built with
+  `datagrid(model=model, ...)`. Grids built from a data frame alone raise an
+  error, because nothing identifies their rows.
+* `plot_predictions(points=...)` omits the observed responses, with a warning,
+  when they are not on the scale of the predictions.
+
 New features:
 
+* Results have a `vcov()` method, which returns the covariance matrix of the
+  displayed estimates. It raises an error when the rows no longer match.
+* `vcov=vcovUnconditional()` supports `MNLogit` and `OrderedModel`, with one
+  standard error per outcome level, and `predictions(variables=...)`.
+* `comparisons()` accepts `"minmax"` for categorical and boolean variables.
 * `hypothesis` accepts a function, as in R. It receives `x` (the estimates as
   a polars DataFrame) and optionally `newdata` and `by`, and returns a data
   frame with `term` (or `hypothesis`) and `estimate` columns, or a vector.
@@ -42,8 +92,24 @@ New features:
   Jacobians when the hypothesis is linear. Ex: `hypothesis="~ poly"`,
   `hypothesis="ratio ~ meandev | am"`.
 
+Performance:
+
+* Grouped comparisons, and formula hypotheses over many estimates, are several
+  times faster.
+
 Bug fixes:
 
+* `"lift"` and custom comparisons of a factor with more than two levels
+  averaged its contrasts together, because they shared one label.
+* Boolean variables ignored requests for reversed contrasts, such as
+  `variables={"x": [True, False]}`.
+* Columns of the data named like labels (e.g. `contrast_x`) split averages into
+  unintended groups.
+* `transform` functions which are decreasing returned `conf_low` above
+  `conf_high`.
+* Standard errors were missing when a hypothesis included a large constant
+  (e.g. `"hp + 100000000 = 0"`).
+* `hypotheses()` accepts `vcov=False`.
 * `vcov=vcovUnconditional()`: fixes from a code review (#1803). Average slopes
   and elasticities with unequal `wts` use their exact influence function; the
   delete-one approximation used before was wrong with unequal weights. A

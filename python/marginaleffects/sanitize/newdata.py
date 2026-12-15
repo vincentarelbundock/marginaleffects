@@ -1,16 +1,45 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
 import numpy as np
 import polars as pl
 
 from ..formula import listwise_deletion
+from .reserved import drop_stale_outputs
+
+_POSITION = "marginaleffects__position"
+
+
+@dataclass(frozen=True)
+class RowOrigin:
+    """Where the rows of an evaluated grid come from.
+
+    Rows are identified by position, never by a column of the data. ``data``
+    holds the rows supplied by the user and ``positions`` their place in the
+    original ``newdata``. ``rows`` is the row of ``data`` behind each row of the
+    grid, which repeats them when `predictions(variables=...)` assigns values.
+    A counterfactual grid also records the data which it copies, and the columns
+    which it overwrites.
+    """
+
+    data: pl.DataFrame
+    positions: np.ndarray
+    rows: np.ndarray
+    overwritten: tuple[str, ...] = ()
+    counterfactual_source: pl.DataFrame | None = None
 
 
 def sanitize_newdata(model, newdata, wts, by=None):
     # Local imports keep data construction out of the sanitization module graph.
+    from ..classes import MarginaleffectsResult
     from ..datagrid import datagrid
     from ..utils import ingest, upcast
 
     modeldata = model.get_modeldata()
 
+    if isinstance(newdata, MarginaleffectsResult):
+        newdata = newdata.to_polars()
     if newdata is None:
         out = modeldata
         newdata = modeldata
@@ -52,39 +81,20 @@ def sanitize_newdata(model, newdata, wts, by=None):
     else:
         out = ingest(newdata)
 
+    out = drop_stale_outputs(out, modeldata)
+    out = out.with_columns(pl.Series(_POSITION, np.arange(out.height)))
+
     # user-supplied newdata may include missing values
     if model is not None and isinstance(out, pl.DataFrame):
         out = listwise_deletion(model.get_formula(), out)
 
-    reserved_names = {
-        "rowid",
-        "type",
-        "group",
-        "estimate",
-        "std_error",
-        "p_value",
-        "s_value",
-        "conf_low",
-        "conf_high",
-        "term",
-        "contrast",
-        "statistic",
-    }
-    if set(out.columns) & reserved_names:
-        raise ValueError(
-            f"Input data contain reserved column name(s): {set(out.columns).intersection(reserved_names)}"
-        )
-
-    datagrid_explicit = None
-    if isinstance(newdata, pl.DataFrame) and hasattr(newdata, "datagrid_explicit"):
-        datagrid_explicit = newdata.datagrid_explicit
-
     if isinstance(by, list) and len(by) > 0:
         by = [x for x in by if x in out.columns]
         if len(by) > 0:
-            out = out.sort(by)
+            out = out.sort(by, maintain_order=True)
 
-    out = out.with_columns(pl.Series(range(out.height), dtype=pl.Int32).alias("rowid"))
+    positions = out[_POSITION].to_numpy()
+    out = out.drop(_POSITION)
 
     if wts is not None and (not isinstance(wts, str) or wts not in out.columns):
         raise ValueError(f"`newdata` does not have a column named '{wts}'.")
@@ -109,7 +119,14 @@ def sanitize_newdata(model, newdata, wts, by=None):
 
     out = upcast(out, modeldata)
 
-    if datagrid_explicit is not None:
-        out.datagrid_explicit = datagrid_explicit
-
+    explicit = getattr(newdata, "datagrid_explicit", None)
+    if explicit is not None:
+        out.datagrid_explicit = explicit
+    out.origin = RowOrigin(
+        data=out,
+        positions=positions,
+        rows=np.arange(out.height),
+        overwritten=tuple(explicit or ()),
+        counterfactual_source=getattr(newdata, "counterfactual_source", None),
+    )
     return out

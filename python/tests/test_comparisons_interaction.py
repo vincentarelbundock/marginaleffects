@@ -61,20 +61,18 @@ def test_interaction_emmeans():
         mod_em, variables={"cyl": "all", "am": "all"}, newdata=datagrid(), cross=True
     )
     cmp_r_emmeans = pl.read_csv("tests/r/test_comparisons_interaction_emmeans.csv")
-    # Sort both by absolute estimate to match ordering
-    cmp_sorted = cmp.sort(cmp["estimate"].abs())
-    cmp_r_sorted = cmp_r_emmeans.sort(cmp_r_emmeans["estimate"].abs())
+    # `"all"` includes both directions of every contrast between the 6 cells, and
+    # `emmeans` reports only one of them.
+    assert cmp.height == 2 * cmp_r_emmeans.height
+    assert not cmp.select("contrast_cyl", "contrast_am").is_duplicated().any()
+    r = cmp_r_emmeans.select("estimate", "SE")
+    expected = pl.concat([r, r.with_columns(-pl.col("estimate"))]).sort("estimate")
+    observed = cmp.sort("estimate")
     assert_series_equal(
-        cmp_sorted["estimate"].abs(),
-        cmp_r_sorted["estimate"].abs(),
-        check_names=False,
-        rel_tol=1e-4,
+        observed["estimate"], expected["estimate"], check_names=False, rel_tol=1e-4
     )
     assert_series_equal(
-        cmp_sorted["std_error"].abs(),
-        cmp_r_sorted["SE"].abs(),
-        check_names=False,
-        rel_tol=1e-3,
+        observed["std_error"], expected["SE"], check_names=False, rel_tol=1e-3
     )
 
 

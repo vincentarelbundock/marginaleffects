@@ -61,7 +61,7 @@ Numeric value specifying the confidence level for the confidence intervals.
 
 A logical value, one or more column names in `newdata`, or a data frame of group labels.
 
-- True: estimate is aggregated across the whole dataset.
+- True: estimate is aggregated across the whole dataset. In `avg_predictions()` with the `variables` argument, estimates are aggregated for each combination of values of those variables.
 - str or list: estimates are aggregated for each unique combination of values in the columns.
 - DataFrame: must hold a `by` column of labels plus one or more columns matched
   against the estimates. Several combinations of predictor values can share a

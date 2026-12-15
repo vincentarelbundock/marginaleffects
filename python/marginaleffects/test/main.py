@@ -1,11 +1,18 @@
+import numpy as np
 import polars as pl
 
 from ..classes import MarginaleffectsResult
 from ..docstrings import doc
-from ..inference import get_jacobian, get_se, get_z_p_ci
+from ..hypothesis_compile import hypothesis_compile
+from ..inference import (
+    Inference,
+    get_jacobian,
+    get_se,
+    get_z_p_ci,
+    hypothesis_jacobian,
+)
 from ..sanitize import sanitize_hypothesis_null, sanitize_model, sanitize_vcov
 from ..utils import sort_columns
-from .core import get_hypothesis
 from .equivalence import get_equivalence
 from .joint import joint_hypotheses
 
@@ -116,23 +123,30 @@ def hypotheses(
     hypothesis_null = sanitize_hypothesis_null(hypothesis)
     V = sanitize_vcov(vcov, model)
 
-    # estimands
-    def fun(x):
-        out = pl.DataFrame({"term": model.get_coefnames(), "estimate": x})
-        out = get_hypothesis(out, hypothesis=hypothesis)
-        return out
+    coefs = model.get_coef()
 
-    out = fun(model.get_coef())
-    if vcov is not None:
-        J = get_jacobian(fun, model.get_coef(), eps_vcov=eps_vcov)
-        se = get_se(J, V)
-        out = out.with_columns(pl.Series(se).alias("std_error"))
+    def estimate(beta):
+        table = pl.DataFrame({"term": model.get_coefnames(), "estimate": beta})
+        return hypothesis_compile(table, hypothesis=hypothesis)
+
+    out, hyp = estimate(coefs)
+    inference = None
+    if V is not None:
+        J, method = None, None
+        if eps_vcov is None and np.ndim(coefs) == 1:
+            # The estimates are the coefficients, so their Jacobian is the
+            # derivative of the hypothesis.
+            found = hypothesis_jacobian(hyp, np.eye(len(coefs)), np.asarray(coefs))
+            if found is not None:
+                J, method = found[0], "numeric_stage" if found[1] else "analytic"
+        if J is None:
+            J = get_jacobian(lambda beta: estimate(beta)[0], coefs, eps_vcov=eps_vcov)
+            method = "finite_difference"
+        inference = Inference(J, method, V)
+        out = out.with_columns(pl.Series("std_error", get_se(J, V)))
         out = get_z_p_ci(
             out, model, conf_level=conf_level, hypothesis_null=hypothesis_null
         )
-    else:
-        J = None
     out = get_equivalence(out, equivalence=equivalence)
     out = sort_columns(out, by=None)
-    out = MarginaleffectsResult(out, conf_level=conf_level, jacobian=J)
-    return out
+    return MarginaleffectsResult(out, conf_level=conf_level, inference=inference)
