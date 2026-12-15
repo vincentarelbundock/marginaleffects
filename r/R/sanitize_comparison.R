@@ -46,6 +46,16 @@ comparison_family <- function(...) {
             entry$categorical <- paste0(categorical, suffix)
             entry$average <- paste0(key, "avg")
             entry$weighted <- paste0(key, "avgwts")
+
+            # Each draw is a column. Rowwise arithmetic works unchanged,
+            # and a group mean reduces each column independently.
+            if (all(entry$arguments %in% c("hi", "lo", "eps"))) {
+                fun <- entry$fun
+                if (entry$reduction != "unit") {
+                    body(fun) <- do.call(substitute, list(body(fun), list(mean = quote(colMeans))))
+                }
+                entry$draw_fun <- fun
+            }
             entry
         }, specs, names(specs))
         names(out) <- paste0(names(specs), suffix)
@@ -96,18 +106,6 @@ comparison_keys <- function(predicate) names(Filter(predicate, comparison_regist
 comparison_public_keys <- comparison_keys(function(x) !"w" %in% x$arguments)
 comparison_elasticity_keys <- comparison_keys(function(x) any(c("x", "y") %in% x$arguments))
 comparison_gradient_excluded <- comparison_keys(function(x) "y" %in% x$arguments)
-
-# Draws are columns. Only the reduction changes for scalar comparisons.
-comparison_draw_keys <- comparison_keys(function(x) {
-    x$reduction == "unit" && all(x$arguments %in% c("hi", "lo", "eps"))
-})
-comparison_draw_means <- local({
-    keys <- vapply(comparison_registry[comparison_draw_keys], `[[`, character(1), "average")
-    lapply(comparison_function_dict[keys], function(fun) {
-        body(fun) <- do.call(substitute, list(body(fun), list(mean = quote(colMeans))))
-        fun
-    })
-})
 
 # Exact derivatives of the built-in comparison functions.
 #

@@ -11,15 +11,14 @@
 # unsupported shapes so the caller can evaluate each draw separately.
 comparison_fast_path_draws <- function(call, hi, lo, n_out) {
     key <- call$fun_key
-    if (n_out == call$n && isTRUE(key %in% comparison_draw_keys)) {
-        fun <- comparison_function_dict[[key]]
-    } else if (n_out == 1L && isTRUE(key %in% names(comparison_draw_means))) {
-        fun <- comparison_draw_means[[key]]
-    } else {
-        return(NULL)
-    }
+    if (!is.character(key) || length(key) != 1L) return(NULL)
+    entry <- comparison_registry[[key]]
+    fun <- entry$draw_fun
+    if (is.null(fun)) return(NULL)
+    expected <- if (entry$reduction == "unit") call$n else 1L
+    if (n_out != expected) return(NULL)
 
-    if ("eps" %in% names(formals(fun))) {
+    if ("eps" %in% entry$arguments) {
         eps <- call$args$eps
         if (!length(eps) %in% c(1L, nrow(hi))) return(NULL)
         out <- fun(hi, lo, eps)
