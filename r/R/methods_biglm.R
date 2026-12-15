@@ -6,8 +6,7 @@ get_predict.biglm <- function(
     type = "response",
     mfx = NULL,
     ...) {
-    calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-    type <- sanitize_type(model, type, calling_function = calling_function)
+    type <- prediction_type(model, type, mfx)
     out <- stats::predict(
         model,
         newdata = newdata,

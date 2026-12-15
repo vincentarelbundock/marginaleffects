@@ -9,12 +9,7 @@ get_predict.fixest <- function(
     insight::check_if_installed("fixest")
 
     if (is.null(type)) {
-        calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-        type <- sanitize_type(
-            model = model,
-            type = type,
-            calling_function = calling_function
-        )
+        type <- prediction_type(model, type, mfx)
     }
 
     # Force extra arguments as before, without forwarding them to predict.fixest.

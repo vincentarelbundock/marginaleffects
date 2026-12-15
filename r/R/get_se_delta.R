@@ -178,8 +178,7 @@ get_delta_jacobian <- function(
         by <- if (is.null(by)) mfx@by else by
     }
     # delta method does not work for these models
-    bad <- c("brmsfit", "stanreg", "bart")
-    if (any(inherits(model_perturbed, bad))) {
+    if (!model_capabilities(model_perturbed)$delta_method) {
         return(NULL)
     }
 

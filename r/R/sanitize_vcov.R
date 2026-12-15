@@ -44,7 +44,7 @@ sanitize_vcov <- function(model, vcov) {
     }
 
     # no vcov matrix for bayesian models
-    if (inherits(model, c("brmsfit", "stanreg", "bart"))) {
+    if (!model_capabilities(model)$delta_method) {
         return(NULL)
     }
 

@@ -45,27 +45,9 @@ get_predict.polr <- function(
     type = "probs",
     mfx = NULL,
     ...) {
-    calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-    type <- sanitize_type(model, type, calling_function = calling_function)
-
-    # hack: 1-row newdata returns a vector, so get_predict.default does
-    # not learn about groups
-    hack <- FALSE
-    if (nrow(newdata) == 1) {
-        hack <- TRUE
-        newdata <- newdata[c(1, 1), , drop = FALSE]
-    }
-
-    out <- get_predict.default(model, newdata = newdata, type = type, ...)
-
-    if (hack) {
-        out <- out[seq_len(nrow(out)) %% 2 == 1, , drop = FALSE]
-        newdata <- newdata[seq_len(nrow(newdata)) %% 2 == 1, , drop = FALSE]
-    }
-
-    out <- add_rowid(out, newdata)
-
-    return(out)
+    predict_ordinal_probabilities(
+        model = model, newdata = newdata, type = type, mfx = mfx, ...
+    )
 }
 
 
@@ -87,9 +69,7 @@ get_predict.glmmPQL <- function(
     mfx = NULL,
     ...) {
     out <- stats::predict(model, newdata = newdata, type = type, ...)
-    out <- data.table(estimate = out)
-    out <- add_rowid(out, newdata)
-    return(out)
+    prediction_table(out, newdata)
 }
 
 

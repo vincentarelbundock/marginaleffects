@@ -67,9 +67,7 @@ get_predict.betareg <- function(model, newdata, type = "response", ...) {
     )
     args[["at"]] <- dots[["at"]]
     out <- do_call(stats::predict, args)
-    out <- data.table(estimate = out)
-    out <- add_rowid(out, newdata)
-    return(out)
+    prediction_table(out, newdata)
 }
 
 

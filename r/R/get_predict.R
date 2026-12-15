@@ -21,6 +21,52 @@ get_predict <- function(
 }
 
 
+# Models that sample interventions jointly also use draws for inference.
+model_capabilities <- function(model) {
+    joint <- inherits(model, c("brmsfit", "bart"))
+    list(joint_prediction = joint, delta_method = !joint && !inherits(model, "stanreg"))
+}
+
+
+# Adapters choose when a supplied type needs validation. Direct calls lack
+# the request context and use the predictions() defaults.
+prediction_type <- function(model, type, mfx) {
+    caller <- if (is.null(mfx)) "predictions" else mfx@calling_function
+    sanitize_type(model, type, calling_function = caller)
+}
+
+
+# Each column contains one outcome for all input rows. Keep this order so
+# add_rowid() and the corresponding posterior draws align with the estimates.
+grouped_prediction_frame <- function(pred, model, frame = data.table) {
+    out <- frame(
+        group = rep(colnames(pred), each = nrow(pred)),
+        estimate = c(pred)
+    )
+    out$group <- group_to_factor(out$group, model)
+    out
+}
+
+
+prediction_table <- function(pred, newdata) {
+    add_rowid(data.table(estimate = pred), newdata)
+}
+
+
+# polr and svyolr drop the outcome dimension for a single input row.
+# Issue #1803: keep the first of each duplicated pair across all outcomes.
+predict_ordinal_probabilities <- function(model, newdata, type, mfx, ...) {
+    type <- prediction_type(model, type, mfx)
+    if (nrow(newdata) != 1L) {
+        return(get_predict.default(model, newdata = newdata, type = type, ...))
+    }
+    paired <- newdata[c(1L, 1L), , drop = FALSE]
+    out <- get_predict.default(model, newdata = paired, type = type, ...)
+    out <- out[seq_len(nrow(out)) %% 2L == 1L, , drop = FALSE]
+    add_rowid(out, newdata)
+}
+
+
 #' @rdname get_predict
 #' @export
 get_predict.default <- function(
@@ -39,34 +85,22 @@ get_predict.default <- function(
         type <- sanitize_type(model = model, type = type)
     }
 
-    # some predict methods raise warnings on unused arguments
-    unused <- c(
-        "normalize_dydx",
-        "eps",
-        "numDeriv_method",
-        "internal_call",
-        "draw",
-        "modeldata",
-        "flag",
-        "marginaleffects",
-        "mfx"
-    )
-    dots <- dots[setdiff(names(dots), unused)]
-
-    # first argument in the predict methods is not always named "x" or "model"
-    dots[["newdata"]] <- newdata
-    dots[["type"]] <- type
-    if (!is.null(newparams)) {
-        dots[["newparams"]] <- newparams
-    }
-    args <- c(list(model), dots)
-
-    # `pred` is a secret argument called by `predict.lm` to turn a numeric vector into a data frame with correct `rowid`
-    if ("pred" %in% ...names()) {
+    # Cached linear predictions only need the output formatting below.
+    if ("pred" %in% names(dots)) {
         pred <- dots[["pred"]]
     } else {
-        fun <- stats::predict
-        pred <- suppressWarnings(do_call(fun, args))
+        # Some predict methods raise warnings on unused arguments.
+        unused <- c(
+            "normalize_dydx", "eps", "numDeriv_method", "internal_call",
+            "draw", "modeldata", "flag", "marginaleffects", "mfx"
+        )
+        dots <- dots[setdiff(names(dots), unused)]
+        dots[["newdata"]] <- newdata
+        dots[["type"]] <- type
+        if (!is.null(newparams)) dots[["newparams"]] <- newparams
+
+        # The first argument has different names across predict methods.
+        pred <- suppressWarnings(do_call(stats::predict, c(list(model), dots)))
     }
 
     # 1-d array to vector (e.g., {mgcv})
@@ -107,12 +141,7 @@ get_predict.default <- function(
         if (is.null(colnames(pred))) {
             colnames(pred) <- seq_len(ncol(pred))
         }
-        # internal calls always includes "rowid" as a column in `newdata`
-        out <- data.frame(
-            group = rep(colnames(pred), each = nrow(pred)),
-            estimate = c(pred)
-        )
-        out$group <- group_to_factor(out$group, model)
+        out <- grouped_prediction_frame(pred, model, frame = data.frame)
     } else {
         stop(
             sprintf(
@@ -124,9 +153,7 @@ get_predict.default <- function(
         )
     }
 
-    out <- add_rowid(out, newdata)
-
-    return(out)
+    add_rowid(out, newdata)
 }
 
 

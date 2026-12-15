@@ -40,8 +40,7 @@ get_predict.svy_vglm <- function(
     ndraws = NULL,
     se.fit = NULL,
     ...) {
-    calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-    type <- sanitize_type(model, type, calling_function = calling_function)
+    type <- prediction_type(model, type, mfx)
 
     pred <- stats::predict(model, newdata = newdata, type = type, ...)
 
@@ -64,11 +63,7 @@ get_predict.svy_vglm <- function(
         if (is.null(colnames(pred))) {
             colnames(pred) <- seq_len(ncol(pred))
         }
-        out <- data.frame(
-            group = rep(colnames(pred), each = nrow(pred)),
-            estimate = c(pred)
-        )
-        out$group <- group_to_factor(out$group, model)
+        out <- grouped_prediction_frame(pred, model, frame = data.frame)
     } else {
         stop_sprintf(
             "Unable to extract predictions of type %s from a model of class %s.",

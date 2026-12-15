@@ -95,8 +95,7 @@ get_predict.multinom <- function(
     type = "probs",
     mfx = NULL,
     ...) {
-    calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-    type <- sanitize_type(model, type, calling_function = calling_function)
+    type <- prediction_type(model, type, mfx)
 
     is_latent <- is_mclogit <- is_nnet <- FALSE
     if (isTRUE(type == "latent") && inherits(model, c("mblogit", "mclogit"))) {
@@ -157,11 +156,7 @@ get_predict.multinom <- function(
     }
 
     # matrix with outcome levels as columns
-    out <- data.table(
-        group = rep(colnames(pred), each = nrow(pred)),
-        estimate = c(pred)
-    )
-    out$group <- group_to_factor(out$group, model)
+    out <- grouped_prediction_frame(pred, model)
     # keep nnet's fitted class order, which drops unused levels
     if (is_nnet && length(model$lev) > 0 && all(unique(as.character(out$group)) %in% model$lev)) {
         out$group <- factor(as.character(out$group), levels = model$lev)

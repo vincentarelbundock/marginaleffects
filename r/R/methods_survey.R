@@ -48,31 +48,11 @@ get_predict.svyolr <- function(
     type = "probs",
     mfx = NULL,
     ...) {
-    calling_function <- if (!is.null(mfx)) mfx@calling_function else "predictions"
-    type <- sanitize_type(model, type, calling_function = calling_function)
-
-    # hack: 1-row newdata returns a vector, so get_predict.default
-    # does not learn about groups
-    hack <- FALSE
-    if (nrow(newdata) == 1) {
-        hack <- TRUE
-        newdata <- newdata[c(1, 1), , drop = FALSE]
-    }
-
-    out <- get_predict.default(model, newdata = newdata, type = type, ...)
-
-    # Issue #1803: the output is long (one row per group and newdata row), so
-    # keep the first of each duplicated pair, not only the first row, and
-    # restore the 1-row newdata before adding row IDs.
-    if (hack) {
-        out <- out[seq(1, nrow(out), by = 2), , drop = FALSE]
-        row.names(out) <- NULL
-        newdata <- newdata[1, , drop = FALSE]
-    }
-
-    out <- add_rowid(out, newdata)
-
-    return(out)
+    out <- predict_ordinal_probabilities(
+        model = model, newdata = newdata, type = type, mfx = mfx, ...
+    )
+    if (nrow(newdata) == 1L) row.names(out) <- NULL
+    out
 }
 
 

@@ -409,7 +409,7 @@ hypotheses_exact_jacobian <- function(mfx, model, hyp, n_post, estimate_pre = NU
         return(NULL)
     }
     # The delta method does not apply to these models.
-    if (inherits(model, c("brmsfit", "stanreg", "bart"))) {
+    if (!model_capabilities(model)$delta_method) {
         return(NULL)
     }
 

@@ -28,11 +28,7 @@ get_predict.clm <- function(
     }
     pred <- tmp
 
-    out <- data.table(
-        group = rep(colnames(pred), each = nrow(pred)),
-        estimate = c(pred)
-    )
-    out$group <- group_to_factor(out$group, model)
+    out <- grouped_prediction_frame(pred, model)
     out <- add_rowid(out, newdata)
     return(out)
 }
@@ -75,11 +71,7 @@ get_predict.clmm2 <- function(
     )
     pred <- matrix(pred, nrow = nrow(newdata), dimnames = list(NULL, lev))
 
-    out <- data.table(
-        group = rep(colnames(pred), each = nrow(pred)),
-        estimate = c(pred)
-    )
-    out$group <- group_to_factor(out$group, model)
+    out <- grouped_prediction_frame(pred, model)
     out <- add_rowid(out, newdata)
     return(out)
 }

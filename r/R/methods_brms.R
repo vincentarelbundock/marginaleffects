@@ -127,11 +127,7 @@ get_predict.brmsfit <- function(
         } else {
             colnames(out) <- levnames
         }
-        out <- data.table(
-            group = rep(colnames(out), each = nrow(out)),
-            estimate = c(out)
-        )
-        out$group <- group_to_factor(out$group, model)
+        out <- grouped_prediction_frame(out, model)
     } else {
         stop(
             "marginaleffects cannot extract posterior draws from this model. Please report this problem to the Bug tracker with a reporducible example: https://github.com/vincentarelbundock/marginaleffects/issues",
