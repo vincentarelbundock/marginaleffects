@@ -21,10 +21,24 @@ get_predict <- function(
 }
 
 
-# Models that sample interventions jointly also use draws for inference.
+# Capabilities that depend only on the model class. Prediction types and
+# family-specific analytic eligibility belong to get_prediction_jacobian_spec().
 model_capabilities <- function(model) {
     joint <- inherits(model, c("brmsfit", "bart"))
-    list(joint_prediction = joint, delta_method = !joint && !inherits(model, "stanreg"))
+    # A subclass may override predict(). Only known primary classes can
+    # cache a design matrix, and only base lm/glm can retry a failed prediction.
+    primary <- class(model)[1L]
+    retry <- primary %in% c("lm", "glm")
+    list(
+        joint_prediction = joint,
+        delta_method = !joint && !inherits(model, "stanreg"),
+        pad_factors = !inherits(model, "mlogit"),
+        matrix_retry = retry,
+        matrix_cache = retry || primary %in% c(
+            "rq", "ols", "lrm", "ivreg", "geeglm", "svyglm",
+            "negbin", "rlm", "brglmFit", "fixest", "glm_weightit"
+        )
+    )
 }
 
 

@@ -85,10 +85,7 @@ get_model_matrix.fixest <- function(model, newdata, mfx = NULL) {
     if (!is.null(mfx)) {
         # Unlike lm/glm, fixest predictions do not reuse the matrix, so it only
         # feeds the analytic Jacobian, which these settings bypass.
-        if (
-            !isTRUE(getOption("marginaleffects_analytic_jacobian", default = TRUE)) ||
-                !is.null(settings_get("jacobian_function"))
-        ) {
+        if (!analytic_jacobian_enabled()) {
             return(NULL)
         }
         # `invlink(link)` predictions are differentiated on the link scale
