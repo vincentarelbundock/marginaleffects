@@ -1,5 +1,4 @@
 get_comparisons_data_numeric <- function(
-    model,
     newdata,
     variable,
     modeldata,
@@ -113,16 +112,5 @@ get_comparisons_data_numeric <- function(
         lab <- "custom"
     }
 
-    lo <- hi <- newdata
-    lo[[variable$name]] <- low
-    hi[[variable$name]] <- high
-    out <- list(
-        rowid = seq_len(nrow(newdata)),
-        lo = lo,
-        hi = hi,
-        original = newdata,
-        ter = rep(variable$name, nrow(newdata)),
-        lab = rep(lab, nrow(newdata))
-    )
-    return(out)
+    list(lo = low, hi = high, lab = lab)
 }

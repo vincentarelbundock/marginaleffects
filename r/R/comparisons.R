@@ -317,16 +317,8 @@ comparisons <- function(
 
     ############### sanity checks are over
 
-    # compute contrasts and standard errors
-    args <- list(
-        mfx = mfx,
-        variables = predictors,
-        cross = cross,
-        unconditional = unconditional
-    )
-    dots[["modeldata"]] <- NULL # dont' pass twice
-    args <- utils::modifyList(args, dots)
-    contrast_data <- do_call(get_comparisons_data, args)
+    dots[["modeldata"]] <- NULL
+    contrast_data <- get_comparisons_data(mfx, predictors, cross, unconditional)
 
     built <- run_estimation_plan(
         mfx, by, vcov, dots,

@@ -1,8 +1,6 @@
 get_comparisons_data_factor <- function(
-    model,
     newdata,
     variable,
-    cross,
     first_cross,
     modeldata,
     mfx,
@@ -100,40 +98,30 @@ contrast_categories <- function(
         }
     }
 
-    tmp <- contrast_categories_processing(
-        first_cross,
-        levs_idx,
-        levs,
-        variable,
-        newdata
-    )
-    lo <- tmp[[1]]
-    hi <- tmp[[2]]
-    original <- tmp[[3]]
-
-    if (isTRUE(as_factor)) {
-        lo[[variable$name]] <- factor(lo[["marginaleffects_contrast_lo"]], levels = levs)
-        hi[[variable$name]] <- factor(hi[["marginaleffects_contrast_hi"]], levels = levs)
-    } else {
-        lo[[variable$name]] <- lo[["marginaleffects_contrast_lo"]]
-        hi[[variable$name]] <- hi[["marginaleffects_contrast_hi"]]
+    # Suppress reversed pairs only for the first crossed factor.
+    if (isTRUE(first_cross)) {
+        idx <- match(levs_idx$hi, levs) >= match(levs_idx$lo, levs)
+        if (sum(idx) > 0) {
+            levs_idx <- levs_idx[idx, , drop = FALSE]
+        }
     }
 
-    contrast_label <- hi$marginaleffects_contrast_label
-    contrast_null <- hi$marginaleffects_contrast_hi == hi$marginaleffects_contrast_lo
-
-    keep <- !grepl("^marginaleffects_contrast", colnames(lo))
-    lo <- lo[, keep, with = FALSE]
-    hi <- hi[, keep, with = FALSE]
-
+    # Compute labels and factor levels once per scenario before expanding.
+    lab <- contrast_categories_labels(levs_idx, levs, variable)
+    lo <- levs_idx$lo
+    hi <- levs_idx$hi
+    contrast_null <- hi == lo
+    if (isTRUE(as_factor)) {
+        lo <- factor(lo, levels = levs)
+        hi <- factor(hi, levels = levs)
+    }
+    idx <- scenario_rows(nrow(newdata), nrow(levs_idx))
     list(
-        rowid = original$rowid,
-        lo = lo,
-        hi = hi,
-        original = original,
-        ter = rep(variable$name, nrow(lo)), # lo can be different dimension than newdata
-        lab = contrast_label,
-        contrast_null = contrast_null
+        lo = lo[idx],
+        hi = hi[idx],
+        lab = lab[idx],
+        rows = rep.int(seq_len(nrow(newdata)), nrow(levs_idx)),
+        contrast_null = contrast_null[idx]
     )
 }
 
@@ -181,53 +169,20 @@ contrast_categories_shortcuts <- function(levs, variable) {
 }
 
 
-contrast_categories_processing <- function(
-    first_cross,
-    levs_idx,
-    levs,
-    variable,
-    newdata) {
-    # internal option applied to the first of several contrasts when
-    # cross=TRUE to avoid duplication. when only the first contrast
-    # flips, we get a negative sign, but if first increases and second
-    # decreases, we get different total effects.
-    if (isTRUE(first_cross)) {
-        idx <- match(levs_idx$hi, levs) >= match(levs_idx$lo, levs)
-        if (sum(idx) > 0) {
-            levs_idx <- levs_idx[idx, , drop = FALSE]
-        }
-    }
-
-    levs_idx$isNULL <- levs_idx$hi == levs_idx$lo
-    levs_idx$label <- suppressWarnings(tryCatch(
+contrast_categories_labels <- function(levs_idx, levs, variable) {
+    lab <- suppressWarnings(tryCatch(
         sprintf(variable$label, levs_idx$hi, levs_idx$lo),
         error = function(e) variable$label
     ))
-    levs_idx <- stats::setNames(
-        levs_idx,
-        paste0("marginaleffects_contrast_", colnames(levs_idx))
-    )
-    if (
-        !"marginaleffects_contrast_label" %in% colnames(levs_idx) ||
-            all(levs_idx$marginaleffects_contrast_label == "custom")
-    ) {
-        levs_idx[
-            ,
-            "marginaleffects_contrast_label" := paste0(
-                marginaleffects_contrast_hi,
-                ", ",
-                marginaleffects_contrast_lo
-            )
-        ]
+    if (all(lab == "custom")) {
+        lab <- paste0(levs_idx$hi, ", ", levs_idx$lo)
     }
+    lab <- rep_len(lab, nrow(levs_idx))
     # Issue #1803: labels are grouping keys downstream, so distinct contrasts
     # must not share a label (e.g., levels "a - b" & "c" vs. "a" & "b - c").
     if (identical(variable$label, "custom") || grepl("%s", variable$label, fixed = TRUE)) {
-        pair <- paste(
-            match(levs_idx$marginaleffects_contrast_hi, levs),
-            match(levs_idx$marginaleffects_contrast_lo, levs)
-        )
-        n_pairs <- tapply(pair, levs_idx$marginaleffects_contrast_label, function(p) length(unique(p)))
+        pair <- paste(match(levs_idx$hi, levs), match(levs_idx$lo, levs))
+        n_pairs <- tapply(pair, lab, function(p) length(unique(p)))
         if (any(n_pairs > 1)) {
             msg <- sprintf(
                 "Distinct contrasts share the same label: %s. Please rename the levels of `%s` so that they do not contain the contrast separator.",
@@ -237,38 +192,18 @@ contrast_categories_processing <- function(
             stop_sprintf(msg)
         }
     }
-
-    lo <- hi <- cjdt(list(newdata, levs_idx))
-    original <- data.table::rbindlist(rep(list(newdata), nrow(levs_idx)))
-    return(list(lo, hi, original))
+    lab
 }
 
 
 contrast_categories_custom <- function(variable, newdata) {
-    original <- newdata
-    if (!"rowid" %in% colnames(original)) {
-        original$rowid <- seq_len(nrow(original))
+    variables_df <- variable$value
+    if (is.function(variables_df)) {
+        variables_df <- variables_df(newdata[[variable$name]])
     }
-    hi <- lo <- original
-    if (isTRUE(checkmate::check_function(variable$value))) {
-        variables_df <- variable$value(newdata[[variable$name]])
-    } else if (isTRUE(checkmate::check_data_frame(variable$value))) {
-        variables_df <- variable$value
-    }
-    checkmate::assert_data_frame(variables_df, nrows = nrow(original))
+    checkmate::assert_data_frame(variables_df, nrows = nrow(newdata))
     tmp <- resolve_lo_hi(variables_df, variable$name)
-    lo[[variable$name]] <- tmp$lo
-    hi[[variable$name]] <- tmp$hi
-    out <- list(
-        rowid = original$rowid,
-        lo = lo,
-        hi = hi,
-        original = original,
-        ter = rep(variable$name, nrow(lo)), # lo can be different dimension than newdata
-        lab = "custom",
-        contrast_null = rep(FALSE, nrow(lo))
-    )
-    return(out)
+    list(lo = tmp$lo, hi = tmp$hi, lab = "custom", contrast_null = FALSE)
 }
 
 
