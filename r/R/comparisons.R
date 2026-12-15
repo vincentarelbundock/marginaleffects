@@ -277,10 +277,6 @@ comparisons <- function(
     dots <- list(...)
     sanity_dots(mfx@model, ...)
 
-    # inferences() dispatch
-    inferences_dispatch <- sanitize_inferences_method(vcov)
-    vcov <- inferences_dispatch$vcov
-    inferences_method <- inferences_dispatch$method
     unconditional <- inherits(vcov, "marginaleffects_vcov_unconditional")
     if (unconditional) {
         vcov <- sanitize_unconditional_vcov_request(vcov, mfx)
@@ -398,8 +394,7 @@ comparisons <- function(
         cmp[["df"]] <- NULL
     }
 
-    capture_replay <- identical(inferences_method, "simulation") ||
-        settings_equal("marginaleffects_capture_simulation_replay", TRUE)
+    capture_replay <- settings_equal("marginaleffects_capture_simulation_replay", TRUE)
     mfx <- simulation_replay_store(
         mfx,
         built$plan,
@@ -414,7 +409,6 @@ comparisons <- function(
         transform = transform,
         equivalence = equivalence,
         class_name = "comparisons",
-        inferences_method = inferences_method,
         ...
     ))
 }
