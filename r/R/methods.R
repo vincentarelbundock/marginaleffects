@@ -126,6 +126,9 @@ check_inference_available <- function(x, mfx) {
     }
     # compare shared key columns only, so that selecting columns does not error
     cur <- estimate_row_keys(x)
+    # Within a single fit even data-dependent summaries must stay in place.
+    ref$keys <- c(ref$keys, ref$grid)
+    cur$keys <- c(cur$keys, cur$grid)
     cols <- intersect(names(ref$keys), names(cur$keys))
     relabelled <- !identical(cur$keys[cols], ref$keys[cols])
     est <- as.numeric(x[["estimate"]])

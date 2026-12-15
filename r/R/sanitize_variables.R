@@ -66,24 +66,11 @@ get_predictors <- function(variables, mfx) {
     return(predictors)
 }
 
-add_prediction_functions <- function(predictors, modeldata) {
-    # functions to values
-    # only for predictions; get_comparisons_data_numeric handles this for comparisons()
-    # do this before NULL-to-defaults so we can fill it in with default in case of failure
-    for (v in names(predictors)) {
-        if (is.function(predictors[[v]])) {
-            tmp <- hush(predictors[[v]](modeldata[[v]]))
-            if (is.null(tmp)) {
-                msg <- sprintf(
-                    "The `%s` function produced invalid output when applied to the dataset used to fit the model.",
-                    v
-                )
-                warn_sprintf(msg)
-            }
-            predictors[[v]] <- tmp
-        }
-    }
-    predictors
+# Functions which enumerate observed values define levels, not summary
+# positions. Other numeric functions supply an ordered vector of summaries.
+grid_summary_function <- function(fun) {
+    is.function(fun) && !identical(fun, unique) && !identical(fun, unique_s) &&
+        !identical(fun, identity)
 }
 
 # string shortcuts for numeric variables in predictions()
@@ -135,7 +122,7 @@ default_predictor_value <- function(type, x, comparisons) {
         if (comparisons) return(1)
         observed <- unique(x)
         if (length(observed) < 6L) return(observed)
-        return(stats::fivenum(x))
+        return("fivenum")
     }
     if (comparisons) return("reference")
     if (is.factor(x) && !is.null(levels(x))) return(as.factor(levels(x)))
@@ -258,7 +245,18 @@ compile_variables <- function(predictors, mfx) {
         if (type %in% "integer") type <- "numeric"
         x <- mfx@modeldata[[v]]
         value <- predictors[[v]] %||% default_predictor_value(type, x, comparisons)
+        summary_grid <- FALSE
+        if (!comparisons && is.function(value)) {
+            summary_grid <- grid_summary_function(value)
+            value <- hush(value(x))
+            if (is.null(value)) {
+                warn_sprintf("The `%s` function produced invalid output when applied to the dataset used to fit the model.", v)
+                predictors[[v]] <- NULL
+                next
+            }
+        }
         if (!comparisons && type %in% "numeric" && is.character(value)) {
+            summary_grid <- TRUE
             value <- apply_numeric_shortcut(value, x, v)
         }
         shape <- predictor_shape(value, type, x, v, comparisons, nrow(mfx@newdata))
@@ -282,6 +280,7 @@ compile_variables <- function(predictors, mfx) {
             value = value, comparison = comparison, fun_key = key, eps = eps,
             type = type, shape = shape, arguments = op$arguments
         )
+        if (summary_grid && is.numeric(value)) predictors[[v]]$summary_grid <- TRUE
     }
     predictors
 }
@@ -357,9 +356,6 @@ add_variables <- function(
 
     # Extract and normalize predictors
     predictors <- get_predictors(variables, mfx)
-    if (mfx@calling_function == "predictions") {
-        predictors <- add_prediction_functions(predictors, mfx@modeldata)
-    }
     predictors <- compile_variables(predictors, mfx)
     mfx@variables <- sanitize_internal_variables(predictors, mfx)
     return(mfx)
