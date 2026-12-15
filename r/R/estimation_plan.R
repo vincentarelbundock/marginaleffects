@@ -85,8 +85,9 @@ format_estimation_result <- function(
         source <- mfx@newdata
     }
 
-    out <- merge_original_data(out, source, by = by,
-        deduplicate = !prediction, keys = plan$keys)
+    if (isFALSE(by)) {
+        out <- merge_original_data(out, source, deduplicate = !prediction, keys = plan$keys)
+    }
     # A predictor named df must not supply degrees of freedom (#1803).
     if (!prediction && !(unconditional && unconditional_df_has_finite(mfx@df)) && "df" %in% names(out)) {
         out[["df"]] <- NULL

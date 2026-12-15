@@ -51,35 +51,24 @@ align_prediction_rows <- function(plan, frames, newdata, request, draws) {
         out$rowid <- newdata$rowid
     }
 
-    tmp <- unpad(out)
-    out <- tmp$out
-
-    payload <- NULL
-    if (!isTRUE(checkmate::check_function(hypothesis))) {
-        payload <- c("rowidcf", "marginaleffects_wts_internal")
-        if (isTRUE(checkmate::check_character(by))) {
-            payload <- c(payload, by)
-        } else if (isTRUE(checkmate::check_data_frame(by))) {
-            payload <- c(payload, setdiff(intersect(colnames(newdata), colnames(by)), "by"))
-        }
-        if (isTRUE(checkmate::check_formula(hypothesis))) {
-            form <- sanitize_hypothesis_formula(hypothesis)
-            payload <- c(payload, form$group, request$grid_vars)
-        }
-        payload <- unique(payload)
+    # Negative row ids mark factor padding. Record selection for replay.
+    if ("rowid" %in% names(out)) {
+        keep <- out[["rowid"]] > 0
+        plan$keep <- select_estimate_rows(keep)
+        # Isolate the frame before dropping attributes by reference.
+        out <- out[keep, , drop = FALSE]
     }
-
-    out <- merge_original_data(
-        out,
-        newdata,
-        payload = payload,
-        unit_level_only = FALSE
-    )
-
+    # Function hypotheses may inspect any column of the original data.
+    payload <- if (!is.function(hypothesis)) {
+        extra <- if (inherits(hypothesis, "formula")) {
+            c(sanitize_hypothesis_formula(hypothesis)$group, request$grid_vars)
+        }
+        row_metadata_columns(by, newdata, extra)
+    }
+    out <- merge_original_data(out, newdata, payload = payload)
     by <- resolve_by_columns(by, out, "group")
 
     data.table::setattr(out, "posterior_draws", NULL)
-    plan$keep <- tmp$keep
     pred <- plan_evaluate(plan, plan$baseline)
     if (anyNA(pred)) plan$derivative <- "numeric"
     list(out = out, plan = plan, by = by, aggregate = TRUE, aligned = identical(pred, out[["estimate"]]))

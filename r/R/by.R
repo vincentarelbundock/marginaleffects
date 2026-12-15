@@ -23,8 +23,7 @@ resolve_by_rows <- function(estimates, newdata, by, verbose = TRUE) {
             estimates,
             newdata,
             keys = c("rowid", "rowidcf"),
-            payload = missing,
-            unit_level_only = FALSE
+            payload = missing
         )
     }
 
@@ -41,7 +40,7 @@ resolve_by_rows <- function(estimates, newdata, by, verbose = TRUE) {
 
     # The metadata merge and label update preserve input order. Only
     # dropping uncovered rows changes the positions needed for replay.
-    source_id <- covered_by_rows(estimates, verbose)
+    source_id <- select_estimate_rows(labels = estimates[["by"]], verbose = verbose)
     if (!is.null(source_id)) estimates <- estimates[source_id]
     bycols <- intersect(unique(c("term", bycols)), colnames(estimates))
     list(estimates = estimates, bycols = bycols, source_id = source_id)
@@ -58,15 +57,17 @@ map_by_rows <- function(estimates, by) {
 
 
 # NULL denotes complete coverage. An empty index means no rows matched.
-covered_by_rows <- function(estimates, verbose = TRUE) {
-    labels <- estimates[["by"]]
-    if (!anyNA(labels)) return(NULL)
-    if (isTRUE(verbose)) {
-        warning(insight::format_message(
-            "The `by` data.frame does not cover all combinations of response levels and/or predictors. Some estimates will not be included in the aggregation."
-        ), call. = FALSE)
+select_estimate_rows <- function(keep = NULL, labels = NULL, verbose = TRUE) {
+    if (anyNA(labels)) {
+        if (isTRUE(verbose)) {
+            warning(insight::format_message(
+                "The `by` data.frame does not cover all combinations of response levels and/or predictors. Some estimates will not be included in the aggregation."
+            ), call. = FALSE)
+        }
+        mapped <- !is.na(labels)
+        keep <- if (is.null(keep)) mapped else mapped & keep
     }
-    which(!is.na(labels))
+    if (!is.null(keep) && !isTRUE(all(keep))) which(keep)
 }
 
 

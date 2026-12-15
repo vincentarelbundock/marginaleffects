@@ -147,19 +147,21 @@ as_data_table_select <- function(x, cols) {
 }
 
 
+# Carry only the source columns required before grouping and hypotheses.
+row_metadata_columns <- function(by, source, grid_vars = NULL) {
+    groups <- if (is.character(by)) by else if (is.data.frame(by)) {
+        setdiff(intersect(names(source), names(by)), "by")
+    }
+    unique(c("rowidcf", "marginaleffects_wts_internal", groups, grid_vars))
+}
+
+
 merge_original_data <- function(
     out,
     original,
-    by = FALSE,
     keys = "rowid",
     payload = NULL,
-    deduplicate = FALSE,
-    unit_level_only = TRUE) {
-    # Aggregated results do not map one-to-one to the original data.
-    if (isTRUE(unit_level_only) && !isFALSE(by)) {
-        return(out)
-    }
-
+    deduplicate = FALSE) {
     payload <- intersect(setdiff(payload %||% names(original), names(out)), names(original))
     bycols <- intersect(keys, intersect(names(original), names(out)))
     if (!length(payload) || !"rowid" %in% bycols) return(out)
@@ -176,19 +178,14 @@ merge_original_data <- function(
 
     tmp <- as_data_table_select(original, c(bycols, payload))
     if (isTRUE(deduplicate)) {
-        idx <- duplicated(tmp, by = bycols)
-        tmp <- tmp[!idx]
+        tmp <- unique(tmp, by = bycols)
     } else if (anyDuplicated(tmp, by = bycols) > 0) {
-        if (nrow(tmp) != nrow(out)) {
-            tmp <- tmp[rowid %in% out[["rowid"]]]
-        }
+        # Duplicate keys are safe only when rows still align positionally.
+        if (nrow(tmp) > nrow(out)) tmp <- tmp[rowid %in% out[["rowid"]]]
+        if (nrow(tmp) != nrow(out)) return(out)
         outkeys <- as_data_table_select(out, bycols)
-        tmpkeys <- tmp[, ..bycols]
-        if (nrow(outkeys) == nrow(tmpkeys) &&
-            isTRUE(all.equal(outkeys, tmpkeys, check.attributes = FALSE))) {
-            return(cbind(out, tmp[, ..payload]))
-        }
-        return(out)
+        if (!isTRUE(all.equal(outkeys, tmp[, ..bycols], check.attributes = FALSE))) return(out)
+        return(cbind(out, tmp[, ..payload]))
     }
 
     merge(out, tmp, all.x = TRUE, by = bycols, sort = FALSE)

@@ -150,15 +150,14 @@ prepare_elasticities <- function(variables, original, out, by) {
 
 
 comparison_metadata <- function(out, original, by, grid_vars, cross) {
-    # Defer display-only columns until after aggregation. Preserve the grid's
-    # column order for mapping keys and the datagrid order for formula groups.
+    # Character grouping keys join by row identifiers after contrast labels
+    # are resolved. Mapping keys must be available before that step.
     available <- setdiff(names(original), names(out))
+    mapping <- if (is.data.frame(by)) by
     working_cols <- intersect(c(
         "rowidcf", "term", "group", "type", "comparison_idx",
         grep("^contrast", available, value = TRUE),
-        "marginaleffects_wts_internal",
-        if (is.data.frame(by)) setdiff(intersect(available, names(by)), "by"),
-        grid_vars
+        row_metadata_columns(mapping, original, grid_vars)
     ), available)
     if (length(working_cols) > 0) {
         n_out <- nrow(out)
@@ -197,7 +196,6 @@ align_comparison_rows <- function(plan, frames, newdata, request, draws) {
     variables <- plan$variables
     by <- request$by
     original <- plan$predict_args$original
-    pred_or <- frames$or
     grid_vars <- if (inherits(request$hypothesis, "formula")) request$grid_vars
     metadata <- comparison_metadata(data.table(frames$lo), original, by, grid_vars, plan$cross)
     out <- metadata$out
@@ -236,7 +234,7 @@ align_comparison_rows <- function(plan, frames, newdata, request, draws) {
     data.table::set(out, j = "predicted_hi", value = plan$baseline$hi)
     data.table::set(out, j = "predicted", value = plan$baseline$or %||% NA_real_)
 
-    if (isTRUE(checkmate::check_character(by))) {
+    if (is.character(by)) {
         # Join on row identifiers only. Joining on every shared column name
         # silently mismatched rows whenever `newdata` carried a column with an
         # internal name such as `predicted`, `term`, or `contrast`.
@@ -266,7 +264,7 @@ align_comparison_rows <- function(plan, frames, newdata, request, draws) {
     # Verify that joining grouping metadata preserved the raw predictions.
     aligned <- identical(out[["predicted_hi"]], plan$baseline$hi) &&
         identical(out[["predicted_lo"]], plan$baseline$lo) &&
-        (is.null(pred_or) || identical(out[["predicted"]], plan$baseline$or))
+        (is.null(frames$or) || identical(out[["predicted"]], plan$baseline$or))
     recorded <- comparison_plan_record_groups(out, idx, comparison_context, plan, draws)
     list(out = recorded$out, by = by, aligned = aligned, plan = recorded$plan,
         aggregate = plan$pool && any(startsWith(names(out), "contrast")),

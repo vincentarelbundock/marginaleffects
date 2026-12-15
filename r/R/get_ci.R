@@ -74,8 +74,7 @@ get_ci_internal <- function(
                 x <- merge_original_data(
                     x,
                     rowids,
-                    payload = "df",
-                    unit_level_only = FALSE
+                    payload = "df"
                 )
             } else {
                 stop_sprintf("The degrees of freedom argument was ignored.")

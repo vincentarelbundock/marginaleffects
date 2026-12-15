@@ -29,12 +29,7 @@ comparison_plan_record_groups <- function(
     # comparison function.
     keep_mask <- !is.na(out$predicted_lo) & !is.na(out$predicted_hi)
     # Drop unmapped rows before a comparison can average them into a group.
-    covered <- covered_by_rows(out)
-    na_keep <- if (!is.null(covered)) {
-        covered[keep_mask[covered]]
-    } else if (!all(keep_mask)) {
-        which(keep_mask)
-    }
+    na_keep <- select_estimate_rows(keep_mask, out[["by"]])
     if (!is.null(na_keep)) {
         if (!length(na_keep)) stop_all_comparisons_missing()
         out <- out[na_keep]
@@ -54,7 +49,7 @@ comparison_plan_record_groups <- function(
         rows <- group_rows[[j]]
         n <- length(rows)
         group_wts <- out$marginaleffects_wts_internal[rows]
-        source_rows <- if (is.null(na_keep)) rows else na_keep[rows]
+        source_rows <- compose_rows(na_keep, rows)
         call <- comparison_call(
             hi = point$hi[source_rows],
             lo = point$lo[source_rows],
