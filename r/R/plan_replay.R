@@ -545,45 +545,34 @@ compute_plan_jacobian <- function(
     # the well-scaled quantity and reuses the Jacobian rather than discarding
     # it (#1750).
     numeric_jacobian <- function(compose) {
+        # Omit the hypothesis from this replay only. A failed pullback
+        # retries with the original plan, including the hypothesis.
+        replay <- plan
+        if (compose) replay$hyp <- NULL
+        args <- list(
+            mfx = mfx,
+            model_perturbed = mfx@model,
+            type = type,
+            hypothesis = if (compose) NULL else mfx@hypothesis
+        )
         if (identical(kind, "predictions")) {
-            # Delta method callback: predict, then replay prediction plan.
-            fun <- function(model_perturbed, ...) {
-                pred <- prediction_plan_predict(plan, model_perturbed, ...)
-                stages <- prediction_plan_apply_stages(plan, pred)
-                if (isTRUE(compose)) stages$pre else stages$post
+            args$FUN <- function(model_perturbed, ...) {
+                pred <- prediction_plan_predict(replay, model_perturbed, ...)
+                prediction_plan_apply(replay, pred)
             }
-            args <- list(
-                mfx = mfx,
-                model_perturbed = mfx@model,
-                type = type,
-                FUN = fun,
-                hypothesis = if (isTRUE(compose)) NULL else mfx@hypothesis
-            )
         } else {
-            # Delta method callback: predict hi/lo, then replay comparison plan.
-            fun <- function(model_perturbed, ...) {
-                preds <- comparison_plan_predict(plan, model_perturbed, ...)
-                stages <- comparison_plan_apply_stages(
-                    plan,
-                    preds$hi,
-                    preds$lo,
-                    preds$or
-                )
-                if (isTRUE(compose)) stages$pre else stages$post
+            args$FUN <- function(model_perturbed, ...) {
+                preds <- comparison_plan_predict(replay, model_perturbed, ...)
+                comparison_plan_apply(replay, preds$hi, preds$lo, preds$or)
             }
-            args <- list(
-                mfx = mfx,
-                model_perturbed = mfx@model,
-                type = type,
-                FUN = fun,
+            args <- c(args, list(
                 variables = variables,
-                hypothesis = if (isTRUE(compose)) NULL else mfx@hypothesis,
                 hi = contrast_data$hi,
                 lo = contrast_data$lo,
                 original = contrast_data$original,
                 estimates = estimates,
                 numderiv = numderiv
-            )
+            ))
         }
         args <- utils::modifyList(args, dots)
         do_call(get_delta_jacobian, args)

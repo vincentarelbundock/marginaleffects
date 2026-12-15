@@ -87,22 +87,15 @@ jacobian_analytic_comparison_exact <- function(
   pred_lo,
   plan
 ) {
+  # Map each group to the original predictions without reordering both matrices.
+  input_rows <- comparison_plan_input_rows(plan)
   out <- matrix(NA_real_, nrow = plan$n_comp, ncol = ncol(X_hi))
 
   for (g in plan$groups) {
-    key <- g$fun_key
-    # A custom closure records fun_key = NA. It must land on the numeric
-    # fallback: arbitrary code has no recorded closed form, and probing it
-    # cannot prove one.
-    if (
-      isTRUE(g$uses_y) || !is.character(key) || length(key) != 1L || is.na(key)
-    ) {
-      return(NULL)
-    }
-    idx <- g$idx
+    idx <- if (is.null(input_rows)) g$idx else input_rows[g$idx]
     n_out <- length(g$out_idx)
     grad <- comparison_gradient_exact(
-      fun_key = key,
+      fun_key = g$fun_key,
       hi = pred_hi[idx],
       lo = pred_lo[idx],
       args = g$args
@@ -255,13 +248,7 @@ jacobian_analytic_aggregate <- function(J, agg) {
   if (is.null(agg)) {
     return(J)
   }
-  weights <- jacobian_analytic_aggregate_weights(agg, nrow(J))
-  if (is.null(weights)) {
-    return(NULL)
-  }
-  jacobian_analytic_aggregate_contract(
-    J, agg, weights$rows, weights$cols, weights$vals
-  )
+  jacobian_analytic_aggregate_direct(J, NULL, agg)
 }
 
 
@@ -304,20 +291,10 @@ jacobian_analytic_comparison_aggregate <- function(
   d_lo,
   plan
 ) {
-  if (is.null(plan$agg) || length(plan$agg$blocks) == 0L) {
-    return(NULL)
-  }
-  group_ok <- vapply(plan$groups, function(g) {
-    identical(g$fun_key, "difference") &&
-      length(g$idx) == length(g$out_idx)
-  }, logical(1))
-  if (!all(group_ok)) {
-    return(NULL)
-  }
-
+  input_rows <- comparison_plan_input_rows(plan)
   raw_index <- integer(plan$n_comp)
   for (g in plan$groups) {
-    raw_index[g$out_idx] <- g$idx
+    raw_index[g$out_idx] <- if (is.null(input_rows)) g$idx else input_rows[g$idx]
   }
   if (!is.null(plan$est_keep)) {
     raw_index <- raw_index[plan$est_keep]
@@ -528,32 +505,17 @@ compute_analytic_plan_jacobian <- function(
         if (is.null(contrast_data) || length(plan$groups) == 0L) {
           return(NULL)
         }
-        # `plan$need_y` is set for every custom comparison function, because a
-        # user function might accept `y`. Whether it actually does is recorded
-        # per group, and that is the condition which matters here: a group
-        # which ignores the observed outcome has a derivative that does not
-        # depend on it.
-        if (plan_groups_use_y(plan)) {
-          return(NULL)
-        }
-        # Recorded differences have closed-form derivatives. Any other
-        # comparison function is handled as its own stage further down.
-        difference_groups <- all(vapply(plan$groups, function(g) {
-          isTRUE(g$fun_key %in% c("difference", "differenceavg", "differenceavgwts"))
-        }, logical(1)))
-        # A group whose function has no recorded closed form -- a custom
-        # closure, or any key outside the derivative registry -- can only end
-        # in rejection, so reject it here, before the model matrices are
-        # scanned and aligned. This is the statically obvious case; every
-        # data-dependent rejection stays where the data is.
-        if (!difference_groups) {
-          supported <- vapply(plan$groups, function(g) {
-            key <- g$fun_key
-            is.character(key) && length(key) == 1L && !is.na(key)
-          }, logical(1))
-          if (!all(supported)) {
+        # Reject custom functions and dependencies on y before touching the
+        # model matrices. Only rowwise differences can skip the group gradients.
+        direct_difference <- !is.null(plan$agg)
+        for (g in plan$groups) {
+          key <- g$fun_key
+          if (isTRUE(g$uses_y) || !is.character(key) || length(key) != 1L ||
+              !key %in% names(comparison_function_dict)) {
             return(NULL)
           }
+          direct_difference <- direct_difference && identical(key, "difference") &&
+            length(g$idx) == length(g$out_idx)
         }
         X_hi <- align_matrix(attr(
           contrast_data$hi,
@@ -643,16 +605,6 @@ compute_analytic_plan_jacobian <- function(
       aggregated_early <- FALSE
 
       if (identical(kind, "comparisons")) {
-        rows <- comparison_plan_input_rows(plan)
-        if (!is.null(rows)) {
-          X_hi <- X_hi[rows, , drop = FALSE]
-          X_lo <- X_lo[rows, , drop = FALSE]
-          if (!is.null(d_hi)) d_hi <- d_hi[rows]
-          if (!is.null(d_lo)) d_lo <- d_lo[rows]
-          pred_hi <- pred_hi[rows]
-          pred_lo <- pred_lo[rows]
-        }
-
         # Rowwise differences feeding a recorded aggregation fold straight
         # into the aggregation weights and come back already contracted.
         # Every other group shape goes through the exact per-group gradients:
@@ -660,7 +612,7 @@ compute_analytic_plan_jacobian <- function(
         # separately rather than the pair of prediction Jacobians, so a group
         # which aggregates its rows composes them without ever forming an
         # observation-level derivative either.
-        direct <- if (isTRUE(difference_groups)) {
+        direct <- if (direct_difference) {
           jacobian_analytic_comparison_aggregate(
             X_hi = X_hi,
             X_lo = X_lo,
