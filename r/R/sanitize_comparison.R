@@ -2,52 +2,50 @@ wmean <- function(x, w) {
     stats::weighted.mean(x, w)
 }
 
-comparison_function_dict <- list(
-    # default = difference between predictions
-    "difference" = function(hi, lo) hi - lo,
-    "differenceavg" = function(hi, lo) mean(hi - lo),
-    "differenceavgwts" = function(hi, lo, w) wmean(hi - lo, w),
+# Build the three variants once. Keep ordinary functions with explicit formals
+# because the plan uses them to decide which predictions and arguments to supply.
+comparison_family <- function(..., reduce_inputs = FALSE) {
+    unit <- list(...)
+    average <- function(fun, weighted) {
+        reduce <- function(expr) {
+            if (weighted) call("wmean", expr, quote(w)) else call("mean", expr)
+        }
+        if (weighted) formals(fun) <- c(formals(fun), alist(w = ))
+        if (reduce_inputs) {
+            # Ratio of means, not mean of ratios.
+            inputs <- list(hi = reduce(quote(hi)), lo = reduce(quote(lo)))
+            body(fun) <- do.call(substitute, list(body(fun), inputs))
+        } else {
+            body(fun) <- reduce(body(fun))
+        }
+        fun
+    }
+    variants <- function(weighted, suffix) {
+        out <- lapply(unit, average, weighted = weighted)
+        names(out) <- paste0(names(unit), suffix)
+        out
+    }
+    c(unit, variants(FALSE, "avg"), variants(TRUE, "avgwts"))
+}
 
-    # slopes and elasticities
-    "dydx" = function(hi, lo, eps) (hi - lo) / eps,
-    "eyex" = function(hi, lo, eps, y, x) (hi - lo) / eps * (x / y),
-    "eydx" = function(hi, lo, eps, y, x) ((hi - lo) / eps) / y,
-    "dyex" = function(hi, lo, eps, x) ((hi - lo) / eps) * x,
-
-    # average slopes and elasticities
-    "dydxavg" = function(hi, lo, eps) mean((hi - lo) / eps),
-    "eyexavg" = function(hi, lo, eps, y, x) mean((hi - lo) / eps * (x / y)),
-    "eydxavg" = function(hi, lo, eps, y, x) mean(((hi - lo) / eps) / y),
-    "dyexavg" = function(hi, lo, eps, x) mean(((hi - lo) / eps) * x),
-    "dydxavgwts" = function(hi, lo, eps, w) wmean((hi - lo) / eps, w),
-    "eyexavgwts" = function(hi, lo, eps, y, x, w) wmean((hi - lo) / eps * (x / y), w),
-    "eydxavgwts" = function(hi, lo, eps, y, x, w) wmean(((hi - lo) / eps) / y, w),
-    "dyexavgwts" = function(hi, lo, eps, x, w) wmean(((hi - lo) / eps) * x, w),
-
-    # ratios
-    "ratio" = function(hi, lo) hi / lo,
-    "ratioavg" = function(hi, lo) mean(hi) / mean(lo),
-    "ratioavgwts" = function(hi, lo, w) wmean(hi, w) / wmean(lo, w),
-
-    "lnratio" = function(hi, lo) log(hi / lo),
-    "lnratioavg" = function(hi, lo) log(mean(hi) / mean(lo)),
-    "lnratioavgwts" = function(hi, lo, w) log(wmean(hi, w) / wmean(lo, w)),
-
-    "lnor" = function(hi, lo) log((hi / (1 - hi)) / (lo / (1 - lo))),
-    "lnoravg" = function(hi, lo) log((mean(hi) / (1 - mean(hi))) / (mean(lo) / (1 - mean(lo)))),
-    "lnoravgwts" = function(hi, lo, w)
-        log(
-            (wmean(hi, w) / (1 - wmean(hi, w))) / (wmean(lo, w) / (1 - wmean(lo, w)))
-        ),
-
-    # others
-    "lift" = function(hi, lo) (hi - lo) / lo,
-    "liftavg" = function(hi, lo) (mean(hi - lo)) / mean(lo),
-    "liftavgwts" = function(hi, lo, w) (wmean(hi - lo, w)) / wmean(lo, w),
-
-    "expdydx" = function(hi, lo, eps) (exp(hi) - exp(lo)) / eps,
-    "expdydxavg" = function(hi, lo, eps) mean((exp(hi) - exp(lo)) / eps),
-    "expdydxavgwts" = function(hi, lo, eps, w) wmean((exp(hi) - exp(lo)) / eps, w)
+comparison_function_dict <- c(
+    comparison_family(difference = function(hi, lo) hi - lo),
+    comparison_family(
+        dydx = function(hi, lo, eps) (hi - lo) / eps,
+        eyex = function(hi, lo, eps, y, x) (hi - lo) / eps * (x / y),
+        eydx = function(hi, lo, eps, y, x) ((hi - lo) / eps) / y,
+        dyex = function(hi, lo, eps, x) ((hi - lo) / eps) * x
+    ),
+    comparison_family(ratio = function(hi, lo) hi / lo, reduce_inputs = TRUE),
+    comparison_family(lnratio = function(hi, lo) log(hi / lo), reduce_inputs = TRUE),
+    comparison_family(lnor = function(hi, lo) log((hi / (1 - hi)) / (lo / (1 - lo))), reduce_inputs = TRUE),
+    # Preserve the order of operations for lift, including cancellation in hi - lo.
+    list(
+        lift = function(hi, lo) (hi - lo) / lo,
+        liftavg = function(hi, lo) mean(hi - lo) / mean(lo),
+        liftavgwts = function(hi, lo, w) wmean(hi - lo, w) / wmean(lo, w)
+    ),
+    comparison_family(expdydx = function(hi, lo, eps) (exp(hi) - exp(lo)) / eps)
 )
 
 # Exact derivatives of the built-in comparison functions.
@@ -185,43 +183,26 @@ comparison_gradient_excluded <- c(
 )
 
 
-comparison_label_dict <- list(
-    "difference" = "%s - %s",
-    "differenceavg" = "%s - %s",
-    "differenceavgwts" = "%s - %s",
-    "dydx" = "dY/dX",
-    "eyex" = "eY/eX",
-    "eydx" = "eY/dX",
-    "dyex" = "dY/eX",
-    "dydxavg" = "dY/dX",
-    "eyexavg" = "eY/eX",
-    "eydxavg" = "eY/dX",
-    "dyexavg" = "dY/eX",
-    "dydxavgwts" = "dY/dX",
-    "eyexavgwts" = "eY/eX",
-    "eydxavgwts" = "eY/dX",
-    "dyexavgwts" = "dY/eX",
-    "ratio" = "%s / %s",
-    "ratioavg" = "mean(%s) / mean(%s)",
-    "ratioavgwts" = "mean(%s) / mean(%s)",
-    "lnratio" = "ln(%s / %s)",
-    "lnratioavg" = "ln(mean(%s) / mean(%s))",
-    "lnratioavgwts" = "ln(mean(%s) / mean(%s))",
-    "lnor" = "ln(odds(%s) / odds(%s))",
-    "lnoravg" = "ln(odds(%s) / odds(%s))",
-    "lnoravgwts" = "ln(odds(%s) / odds(%s))",
-
-    # Keep %s placeholders so categorical contrasts retain lo/hi labels.
-    "lift" = "lift(%s, %s)",
-    "liftavg" = "lift(%s, %s)",
-    "liftavgwts" = "lift(%s, %s)",
-    # All three must carry the label: get_comparisons_data_numeric() keys the
-    # eps-step derivative contrast off it, and without an entry the averaged
-    # variants silently fell back to the default "+1" unit contrast.
-    "expdydx" = "d exp(Y)/dX",
-    "expdydxavg" = "d exp(Y)/dX",
-    "expdydxavgwts" = "d exp(Y)/dX"
-)
+comparison_label_dict <- local({
+    labels <- list(
+        difference = "%s - %s",
+        dydx = "dY/dX",
+        eyex = "eY/eX",
+        eydx = "eY/dX",
+        dyex = "dY/eX",
+        ratio = "%s / %s",
+        lnratio = "ln(%s / %s)",
+        lnor = "ln(odds(%s) / odds(%s))",
+        lift = "lift(%s, %s)",
+        expdydx = "d exp(Y)/dX"
+    )
+    keys <- names(comparison_function_dict)
+    out <- labels[sub("avg(wts)?$", "", keys)]
+    names(out) <- keys
+    out$ratioavg <- out$ratioavgwts <- "mean(%s) / mean(%s)"
+    out$lnratioavg <- out$lnratioavgwts <- "ln(mean(%s) / mean(%s))"
+    out
+})
 
 sanity_comparison <- function(comparison) {
     # wts versions are used internally but not available directly to users
