@@ -138,7 +138,9 @@ datagrid <- function(
     # Issue #1803: a nested counterfactual grid keeps the variables that the
     # earlier grid overwrote, so that their assigned values are never taken
     # for observations.
+    grid_summaries <- list()
     previous_datagrid <- if (identical(grid_type, "counterfactual")) {
+        grid_summaries <- attr(newdata, "marginaleffects_grid_summaries") %||% list()
         attr(newdata, "variable_names_datagrid")
     }
 
@@ -243,7 +245,22 @@ datagrid <- function(
 
     modeldata <- if (NROW(mfx@modeldata) > 0) mfx@modeldata
     level_cols <- intersect(focal, names(modeldata))
-    out_split <- lapply(groups, function(group) {
+    # Keep the original order and ties before unique() and CJ() change them.
+    # A later counterfactual intervention can replace an earlier summary.
+    grid_summaries[focal] <- NULL
+    summary_names <- character()
+    if (internal) {
+        for (v in mfx@variables) {
+            if (isTRUE(v$summary_grid)) grid_summaries[[v$name]] <- v$value
+        }
+    } else {
+        candidates <- explicit
+        if (grid_type != "counterfactual") candidates <- c(candidates, summarize)
+        summary_names <- setdiff(names(Filter(grid_summary_function, candidates)), by)
+    }
+    out_split <- vector("list", length(groups))
+    for (k in seq_along(groups)) {
+        group <- groups[[k]]
         values <- list()
         for (e in focal) {
             value <- explicit[[e]]
@@ -270,10 +287,27 @@ datagrid <- function(
                 modeldata_col = if (e %in% level_cols) modeldata[[e]]
             )
         }
-        datagrid_bind(group, held, values, grid_type)
-    })
+        out_split[[k]] <- datagrid_bind(group, held, values, grid_type)
+        for (e in summary_names) {
+            raw <- values[[e]] %||% held[[e]]
+            if (!is.numeric(raw)) next
+            if (length(by)) {
+                grid_summaries[[e]][[k]] <- raw
+            } else {
+                grid_summaries[[e]] <- raw
+            }
+        }
+    }
+    # Equal summaries in different groups are separate positions.
+    if (length(by) && length(summary_names)) {
+        labels <- lapply(groups, function(g) as.data.frame(g)[1L, by, drop = FALSE])
+        for (e in intersect(summary_names, names(grid_summaries))) {
+            attr(grid_summaries[[e]], "groups") <- labels
+        }
+    }
     out <- data.frame(data.table::rbindlist(out_split), check.names = FALSE)
 
+    if (length(grid_summaries)) attr(out, "marginaleffects_grid_summaries") <- grid_summaries
     attr(out, "variable_names_datagrid") <- unique(c(previous_datagrid, focal))
     attr(out, "marginaleffects_variable_class") <- variable_class
 
