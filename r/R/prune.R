@@ -32,8 +32,9 @@ prune.marginaleffects <- function(tree, component = "all", ...) {
         }
         attr(tree, "lean") <- TRUE
     } else if (component == "modeldata") {
-        # Do not prune modeldata for dbarts, mlr3, or tidymodels models
-        if (inherits(mfx@model, c("bart", "Learner", "model_fit", "workflow"))) {
+        # Do not prune modeldata for dbarts, mlr3, or tidymodels models. sdmTMB
+        # refits need the coordinates and other columns outside the formula.
+        if (inherits(mfx@model, c("bart", "Learner", "model_fit", "workflow", "sdmTMB"))) {
             attr(tree, "marginaleffects") <- mfx
             return(tree)
         }

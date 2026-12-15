@@ -11,6 +11,7 @@ Breaking changes:
 
 New features:
 
+* Support for `sdmTMB::sdmTMB()` models. Predictions exclude the random fields and random intercepts by default; use `re_form = "all"` or `re_form_iid = "all"` to include them. Delta, hurdle, and smoother models are not supported. Thanks to @sschooler for report #1136 and to @M-Colley for PR #1801.
 * Support for ordinal models fitted with `glmmTMB::glmmTMB(family = glmmTMB::ordinal())`. The default `type = "probs"` returns one probability per outcome level, and uncertainty accounts for both the fixed effects and the cutpoints. Thanks to @strengejacke for report #1759.
 * `vcov = "unconditional"` supports `WeightIt::glm_weightit()` and `WeightIt::lm_weightit()` models. `multinom_weightit` and `ordinal_weightit` remain unsupported. Thanks to @ngreifer for report #1765.
 
@@ -52,6 +53,7 @@ Bug fixes:
 
 Misc:
 
+* Refits and pre-inference checks dispatch on the model class: `inferences()` calls `sanity_inferences_model()`, and `refit()` and the folds of `inferences(method = "conformal_cv+")` call `refit_model()`. The class-specific code for tidymodels, mlr3, and `coxph` moved to their `methods_*.R` files. CV+ fold refits now share the checks of bootstrap refits: a `weights`, `offset`, or `subset` argument that refers to an object outside the data raises an error instead of being misaligned with the fold rows.
 * `mvgam`: tests now target `mvgam` 2.0.0 and use a model stored in the test archive, because `mvgam` no longer ships `mvgam_example1`. Thanks to @nicholasjclark for PR #1797.
 
 ## 1.0.0
