@@ -1026,6 +1026,50 @@ transform_function <- function(transform) {
 }
 
 
+# The transformed jacobian is only used by vcov() and hypotheses() on the
+# result, but it is expensive with many rows: finalize_estimates() records the
+# transforms, and components() applies them when the jacobian is requested.
+add_jacobian_transform <- function(mfx, estimate, value, transform, elementwise = FALSE) {
+    transform <- transform_function(transform)
+    if (is.null(transform) || is.null(mfx@jacobian) || is.null(estimate)) {
+        return(mfx)
+    }
+    step <- list(estimate = estimate, value = value, transform = transform, elementwise = elementwise)
+    mfx@jacobian_transform <- c(mfx@jacobian_transform, list(step))
+    mfx
+}
+
+
+resolve_jacobian_transform <- function(mfx) {
+    # objects saved by older versions lack this slot
+    steps <- if (methods::.hasSlot(mfx, "jacobian_transform")) mfx@jacobian_transform
+    if (is.null(steps)) {
+        return(mfx)
+    }
+    mfx@jacobian_transform <- NULL
+    # e.g., estimates pooled across imputations
+    if (!is.null(mfx@inference_unavailable)) {
+        return(mfx)
+    }
+    for (step in steps) {
+        # the function may use a variable which was modified since the call
+        value <- tryCatch(suppressWarnings(as.numeric(step$transform(step$estimate))), error = function(e) NULL)
+        if (!isTRUE(all.equal(value, as.numeric(step$value)))) {
+            mfx@jacobian <- NULL
+            mfx@inference_unavailable <- paste(
+                "Covariance-based inference is unavailable because the `transform`",
+                "function no longer returns the same values as in the original call.",
+                "It may use a variable which was modified since. Please call the",
+                "function again."
+            )
+            return(mfx)
+        }
+        mfx <- update_jacobian_transform(mfx, step$estimate, step$transform, elementwise = step$elementwise)
+    }
+    mfx
+}
+
+
 # Issue #1803: backtransform() moves estimates to the transformed scale, so the
 # stored jacobian must follow, or vcov() and hypotheses() pair transformed
 # estimates with an untransformed covariance. With elementwise transforms,
@@ -1037,8 +1081,7 @@ transform_function <- function(transform) {
 # `elementwise = TRUE` skips the check that the transform is elementwise. It
 # is for the model's own inverse link (predictions() on the link scale), which
 # is elementwise by construction: the check calls the transform about
-# 4 * log2(n) times on all n estimates, which dominated unit-level
-# predictions() on large data.
+# 4 * log2(n) times on all n estimates.
 update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FALSE) {
     transform <- transform_function(transform)
     J <- mfx@jacobian

@@ -1,4 +1,10 @@
 sanity_reserved <- function(mfx) {
+    if ("marginaleffects_wts_internal" %in% mfx@variable_names_predictors) {
+        stop_sprintf(
+            "The predictor `marginaleffects_wts_internal` is reserved for averaging weights. Rename the predictor and refit the model."
+        )
+    }
+
     modeldata <- mfx@modeldata
     # reserved keywords
     # Issue #697: we used to allow "group", as long as it wasn't in

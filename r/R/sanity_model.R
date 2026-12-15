@@ -131,6 +131,7 @@ sanity_model_supported_class <- function(model, custom = TRUE) {
             "rlmerMod",
             "rq",
             c("scam", "glm", "lm"),
+            "sdmTMB",
             c("selection", "selection", "list"),
             "speedglm",
             "speedlm",

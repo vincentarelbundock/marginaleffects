@@ -210,17 +210,8 @@ inferences <- function(
         }
     }
 
-    if (coxph_has_sparse_frailty(mfx@model)) {
-        stop_sprintf("Sparse frailty models support point estimates only.")
-    }
-
-    if (inherits(mfx@model, c("Learner", "model_fit", "workflow"))) {
-        if (method == "simulation") {
-            msg <- "Simulation-based inference is not supported for this class."
-            stop_sprintf(msg)
-        }
-        checkmate::assert_data_frame(data_train, null.ok = FALSE)
-    }
+    # model-specific checks: `sanity_inferences_model()` methods
+    sanity_inferences_model(mfx@model, method = method, data_train = data_train, estimator = estimator)
 
     # Issue #1501: `newdata` should only use the pre-evaluated `newdata` instead of bootstrapping datagrid()
     mfx <- attr(x, "marginaleffects")
@@ -312,5 +303,41 @@ inferences <- function(
         )
     }
 
+    return(out)
+}
+
+
+# Issue #1810: `f(model, vcov = "boot", R = 7)` is evaluated as
+# `inferences(f(model, vcov = FALSE), method = "boot", R = 7)`. `R`,
+# `conf_type`, and `data_train` are arguments of `inferences()`. Left in `...`,
+# they would be sent to the prediction function in every replicate.
+#
+# Called at the top of `predictions()` and `comparisons()`. Returns `NULL` when
+# `vcov` is not a shorthand. Multiple imputation models are left alone:
+# `process_imputation()` evaluates the call again for each imputed dataset, and
+# the shorthand is applied there.
+inferences_shorthand <- function(vcov, model) {
+    methods <- c("rsample", "boot", "fwb", "simulation")
+    if (!isTRUE(checkmate::check_choice(vcov, methods)) || inherits(model, c("mira", "amest"))) {
+        return(NULL)
+    }
+
+    # the call to `predictions()` or `comparisons()`, and the frame it came from
+    env <- parent.frame(2L)
+    call <- match.call(sys.function(sys.parent()), sys.call(sys.parent()), envir = env)
+
+    nms <- intersect(names(call), c("R", "conf_type", "data_train"))
+    args <- lapply(stats::setNames(nms, nms), function(n) eval(call[[n]], env))
+    for (n in nms) {
+        call[[n]] <- NULL
+    }
+    call[["vcov"]] <- FALSE
+    out <- eval(call, env)
+    out <- do.call(inferences, c(list(x = out, method = vcov), args))
+
+    # `refit()` evaluates the stored call: keep the request to resample
+    mfx <- attr(out, "marginaleffects")
+    mfx@call[["vcov"]] <- vcov
+    attr(out, "marginaleffects") <- mfx
     return(out)
 }

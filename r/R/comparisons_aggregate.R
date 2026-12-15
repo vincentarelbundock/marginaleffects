@@ -620,7 +620,6 @@ comparisons_aggregate <- function(
     cross,
     hypothesis,
     unconditional,
-    inferences_method,
     dots) {
     model <- mfx@model
     type <- mfx@type
@@ -636,9 +635,6 @@ comparisons_aggregate <- function(
     }
     if (isTRUE(unconditional)) {
         return("unconditional vcov")
-    }
-    if (!is.null(inferences_method)) {
-        return("inferences")
     }
     if (settings_equal("marginaleffects_capture_simulation_replay", TRUE)) {
         return("simulation replay")
@@ -991,7 +987,6 @@ predictions_aggregate <- function(
     by,
     hypothesis,
     unconditional,
-    inferences_method,
     vcov,
     type,
     df,
@@ -1005,9 +1000,6 @@ predictions_aggregate <- function(
     }
     if (isTRUE(unconditional)) {
         return("unconditional vcov")
-    }
-    if (!is.null(inferences_method)) {
-        return("inferences")
     }
     if (settings_equal("marginaleffects_capture_simulation_replay", TRUE)) {
         return("simulation replay")
@@ -1268,6 +1260,9 @@ aggregate_compare <- function(default, fast) {
         fail("one result has no internal object")
     }
     if (!is.null(mfx_a)) {
+        # compare the jacobians which components() returns
+        mfx_a <- resolve_jacobian_transform(mfx_a)
+        mfx_b <- resolve_jacobian_transform(mfx_b)
         bad <- aggregate_compare_slots(mfx_a, mfx_b, se_tol)
         if (length(bad) > 0) {
             fail(sprintf("internal slots differ: %s", toString(bad)))
