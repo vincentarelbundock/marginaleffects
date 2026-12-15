@@ -140,7 +140,23 @@ apply_plan_hypothesis <- function(hyp, est) {
 
 
 # Row subset which works for both vectors and n x k matrices.
-plan_rows <- function(x, i) {
+# A NULL index is identity. Each index maps output positions to source rows.
+compose_rows <- function(source, rows) {
+    if (is.null(source)) return(rows)
+    if (is.null(rows)) return(source)
+    source[rows]
+}
+
+
+plan_output_index <- function(plan) {
+    # Earlier comparison plans stored ordering and NA removal separately.
+    plan$keep %||% compose_rows(plan$order, plan$est_keep)
+}
+
+
+plan_output_rows <- function(plan, x) {
+    i <- plan_output_index(plan)
+    if (is.null(i)) return(x)
     if (is.matrix(x)) x[i, , drop = FALSE] else x[i]
 }
 

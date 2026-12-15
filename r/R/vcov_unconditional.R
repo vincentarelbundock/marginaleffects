@@ -371,28 +371,11 @@ get_unconditional_comparison_base <- function(plan, model, rowid, n) {
     lo <- preds$lo
     y <- preds$or
 
-    if (!is.null(plan$na_keep)) {
-        hi <- hi[plan$na_keep]
-        lo <- lo[plan$na_keep]
-        if (!is.null(y)) {
-            y <- y[plan$na_keep]
-        }
-        rowid <- rowid[plan$na_keep]
-    }
-    if (!is.null(plan$perm)) {
-        hi <- hi[plan$perm]
-        lo <- lo[plan$perm]
-        if (!is.null(y)) {
-            y <- y[plan$perm]
-        }
-        rowid <- rowid[plan$perm]
-    }
-
     est <- numeric(plan$n_comp)
     est_rowid <- rep(NA_integer_, plan$n_comp)
     phi <- matrix(0, nrow = n, ncol = plan$n_comp)
 
-    for (g in plan$groups) {
+    for (g in comparison_groups(plan)) {
         con <- comparison_plan_group_eval(g, hi = hi, lo = lo, y = y)
         if (length(con) == 1L && !is.finite(con)) {
             stop_sprintf(
@@ -416,10 +399,11 @@ get_unconditional_comparison_base <- function(plan, model, rowid, n) {
         }
     }
 
-    if (!is.null(plan$est_keep)) {
-        est <- est[plan$est_keep]
-        est_rowid <- est_rowid[plan$est_keep]
-        phi <- phi[, plan$est_keep, drop = FALSE]
+    keep <- plan_output_index(plan)
+    if (!is.null(keep)) {
+        est <- est[keep]
+        est_rowid <- est_rowid[keep]
+        phi <- phi[, keep, drop = FALSE]
     }
 
     list(estimate = est, rowid = est_rowid, phi = phi)

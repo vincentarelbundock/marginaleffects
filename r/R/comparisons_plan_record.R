@@ -46,14 +46,7 @@ comparison_plan_record_groups <- function(
     idx <- intersect(idx, colnames(out))
     n_out <- nrow(out)
     group_rows <- plan_group_rows(out, idx, preserve_order)$rows
-    perm <- unlist(group_rows, use.names = FALSE)
-    group_len <- lengths(group_rows)
-    out_sorted <- out[perm]
-    perm_store <- if (identical(perm, seq_len(n_out))) NULL else perm
-    input_rows <- comparison_input_rows(na_keep, perm_store)
-
-    last <- cumsum(group_len)
-    n_groups <- length(group_len)
+    n_groups <- length(group_rows)
     plan_groups <- vector("list", n_groups)
     out_rows <- vector("list", n_groups)
     estimates <- vector("list", n_groups)
@@ -61,18 +54,18 @@ comparison_plan_record_groups <- function(
     n_comp <- 0L
 
     for (j in seq_len(n_groups)) {
-        n <- group_len[[j]]
-        rows <- seq.int(last[[j]] - n + 1L, last[[j]])
-        group_wts <- out_sorted$marginaleffects_wts_internal[rows]
-        source_rows <- if (is.null(input_rows)) rows else input_rows[rows]
+        rows <- group_rows[[j]]
+        n <- length(rows)
+        group_wts <- out$marginaleffects_wts_internal[rows]
+        source_rows <- if (is.null(na_keep)) rows else na_keep[rows]
         call <- comparison_call(
             hi = point$hi[source_rows],
             lo = point$lo[source_rows],
             y = point$y[source_rows],
             n = n,
-            term = out_sorted$term[rows[1L]],
+            term = out$term[rows[1L]],
             wts = group_wts,
-            tmp_idx = out_sorted$tmp_idx[rows],
+            tmp_idx = out$tmp_idx[rows],
             context = context
         )
         # A scalar represents the whole group. Carry its total weight so
@@ -83,7 +76,7 @@ comparison_plan_record_groups <- function(
         out_wts[[j]] <- if (call$scalar) sum(group_wts) else group_wts
         estimates[[j]] <- call$value
         call$value <- NULL
-        call$idx <- rows
+        call$idx <- source_rows
         call$out_idx <- if (call$scalar) n_comp + 1L else seq.int(n_comp + 1L, n_comp + size)
         n_comp <- n_comp + size
         plan_groups[[j]] <- call
@@ -92,20 +85,16 @@ comparison_plan_record_groups <- function(
     # Validated comparison functions return either one value or one per row.
     # Only a scalar for a multi-row group changes the output layout.
     reduced <- n_comp < n_out
-    if (reduced) {
-        positions <- unlist(out_rows, use.names = FALSE)
-        out <- out_sorted[positions]
-        if ("marginaleffects_wts_internal" %in% colnames(out)) {
-            data.table::set(out, j = "marginaleffects_wts_internal", value = unlist(out_wts, use.names = FALSE))
-        }
-    } else {
-        out <- out_sorted
+    positions <- unlist(out_rows, use.names = FALSE)
+    out <- out[positions]
+    if (reduced && "marginaleffects_wts_internal" %in% colnames(out)) {
+        data.table::set(out, j = "marginaleffects_wts_internal", value = unlist(out_wts, use.names = FALSE))
     }
     data.table::set(out, j = "estimate", value = unlist(estimates, use.names = FALSE))
 
     order_store <- NULL
     if (isTRUE(preserve_order)) {
-        ord <- order(if (reduced) perm[positions] else perm)
+        ord <- order(positions)
         if (!identical(ord, seq_along(ord))) {
             out <- out[ord]
             order_store <- ord
@@ -133,14 +122,9 @@ comparison_plan_record_groups <- function(
     }
 
     plan <- c(plan, list(
-        input_rows = input_rows,
-        # Unconditional inference still reads these two steps separately.
-        na_keep = na_keep,
-        perm = perm_store,
         groups = plan_groups,
         n_comp = n_comp,
-        order = order_store,
-        est_keep = est_keep,
+        keep = compose_rows(order_store, est_keep),
         agg = NULL,
         hyp = NULL
     ))
@@ -148,18 +132,15 @@ comparison_plan_record_groups <- function(
 }
 
 
-# Map group positions directly to raw predictions. NULL denotes identity.
-comparison_input_rows <- function(keep, perm) {
-    if (is.null(keep)) return(perm)
-    if (is.null(perm)) return(keep)
-    keep[perm]
-}
-
-
-comparison_plan_input_rows <- function(plan) {
-    if ("input_rows" %in% names(plan)) return(plan$input_rows)
-    # Older fitted objects store only the separate selection and permutation.
-    comparison_input_rows(plan$na_keep, plan$perm)
+# Older plans indexed groups into a filtered, sorted prediction vector.
+# New groups address the original prediction rows directly.
+comparison_groups <- function(plan) {
+    rows <- plan$input_rows %||% compose_rows(plan$na_keep, plan$perm)
+    if (is.null(rows)) return(plan$groups)
+    lapply(plan$groups, function(g) {
+        g$idx <- rows[g$idx]
+        g
+    })
 }
 
 
@@ -168,38 +149,23 @@ comparison_plan_apply <- function(plan, hi, lo, y = NULL) {
 }
 
 
-# Comparison stage of the plan: per-group comparison functions with the
-# recorded missing-value, permutation, and missing-estimate index steps. `hi`,
-# `lo`, and `y` are vectors of point predictions or n_pred x k matrices of
-# draws; the result has one element (row) per comparison estimate.
+# Accept vectors of point predictions or matrices of posterior draws; the result has one element (row) per comparison estimate.
 comparison_plan_apply_groups <- function(plan, hi, lo, y = NULL) {
     stopifnot(plan_nrow(hi) == plan$n_pred)
     stopifnot(plan_nrow(lo) == plan$n_pred)
-    rows <- comparison_plan_input_rows(plan)
-    if (!is.null(rows)) {
-        hi <- plan_rows(hi, rows)
-        lo <- plan_rows(lo, rows)
-        if (!is.null(y)) y <- plan_rows(y, rows)
-    }
-
+    groups <- comparison_groups(plan)
     if (is.matrix(hi)) {
         est <- matrix(NA_real_, nrow = plan$n_comp, ncol = ncol(hi))
-        for (g in plan$groups) {
+        for (g in groups) {
             est[g$out_idx, ] <- comparison_plan_group_eval_draws(g, hi = hi, lo = lo, y = y)
         }
     } else {
         est <- numeric(plan$n_comp)
-        for (g in plan$groups) {
+        for (g in groups) {
             est[g$out_idx] <- comparison_plan_group_eval(g, hi = hi, lo = lo, y = y)
         }
     }
-    if (!is.null(plan$order)) {
-        est <- plan_rows(est, plan$order)
-    }
-    if (!is.null(plan$est_keep)) {
-        est <- plan_rows(est, plan$est_keep)
-    }
-    est
+    plan_output_rows(plan, est)
 }
 
 

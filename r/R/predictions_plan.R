@@ -1,11 +1,5 @@
 prediction_grids <- function(mfx, spec, vcov) {
-    variables <- spec$variables
-    # analogous to comparisons(variables=list(...))
-    if (!is.null(variables)) {
-        mfx <- add_variables(
-            variables = variables,
-            mfx = mfx
-        )
+    if (!is.null(spec$variables)) {
         # Issue #1803: the expansion overwrites the focal variables, after
         # which rows of a user-built `newdata` can become ambiguous (e.g., a
         # treated and an untreated unit with the same covariates). Identify
@@ -26,7 +20,7 @@ prediction_grids <- function(mfx, spec, vcov) {
             grid_type = "counterfactual",
             marginaleffects_internal = mfx
         )
-        for (v in mfx@variables) {
+        for (v in spec$variables) {
             args[[v$name]] <- v$value
         }
         mfx@newdata <- do.call("datagrid", args)
@@ -86,8 +80,7 @@ record_prediction_rows <- function(plan, frames, mfx, by, hypothesis, spec) {
 
     data.table::setattr(out, "posterior_draws", NULL)
     # A metadata join should preserve the unpadded prediction order.
-    pred <- plan$baseline$pred
-    if (!is.null(plan$keep)) pred <- pred[plan$keep]
+    pred <- plan_output_rows(plan, plan$baseline$pred)
     plan$has_na <- anyNA(pred)
     list(plan = plan, out = out, by = by, draws = tmp$draws,
         aggregate = spec$aggregate, aligned = identical(pred, out[["estimate"]]))

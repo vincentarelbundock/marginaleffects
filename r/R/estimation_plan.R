@@ -1,8 +1,113 @@
+# Call reconstruction, newdata capture and imputation use the public frame.
+# The two estimands share the remaining validation, execution and reporting.
+estimate_request <- function(
+    mfx, variables, type, by, vcov, conf_level, transform, hypothesis,
+    equivalence, df, numderiv, ..., .kind, .comparison = NULL, .cross = FALSE, .eps = NULL) {
+    paired <- identical(.kind, "comparisons")
+    unconditional <- inherits(vcov, "marginaleffects_vcov_unconditional")
+    if (!paired && unconditional) vcov <- sanitize_unconditional_vcov_request(vcov, mfx)
+    dots <- list(...)
+    sanity_dots(model = mfx@model, ...)
+    if (paired) {
+        if (unconditional) vcov <- sanitize_unconditional_vcov_request(vcov, mfx)
+        mfx@conf_level <- sanitize_conf_level(conf_level, ...)
+    }
+    mfx <- add_numderiv(mfx, numderiv)
+    if (paired) {
+        eps <- .eps
+        checkmate::assert_number(eps, lower = 1e-10, null.ok = TRUE)
+    }
+    mfx <- add_by(mfx, by)
+    sanity_reserved(mfx)
+
+    cross <- FALSE
+    if (paired) {
+        cross <- sanitize_cross(.cross, variables, mfx@model)
+        mfx@type <- sanitize_type(mfx@model, type, calling_function = mfx@calling_function)
+        sanity_comparison(.comparison)
+        transform <- sanitize_transform(transform)
+        mfx <- add_variables(variables, mfx)
+
+        # Comparisons need degrees of freedom and covariance before building
+        # the two grids. Predictions use the unpadded grid returned below.
+        mfx <- add_degrees_of_freedom(mfx, df, by, hypothesis, vcov)
+        if (!unconditional) {
+            mfx@vcov_type <- get_vcov_label(vcov)
+            mfx@vcov_model <- get_vcov(mfx@model, vcov = vcov, type = mfx@type, ...)
+        }
+        mfx <- add_hypothesis(mfx, hypothesis)
+        dots[["modeldata"]] <- NULL
+        variables <- mfx@variables
+    } else {
+        mfx@type <- sanitize_type(mfx@model, type, by, hypothesis, mfx@calling_function)
+        if (identical(mfx@type, "invlink(link)") && !is.null(hypothesis)) {
+            mfx@type <- "response"
+            warn_sprintf(
+                'The `type="invlink"` argument is not available unless `hypothesis` is `NULL` or a single number. The value of the `type` argument was changed to "response" automatically. To suppress this warning, use `type="response"` explicitly in your function call.'
+            )
+        }
+        mfx <- add_hypothesis(mfx, hypothesis)
+        transform <- sanitize_transform(transform)
+        mfx@conf_level <- sanitize_conf_level(conf_level, ...)
+        if (!is.null(variables)) {
+            mfx <- add_variables(variables, mfx)
+            variables <- mfx@variables
+        }
+    }
+
+    spec <- compile_estimand(.kind, variables, cross)
+    link_to_response <- !paired && identical(mfx@type, "invlink(link)")
+    built <- run_estimation_plan(mfx, by, vcov, dots, spec,
+        type = if (link_to_response) "link" else mfx@type,
+        numderiv = if (paired) numderiv)
+    format_estimation_result(by, df, vcov, transform, equivalence, ...,
+        .result = built, .kind = .kind, .link_to_response = link_to_response)
+}
+
+
+format_estimation_result <- function(
+    by, df, vcov, transform, equivalence, ..., .result, .kind, .link_to_response,
+    conf_int = TRUE, pre_transform = NULL, drop_group = !paired) {
+    paired <- identical(.kind, "comparisons")
+    unconditional <- inherits(vcov, "marginaleffects_vcov_unconditional")
+    mfx <- .result$mfx
+    out <- .result$estimates
+    if (paired) {
+        out <- merge_original_data(out, .result$source, by = by,
+            keys = c("rowid", "rowidcf", "term", "contrast", "by"),
+            deduplicate = TRUE)
+        # A predictor named df must not supply degrees of freedom (#1803).
+        if (!(unconditional && unconditional_df_has_finite(mfx@df)) && "df" %in% names(out)) {
+            out[["df"]] <- NULL
+        }
+    } else {
+        mfx <- add_degrees_of_freedom(mfx, df, by, mfx@hypothesis, vcov, newdata = .result$source)
+        if (unconditional && !unconditional_df_has_finite(mfx@df)) {
+            if ("df" %in% names(out)) out$df <- NULL
+        } else if (is.numeric(mfx@df)) {
+            out$df <- mfx@df
+        }
+        out <- data.table::data.table(out)
+        data.table::setDT(mfx@newdata)
+        out <- merge_original_data(out, mfx@newdata, by = by)
+        if (.link_to_response) {
+            pre_transform <- tryCatch(insight::link_inverse(mfx@model), error = function(e) identity)
+        }
+        conf_int <- (!isFALSE(vcov) || unconditional) &&
+            ("std.error" %in% names(out) || !is.null(mfx@draws))
+    }
+
+    finalize_estimates(
+        out = out, mfx = mfx, by = by, transform = transform,
+        equivalence = equivalence, class_name = .kind, drop_group = drop_group,
+        conf_int = conf_int, pre_transform = pre_transform, ..., .plan = .result$plan
+    )
+}
+
+
 run_estimation_plan <- function(
-    mfx, by, vcov, dots, kind, variables, type = mfx@type,
-    cross = FALSE, numderiv = NULL) {
-    spec <- compile_estimand(kind, variables, cross)
-    paired <- identical(kind, "comparisons")
+    mfx, by, vcov, dots, spec, type, numderiv) {
+    paired <- identical(spec$kind, "comparisons")
     evaluation <- spec$grid(mfx, spec, vcov)
     mfx <- evaluation$mfx
     built <- build_estimation_plan(mfx, type, spec, evaluation$grids, by, mfx@hypothesis,
@@ -133,7 +238,7 @@ build_estimation_plan <- function(mfx, type, spec, grids, by, hypothesis, dots) 
 # Initial predictions carry row labels, draws and model-specific attributes.
 # Replay needs only estimates, with errors passed to the inference backend.
 predict_inputs <- function(model, grids, type, dots, mfx = NULL, replay = FALSE) {
-    if (!replay && !is.null(grids$lo) && inherits(model, c("brmsfit", "bart"))) {
+    if (!replay && !is.null(grids$lo) && model_capabilities(model)$joint_prediction) {
         pair <- predict_joint_pair(model, grids$lo, grids$hi, type, dots)
         rest <- grids[setdiff(names(grids), c("lo", "hi"))]
         if (!length(rest)) return(pair)
@@ -171,7 +276,7 @@ plan_apply_stages <- function(plan, values) {
     est <- values$pred
     if (!is.null(est)) {
         stopifnot(plan_nrow(est) == plan$n_pred)
-        if (!is.null(plan$keep)) est <- plan_rows(est, plan$keep)
+        est <- plan_output_rows(plan, est)
     } else {
         est <- comparison_plan_apply_groups(plan, values$hi, values$lo, values$or)
     }

@@ -233,118 +233,21 @@ comparisons <- function(
 ) {
     vcov <- sanitize_vcov_request(vcov)
 
-    # `vcov = "boot"` and other shorthands for `inferences()`
     shorthand <- inferences_shorthand(vcov, model)
-    if (!is.null(shorthand)) {
-        return(shorthand)
-    }
+    if (!is.null(shorthand)) return(shorthand)
 
-    # init
     mfx <- marginaleffects_init(
-        model = model,
-        calling_function = "comparisons",
-        newdata = newdata,
-        wts = wts,
-        vcov = vcov,
-        by = by,
+        model, "comparisons", newdata, wts, vcov, by,
         slots = list(comparison = comparison, cross = cross, eps = eps),
-        env = environment(),
-        ...,
-        .newdata_call = rlang::enquo(newdata)
+        env = environment(), ..., .newdata_call = rlang::enquo(newdata)
     )
+    if (inherits(mfx@model, c("mira", "amest"))) return(process_imputation(mfx))
 
-    # multiple imputation
-    # before sanity_dots(): the call is evaluated again for each imputed
-    # dataset, where `...` is checked against the class of the fitted model
-    if (inherits(mfx@model, c("mira", "amest"))) {
-        out <- process_imputation(mfx)
-        return(out)
-    }
-
-    # sanity checks
-    dots <- list(...)
-    sanity_dots(mfx@model, ...)
-
-    unconditional <- inherits(vcov, "marginaleffects_vcov_unconditional")
-    if (unconditional) {
-        vcov <- sanitize_unconditional_vcov_request(vcov, mfx)
-    }
-
-    # misc
-    mfx@conf_level <- sanitize_conf_level(conf_level, ...)
-    mfx <- add_numderiv(mfx, numderiv)
-    checkmate::assert_number(eps, lower = 1e-10, null.ok = TRUE)
-
-    # misc sanitation
-    mfx <- add_by(mfx, by)
-    sanity_reserved(mfx)
-
-    cross <- sanitize_cross(cross, variables, mfx@model)
-    mfx@type <- sanitize_type(
-        model = mfx@model,
-        type = type,
-        calling_function = mfx@calling_function
+    estimate_request(
+        mfx, variables, type, by, vcov, conf_level, transform, hypothesis,
+        equivalence, df, numderiv, ..., .kind = "comparisons",
+        .comparison = comparison, .cross = cross, .eps = eps
     )
-    sanity_comparison(comparison)
-
-    # transforms
-    transform <- sanitize_transform(transform)
-
-    # after sanitize_newdata
-    mfx <- add_variables(
-        variables = variables,
-        mfx = mfx
-    )
-
-    # get dof before transforming the vcov arg
-    # add_degrees_of_freedom() produces a weird warning on non lmerMod. We can skip them
-    # because get_vcov() will produce an informative error later.
-    mfx <- add_degrees_of_freedom(
-        mfx = mfx,
-        df = df,
-        by = by,
-        hypothesis = hypothesis,
-        vcov = vcov)
-
-    if (!unconditional) {
-        mfx@vcov_type <- get_vcov_label(vcov)
-        mfx@vcov_model <- get_vcov(mfx@model, vcov = vcov, type = mfx@type, ...)
-    }
-
-    mfx <- add_hypothesis(mfx, hypothesis)
-    dots[["modeldata"]] <- NULL
-    built <- run_estimation_plan(
-        mfx, by, vcov, dots, "comparisons", mfx@variables,
-        cross = cross, numderiv = numderiv
-    )
-    mfx <- built$mfx
-    cmp <- built$estimates
-
-    # Issue #1803: a `df` column of `newdata` must not become the degrees of
-    # freedom used for inference.
-    # Only the unconditional variance path sets a `df` column for inference.
-    has_inferential_df <- isTRUE(unconditional) && unconditional_df_has_finite(mfx@df)
-    cmp <- merge_original_data(
-        cmp,
-        built$source,
-        by = by,
-        keys = c("rowid", "rowidcf", "term", "contrast", "by"),
-        deduplicate = TRUE
-    )
-    if (!has_inferential_df && "df" %in% colnames(cmp)) {
-        cmp[["df"]] <- NULL
-    }
-
-    return(finalize_estimates(
-        .plan = built$plan,
-        out = cmp,
-        mfx = mfx,
-        by = by,
-        transform = transform,
-        equivalence = equivalence,
-        class_name = "comparisons",
-        ...
-    ))
 }
 
 
@@ -376,7 +279,5 @@ avg_comparisons <- function(
         call_attr[["df"]] <- NULL
     }
 
-    out <- eval.parent(call_attr)
-
-    return(out)
+    eval.parent(call_attr)
 }

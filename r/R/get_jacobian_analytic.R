@@ -87,12 +87,10 @@ jacobian_analytic_comparison_exact <- function(
   pred_lo,
   plan
 ) {
-  # Map each group to the original predictions without reordering both matrices.
-  input_rows <- comparison_plan_input_rows(plan)
   out <- matrix(NA_real_, nrow = plan$n_comp, ncol = ncol(X_hi))
 
-  for (g in plan$groups) {
-    idx <- if (is.null(input_rows)) g$idx else input_rows[g$idx]
+  for (g in comparison_groups(plan)) {
+    idx <- g$idx
     n_out <- length(g$out_idx)
     grad <- comparison_gradient_exact(
       fun_key = g$fun_key,
@@ -291,14 +289,11 @@ jacobian_analytic_comparison_aggregate <- function(
   d_lo,
   plan
 ) {
-  input_rows <- comparison_plan_input_rows(plan)
   raw_index <- integer(plan$n_comp)
-  for (g in plan$groups) {
-    raw_index[g$out_idx] <- if (is.null(input_rows)) g$idx else input_rows[g$idx]
+  for (g in comparison_groups(plan)) {
+    raw_index[g$out_idx] <- g$idx
   }
-  if (!is.null(plan$est_keep)) {
-    raw_index <- raw_index[plan$est_keep]
-  }
+  raw_index <- plan_output_rows(plan, raw_index)
   if (length(raw_index) == 0L || any(raw_index == 0L)) {
     return(NULL)
   }
@@ -512,7 +507,7 @@ compute_analytic_plan_jacobian <- function(
         # Reject custom functions and dependencies on y before touching the
         # model matrices. Only rowwise differences can skip the group gradients.
         direct_difference <- !is.null(plan$agg)
-        for (g in plan$groups) {
+        for (g in comparison_groups(plan)) {
           key <- g$fun_key
           if (isTRUE(g$uses_y) || !is.character(key) || length(key) != 1L ||
               !key %in% names(comparison_function_dict)) {
@@ -589,13 +584,11 @@ compute_analytic_plan_jacobian <- function(
             plan = plan
           )
           if (is.null(J)) return(NULL)
-          keep <- plan$est_keep
         } else {
           J <- matrices$pred
           if (!is.null(scales$pred$d)) J <- J * scales$pred$d
-          keep <- plan$keep
         }
-        if (!is.null(keep)) J <- J[keep, , drop = FALSE]
+        J <- plan_output_rows(plan, J)
         J <- jacobian_analytic_aggregate(J, plan$agg)
         if (is.null(J)) return(NULL)
       }
