@@ -102,7 +102,7 @@ get_predict.brmsfit <- function(
 
     if (is.matrix(draws)) {
         # Point estimates are computed downstream from the draws.
-        out <- prediction_table(numeric(ncol(draws)), newdata, group = main_marginaleffect_group())
+        out <- prediction_table(numeric(ncol(draws)), group = main_marginaleffect_group())
     } else if (length(dim(draws)) == 3L) {
         med <- apply(draws, c(2, 3), stats::median)
         out <- grouped_prediction_frame(med, model, newdata)

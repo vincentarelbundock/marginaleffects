@@ -200,14 +200,6 @@ inferences <- function(
     if (is.null(data_test)) {
         checkmate::assert_data_frame(mfx@newdata)
         data_test <- drop_modeldata_rowid(mfx@newdata)
-        # Issue #1803: the stored `newdata` includes the factor-padding rows
-        # (non-positive `rowid`), which are not test observations.
-        if ("rowid" %in% colnames(data_test) && is.numeric(data_test[["rowid"]])) {
-            keep <- data_test[["rowid"]] > 0
-            if (!all(keep)) {
-                data_test <- data_test[keep, , drop = FALSE]
-            }
-        }
     }
 
     # model-specific checks: `sanity_inferences_model()` methods

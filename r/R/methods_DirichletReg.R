@@ -25,7 +25,7 @@ get_predict.DirichletRegModel <- function(model, newdata, ...) {
     if (is.matrix(pred)) {
         grouped_prediction_frame(pred, model, newdata, frame = data.frame, labels = model$varnames)
     } else if (is.atomic(pred)) {
-        prediction_table(as.vector(pred), newdata, frame = data.frame)
+        prediction_table(as.vector(pred), frame = data.frame)
     } else {
         stop("Unexpected prediction output type from DirichletReg::predict().")
     }

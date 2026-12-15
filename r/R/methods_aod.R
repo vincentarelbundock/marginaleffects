@@ -8,7 +8,7 @@ get_predict.glimML <- function(
     insight::check_if_installed("aod")
 
     out <- aod::predict(model, newdata = newdata, type = type, ...)
-    prediction_table(out, newdata)
+    prediction_table(out)
 }
 
 

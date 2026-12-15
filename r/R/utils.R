@@ -67,7 +67,9 @@ finalize_estimates <- function(
         out <- get_ci(out, mfx)
     }
 
-    out <- sort_columns(out, mfx@newdata, by)
+    # Preserve the prediction grid's column order even when the stored
+    # reference data omit the model's factor padding.
+    out <- sort_columns(out, .plan$predict_args$newdata %||% mfx@newdata, by)
     out <- equivalence(out, equivalence = equivalence, df = mfx@df, draws = mfx@draws, ...)
 
     # Only the inverse link is known to act elementwise. Each transform
@@ -117,6 +119,7 @@ finalize_estimates <- function(
 # substitution keeps the reference unchanged. Scenario values vary slowly:
 # each scenario applies to all observations in their original order.
 intervention_grid <- function(reference, substitutions = list(newdata = character()), values = list()) {
+    rows <- NULL
     scenarios <- nrow(values)
     if (!is.null(scenarios)) {
         index <- rep(seq_len(scenarios), each = nrow(reference))
@@ -124,23 +127,24 @@ intervention_grid <- function(reference, substitutions = list(newdata = characte
         # A full set of appended columns can recycle the background in
         # cbind without allocating another expanded copy of the reference.
         if (length(substitutions) == 1L && identical(substitutions$newdata, names(values))) {
-            return(list(newdata = cbind(reference, values)))
+            return(list(grids = list(newdata = cbind(reference, values))))
         }
         if (scenarios != 1L) {
             rows <- rep.int(seq_len(nrow(reference)), scenarios)
             reference <- reference[rows]
         }
     }
-    lapply(substitutions, function(columns) {
+    grids <- lapply(substitutions, function(columns) {
         out <- reference
         for (name in names(columns)) out[[name]] <- values[[columns[[name]]]]
         out
     })
+    list(grids = grids, rows = rows)
 }
 
 
 scenario_grid <- function(reference, values) {
-    intervention_grid(reference, list(newdata = names(values)), values)$newdata
+    intervention_grid(reference, list(newdata = names(values)), values)$grids$newdata
 }
 
 

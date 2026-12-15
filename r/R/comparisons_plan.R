@@ -2,17 +2,17 @@ predict_joint_pair <- function(model, lo, hi, type, dots) {
     # Predict both grids together so brms samples new levels only once.
     grids <- list(both = rbindlist(list(lo, hi)))
     pred_both <- predict_inputs(model, grids, type, dots)$both
-    low <- pred_both[["rowid"]] <= nrow(lo)
+    rows <- prediction_rows(pred_both) %||% seq_len(nrow(pred_both))
+    low <- rows <= nrow(lo)
 
     draws <- attr(pred_both, "posterior_draws")
-    subset_predictions <- function(rows) {
-        pred <- pred_both[rows, .(rowid, group, estimate), drop = FALSE]
-        attr(pred, "posterior_draws") <- draws[rows, , drop = FALSE]
+    subset_predictions <- function(keep, offset) {
+        pred <- pred_both[keep, .(group, estimate), drop = FALSE]
+        attr(pred, "marginaleffects_rows") <- rows[keep] - offset
+        attr(pred, "posterior_draws") <- draws[keep, , drop = FALSE]
         pred
     }
-    high <- subset_predictions(!low)
-    high[["rowid"]] <- high[["rowid"]] - nrow(lo)
-    list(lo = subset_predictions(low), hi = high)
+    list(lo = subset_predictions(low, 0L), hi = subset_predictions(!low, nrow(lo)))
 }
 
 
@@ -151,26 +151,8 @@ comparison_metadata <- function(out, original, by, grid_vars, setup, rows) {
         if (!is.null(rows)) v <- v[rows]
         data.table::set(out, j = col, value = v)
     }
-    extra_cols <- setdiff(available, working_cols)
-    if (isTRUE(setup$cross)) {
-        # Grouping discards display columns. Keep their original position only
-        # when a crossed result can retain unit-level observations.
-        grouped <- setup$pool && !is.null(by) && !isFALSE(by) && nrow(out) > 1L
-        if (!grouped && length(extra_cols)) {
-            extra <- original[, ..extra_cols]
-            if (!is.null(rows)) extra <- extra[rows]
-            out <- cbind(out, extra)
-            extra_cols <- character()
-        }
-        # All three grids carry the same labels and weights. Cross contrasts
-        # put labels first when the model supplies one prediction per row.
-        if (nrow(out) == nrow(original)) {
-            first <- c("rowid", intersect(labels, names(out)))
-            data.table::setcolorder(out, first)
-        }
-    }
     if (!"term" %in% names(out)) out[, term := "cross"]
-    list(out = out, extra_cols = extra_cols, labels = labels)
+    list(out = out, labels = labels)
 }
 
 
@@ -204,6 +186,7 @@ record_contrast_rows <- function(out, plan, newdata, by, grid_vars, draws, rows)
         cross = plan$setup$cross,
         newdata = newdata,
         variables = variables,
+        rows = plan$source_rows,
         elasticities = newdata
     )
 
@@ -219,33 +202,8 @@ record_contrast_rows <- function(out, plan, newdata, by, grid_vars, draws, rows)
         out[, "marginaleffects_wts_internal" := NA]
     }
 
-    # Group labels must never renumber the input to a user function.
-    needs_rows <- any(vapply(variables, function(v) {
-        any(v$arguments %in% c("x", "newdata"))
-    }, logical(1)))
-    if (needs_rows) {
-        comparison_context$rows <- match(out[["rowid"]], newdata[["rowid"]])
-        if (anyNA(comparison_context$rows)) {
-            stop_sprintf("Cannot align comparison inputs with `newdata`.")
-        }
-    }
-
     recorded <- comparison_plan_record_groups(out, idx, comparison_context, plan, draws)
     list(out = recorded$out, by = by, aligned = is.null(rows), plan = recorded$plan,
         aggregate = plan$setup$pool && any(metadata$labels %in% names(out)),
-        extra_cols = metadata$extra_cols)
-}
-
-
-restore_comparison_columns <- function(out, original, extra_cols, need_y) {
-    if (!"rowid" %in% names(out) || !"rowid" %in% names(original)) return(out)
-    cols <- setdiff(extra_cols, names(out))
-    if (!length(cols)) return(out)
-    idx_extra <- match(out[["rowid"]], original[["rowid"]])
-    if (anyNA(idx_extra)) return(out)
-
-    last <- c("predicted_lo", "predicted_hi", if (!need_y) "predicted")
-    last <- intersect(last, names(out))
-    first <- setdiff(names(out), last)
-    cbind(out[, ..first], original[idx_extra, ..cols], out[, ..last])
+        display = recorded$display, reduced = recorded$reduced)
 }

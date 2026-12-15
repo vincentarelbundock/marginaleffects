@@ -57,7 +57,7 @@ comparison_plan_record_groups <- function(
             n = n,
             term = out$term[rows[1L]],
             wts = group_wts,
-            tmp_idx = context$rows[source_rows],
+            tmp_idx = compose_rows(context$rows, source_rows),
             context = context
         )
         # A scalar represents the whole group. Carry its total weight so
@@ -108,7 +108,11 @@ comparison_plan_record_groups <- function(
     plan$groups <- plan_groups
     plan$n_comp <- n_comp
     plan$keep <- compose_rows(order_store, est_keep)
-    list(out = out, plan = plan)
+    display <- if (!reduced) {
+        selected <- compose_rows(na_keep, compose_rows(positions, plan$keep))
+        compose_rows(context$rows, selected)
+    }
+    list(out = out, plan = plan, display = display, reduced = reduced)
 }
 
 

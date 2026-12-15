@@ -207,15 +207,6 @@ get_delta_jacobian <- function(
             calling_function = calling_function
         )
         checkmate::assert_matrix(J, mode = "numeric", ncols = length(coefs), null.ok = TRUE)
-
-        # A user-supplied jacobian function computes on `mfx@newdata`, which
-        # may be padded; the reported results are not. Drop the padded rows.
-        if (!is.null(J) && !is.null(mfx) && "rowid" %in% colnames(mfx@newdata)) {
-            idx <- mfx@newdata$rowid > 0
-            if (!all(idx) && nrow(J) == nrow(mfx@newdata)) {
-                J <- J[idx, , drop = FALSE]
-            }
-        }
     }
 
     # input: named vector of coefficients

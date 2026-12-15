@@ -10,9 +10,9 @@ get_predict.rq <- function(
 
     MM <- attr(newdata, "marginaleffects_model_matrix")
     if (is.matrix(MM)) {
-        return(cached_linear_prediction(drop(MM %*% get_coef(model)), newdata))
+        return(cached_linear_prediction(drop(MM %*% get_coef(model))))
     }
-    prediction_table(quantreg::predict.rq(model, newdata = newdata, ...), newdata)
+    prediction_table(quantreg::predict.rq(model, newdata = newdata, ...))
 }
 
 

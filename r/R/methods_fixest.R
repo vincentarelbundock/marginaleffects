@@ -31,7 +31,7 @@ get_predict.fixest <- function(
         return(pred)
     }
 
-    prediction_table(as.numeric(pred), newdata)
+    prediction_table(as.numeric(pred))
 }
 
 

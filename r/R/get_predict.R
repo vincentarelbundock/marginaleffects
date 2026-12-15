@@ -1,11 +1,10 @@
 #' Get predicted values from a model object (internal function)
 #'
-#' @return A data frame with columns `rowid` and `estimate`. Each `rowid`
-#' is the one-based position of the corresponding observation in this call's
-#' `newdata`. For one prediction per row in input order, use
-#' `seq_len(nrow(newdata))`. If predictions are reordered or subset, apply
-#' the same operation to their positions. For multiple outcomes, repeat the
-#' positions and identify the outcome in a `group` column.
+#' @return A data frame with an `estimate` column. Custom methods returning
+#' one prediction per input row in order can omit `rowid`. For reordered,
+#' subset, or expanded output, supply `rowid` with the one-based position
+#' of each prediction in the current call's `newdata`. For multiple outcomes,
+#' repeat the positions and identify the outcome in a `group` column.
 #' @details The estimation engine can stack several interventions in one
 #' call. It maps returned positions back to the original observations.
 #' Custom methods should accept `model`, `newdata`, and `...` and should
@@ -62,11 +61,17 @@ prediction_type <- function(model, type, mfx = NULL) {
 }
 
 
-# The adapter supplies estimates in output order. Ordinary predictions have
-# one row per input, grouped predictions repeat the inputs for each outcome.
-prediction_table <- function(pred, newdata, group = NULL, frame = data.table) {
+# Standard adapters omit the identity mapping. Extension methods can supply
+# a positional rowid in their output, independent of any predictor names.
+prediction_rows <- function(frame) {
+    attr(frame, "marginaleffects_rows", exact = TRUE) %||% frame[["rowid"]]
+}
+
+
+prediction_table <- function(pred, group = NULL, frame = data.table, rows = NULL) {
     out <- if (is.null(group)) frame(estimate = pred) else frame(group = group, estimate = pred)
-    add_rowid(out, newdata)
+    if (!is.null(rows)) attr(out, "marginaleffects_rows") <- rows
+    out
 }
 
 
@@ -81,14 +86,16 @@ grouped_prediction_frame <- function(
     } else {
         group_to_factor(groups, model, ncol(pred)) %||% as.character(seq_len(ncol(pred)))
     }
-    prediction_table(as.vector(pred), newdata, rep(groups, each = nrow(pred)), frame)
+    # Column-major flattening repeats all observation positions per outcome.
+    rows <- if (ncol(pred) > 1L) rep.int(seq_len(nrow(newdata)), ncol(pred))
+    prediction_table(as.vector(pred), rep(groups, each = nrow(pred)), frame, rows)
 }
 
 
 # Keep the linear predictor before applying the inverse link. Analytical
 # derivatives can reuse it when prediction used the cached model matrix.
-cached_linear_prediction <- function(eta, newdata, frame = data.table) {
-    out <- prediction_table(unname(eta), newdata, frame = frame)
+cached_linear_prediction <- function(eta, frame = data.table) {
+    out <- prediction_table(unname(eta), frame = frame)
     attr(out, "marginaleffects_linear_predictor") <- eta
     attr(out, "marginaleffects_model_matrix_used") <- TRUE
     out
@@ -105,7 +112,8 @@ predict_ordinal_probabilities <- function(model, newdata, type, mfx, ...) {
     paired <- newdata[c(1L, 1L), , drop = FALSE]
     out <- get_predict.default(model, newdata = paired, type = type, ...)
     out <- out[seq_len(nrow(out)) %% 2L == 1L, , drop = FALSE]
-    add_rowid(out, newdata)
+    attr(out, "marginaleffects_rows") <- rep.int(1L, nrow(out))
+    out
 }
 
 
@@ -163,7 +171,7 @@ get_predict.default <- function(
         # names become row names in data.frame(), which triggers expensive
         # duplicate checks on large character vectors
         names(pred) <- NULL
-        prediction_table(pred, newdata, frame = data.frame)
+        prediction_table(pred, frame = data.frame)
     } else if (is.matrix(pred)) {
         grouped_prediction_frame(pred, model, newdata, frame = data.frame)
     } else {

@@ -26,34 +26,14 @@ pad <- function(model, newdata, enabled = model_capabilities(model)$pad_factors)
         }
     }
 
-    # create padding
-    if (length(vault) > 0) {
-        # HACK: Some models use a character variable with many levels (e.g.,
-        # mixed-effects groups). This creates a massive padding dataset, and making
-        # predictions can become very expensive.
-        if (isTRUE(sum(lengths(vault)) > 100)) {
-            return(newdata)
-        }
+    # Avoid expanding high-cardinality factors (e.g., mixed-effects groups).
+    if (!length(vault) || sum(lengths(vault)) > 100L) return(newdata)
 
-        padding <- utils::head(newdata, 1)
-        data.table::setDT(padding)
-        for (v in names(vault)) {
-            padding[[v]] <- NULL
-        }
-        gr <- do.call(data.table::CJ, vault)
-        padding <- scenario_grid(padding, gr)
-        to_keep <- colnames(newdata)
-        padding <- padding[, ..to_keep]
-        setcolorder(padding, to_keep)
-        data.table::setDF(padding)
-
-        # unique negative ids: duplicated ids prevent merging `newdata` columns
-        # back onto the estimates (#1768)
-        padding$rowid <- -seq_len(nrow(padding))
-
-        # merge padding with original newdata
-        return(rbindlist(list(padding, newdata)))
-    } else {
-        return(newdata)
-    }
+    # Prepend combinations to the model input only. build_interventions()
+    # records which positions have no corresponding reference observation.
+    levels_grid <- do.call(data.table::CJ, unname(vault))
+    rows <- rep.int(1L, nrow(levels_grid))
+    padding <- newdata[rows, , drop = FALSE]
+    for (i in seq_along(vault)) padding[[names(vault)[i]]] <- levels_grid[[i]]
+    rbindlist(list(padding, newdata))
 }

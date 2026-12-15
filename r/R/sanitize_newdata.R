@@ -174,26 +174,15 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         newdata <- unpack_matrix_cols(newdata)
     }
 
-    # Add rowid column for tracking
-    check_rowid_positive(newdata)
-    if (!"rowid" %in% colnames(newdata)) {
-        newdata$rowid <- seq_len(nrow(newdata))
-    } else {
-        # `setDT()` below modifies its argument by reference. The assignment
-        # above already yields a private copy; without one, the caller's
-        # object (a `datagrid()` output or a `predictions` object passed as
-        # `newdata`) would be converted to a data.table in place.
-        newdata <- data.table::copy(newdata)
-        # Stacked datagrids can restart their row numbering. Each reference
-        # row must have a unique key before crossing or stacking interventions.
-        # Leave counterfactual and model-data identifiers unchanged.
+    # A supplied public identifier is a label, never a model-grid index.
+    # A predictor with that name belongs to the model and is left untouched.
+    if (!"rowid" %in% mfx@variable_names_predictors && "rowid" %in% names(newdata)) {
         ids <- newdata[["rowid"]]
-        if (anyNA(ids) || anyDuplicated(ids)) {
-            real <- is.na(ids) | ids > 0
-            ids[real] <- seq_len(sum(real))
-            newdata[["rowid"]] <- ids
-        }
+        if (!is.numeric(ids)) stop_sprintf("The `rowid` column of `newdata` must be numeric.")
+        if (any(ids <= 0, na.rm = TRUE)) stop_sprintf("The `rowid` column of `newdata` must contain positive numbers.")
     }
+    # setDT() below must not modify the caller's object.
+    newdata <- data.table::copy(newdata)
 
     # Add weights column if needed
     newdata <- add_wts_column(wts, newdata, model)
@@ -361,35 +350,4 @@ add_newdata <- function(mfx, scall, newdata = NULL, by = FALSE, wts = FALSE) {
 
     # Return the updated mfx object
     return(mfx)
-}
-
-
-# Issue #1803: non-positive row ids mark the padding rows that pad() prepends
-# (ids -1, -2, ...), which are dropped from the output. User-supplied ids of
-# zero or below were silently discarded. Data that already went through pad()
-# (e.g., the stored `newdata` re-evaluated by `inferences()`) keeps that exact
-# shape and is accepted.
-check_rowid_positive <- function(newdata) {
-    if (!"rowid" %in% colnames(newdata)) {
-        return(invisible(NULL))
-    }
-    # padding rows are recognized by sign, so ids must be numeric
-    if (!is.numeric(newdata[["rowid"]])) {
-        stop_sprintf(
-            "The `rowid` column of `newdata` must be numeric: it is reserved for row identifiers. Please rename this column."
-        )
-    }
-    rid <- newdata[["rowid"]]
-    nonpos <- which(!is.na(rid) & rid <= 0)
-    if (length(nonpos) == 0) {
-        return(invisible(NULL))
-    }
-    k <- length(nonpos)
-    padded <- identical(nonpos, seq_len(k)) && all(rid[nonpos] == -seq_len(k))
-    if (!padded) {
-        stop_sprintf(
-            "The `rowid` column of `newdata` must contain positive numbers: zero and negative values are reserved for internal use. Please rename this column or renumber it."
-        )
-    }
-    invisible(NULL)
 }

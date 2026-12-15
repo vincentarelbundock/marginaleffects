@@ -98,9 +98,9 @@ Then, we define 4 methods:
 1. `get_predict()`
     - Mandatory arguments: `model`, `newdata` (data frame), `...`
     - Optional arguments: `type` and other model-specific arguments.
-    - Returns a data frame with columns `rowid` and `estimate`.
+    - Returns a data frame with an `estimate` column.
 
-Each `rowid` identifies a row **within the current call** to `get_predict()`. For one prediction per input row in the same order, use `seq_len(nrow(newdata))`. If you reorder or subset the predictions, apply the same operation to those row numbers. For multiple outcomes, repeat the row numbers for each outcome and include a `group` column identifying the outcome.
+For one prediction per input row in the same order, you can omit `rowid`. Otherwise, start with `seq_len(nrow(newdata))` and apply the same reordering, selection, or repetition as the predictions. Return those positions in `rowid`. A column named `rowid` in `newdata` may be a model predictor, so do not copy it as a position. For multiple outcomes, repeat the row numbers for each outcome and include a `group` column identifying the outcome.
 
 A single call can include several interventions on the same observations. The package maps the returned positions back to those observations. Your method should use the supplied model and data directly. The estimation engine does not pass its internal `mfx` object.
 
@@ -127,7 +127,6 @@ get_predict.lm_manual <- function(model, newdata, ...) {
   newX <- model.matrix(model$f, data = newdata)
   Yhat <- newX %*% model$b
   out <- data.frame(
-    rowid = seq_len(nrow(Yhat)),
     estimate = as.vector(Yhat)
   )
   return(out)

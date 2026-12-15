@@ -207,7 +207,6 @@ Suggests:
     quarto
 Collate:
     'add_hypothesis.R'
-    'add_rowid.R'
     'attributes.R'
     'backtransform.R'
     'broom.R'

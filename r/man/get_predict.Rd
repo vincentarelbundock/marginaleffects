@@ -318,12 +318,11 @@ package. See the "Model-Specific Arguments" section of the
 arguments.}
 }
 \value{
-A data frame with columns \code{rowid} and \code{estimate}. Each \code{rowid}
-is the one-based position of the corresponding observation in this call's
-\code{newdata}. For one prediction per row in input order, use
-\code{seq_len(nrow(newdata))}. If predictions are reordered or subset, apply
-the same operation to their positions. For multiple outcomes, repeat the
-positions and identify the outcome in a \code{group} column.
+A data frame with an \code{estimate} column. Custom methods returning
+one prediction per input row in order can omit \code{rowid}. For reordered,
+subset, or expanded output, supply \code{rowid} with the one-based position
+of each prediction in the current call's \code{newdata}. For multiple outcomes,
+repeat the positions and identify the outcome in a \code{group} column.
 }
 \description{
 Get predicted values from a model object (internal function)

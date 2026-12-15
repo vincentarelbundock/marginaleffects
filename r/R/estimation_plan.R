@@ -37,7 +37,7 @@ estimate_request <- function(
     plan <- compile_estimand(mfx@calling_function, mfx@variables, mfx@cross)
     plan$setup$capabilities <- capabilities
     request <- list(
-        plan = plan,
+        plan = plan, rowid_predictor = "rowid" %in% mfx@variable_names_predictors,
         hypothesis = mfx@hypothesis, grid_vars = mfx@variable_names_datagrid,
         by = by, vcov = vcov, dots = dots, df = df,
         type = type, inverse_link = link, unconditional = unconditional
@@ -58,10 +58,9 @@ format_estimation_result <- function(
     out <- .result$estimates
     finite_df <- .request$unconditional && unconditional_df_has_finite(mfx@df)
     report_df <- layout$report_df && (!.request$unconditional || finite_df) && is.numeric(mfx@df)
-    if (report_df) out[["df"]] <- if (nrow(out)) mfx@df else numeric()
-    if (isFALSE(by)) {
-        out <- merge_original_data(out, .result$source, deduplicate = layout$deduplicate,
-            keys = layout$keys)
+    if (report_df) {
+        out[["df"]] <- if (nrow(out)) mfx@df else numeric()
+        data.table::setcolorder(out, "df", after = "estimate")
     }
     # Never interpret a predictor named df as inference metadata (#1803).
     if (!report_df && !finite_df && "df" %in% names(out)) out[["df"]] <- NULL
@@ -92,11 +91,19 @@ run_estimation_plan <- function(request, mfx) {
             evaluation$grids[[key]] <- add_model_matrix_attribute(mfx, evaluation$grids[[key]], cache = TRUE)
         }
     }
-    mfx@newdata <- evaluation$grids$newdata %||% mfx@newdata
-    built <- build_estimation_plan(request, mfx@model, mfx@newdata, evaluation$grids)
+    # Expose only real observations, retaining their cached design matrix.
+    mfx@newdata <- evaluation$reference
+    mm <- attr(evaluation$grids$newdata, "marginaleffects_model_matrix")
+    if (!is.null(mm)) {
+        if (!is.null(evaluation$rows)) mm <- mm[!is.na(evaluation$rows), , drop = FALSE]
+        attr(mfx@newdata, "marginaleffects_model_matrix") <- mm
+    }
+    built <- build_estimation_plan(request, mfx@model, evaluation)
+    if (length(mfx@df) > 1L && !is.null(built$display)) {
+        mfx@df <- mfx@df[built$display]
+    }
     result <- plan_std_error(built, mfx, vcov = request$vcov,
         dots = request$dots)
-    result$source <- evaluation$source
     result$plan <- built$plan
     result
 }
@@ -116,8 +123,8 @@ compile_estimand <- function(kind, variables, cross = FALSE) {
     if (identical(kind, "predictions")) {
         return(list(
             kind = kind, inputs = plan_inputs(kind, FALSE),
-            setup = list(variables = variables, substitutions = list(newdata = character()), keys = "rowid",
-                deduplicate = FALSE, drop_group = TRUE, report_df = TRUE, native_intervals = FALSE)
+            setup = list(variables = variables, substitutions = list(newdata = character()),
+                drop_group = TRUE, report_df = TRUE, native_intervals = FALSE)
         ))
     }
 
@@ -141,15 +148,16 @@ compile_estimand <- function(kind, variables, cross = FALSE) {
         setup = list(
             variables = variables,
             substitutions = list(lo = "lo", hi = "hi", original = character()),
-            keys = c("rowid", "rowidcf", "term", "contrast", "by"),
-            deduplicate = TRUE, drop_group = FALSE, report_df = FALSE, native_intervals = TRUE,
+            drop_group = FALSE, report_df = FALSE, native_intervals = TRUE,
             reduction = reduction, pool = !keep, draw_center = "option", custom = custom, cross = cross
         )
     )
 }
 
 
-build_estimation_plan <- function(request, model, newdata, grids) {
+build_estimation_plan <- function(request, model, evaluation) {
+    newdata <- evaluation$reference
+    grids <- evaluation$grids
     plan <- request$plan
     type <- request$type
     hypothesis <- request$hypothesis
@@ -183,7 +191,7 @@ build_estimation_plan <- function(request, model, newdata, grids) {
             plan$eta <- lapply(primary, attr, which = "marginaleffects_linear_predictor")
         }
     }
-    rows <- align_estimate_rows(plan, frames, newdata, request, draws)
+    rows <- align_estimate_rows(plan, frames[[1L]], evaluation, request, draws)
     plan <- rows$plan
     out <- rows$out
     if (!is.null(draws)) {
@@ -197,21 +205,38 @@ build_estimation_plan <- function(request, model, newdata, grids) {
         out <- agg$out
         plan$agg <- agg$agg
     }
-    original <- grids$original
-    if (is.null(hypothesis) && length(rows$extra_cols)) {
-        out <- restore_comparison_columns(out, original, rows$extra_cols, plan_needs_y(plan))
+    # Materialize public labels only after unit-level rows are known.
+    if (is.null(plan$agg) && !rows$reduced) {
+        if (!"rowid" %in% names(out)) {
+            ids <- newdata[["rowid"]]
+            if (request$rowid_predictor || is.null(ids) || anyNA(ids) || anyDuplicated(ids)) {
+                ids <- seq_len(nrow(newdata))
+            }
+            data.table::set(out, j = "rowid", value = compose_rows(ids, rows$display))
+        }
+        if (isFALSE(request$by) || is.function(hypothesis)) {
+            columns <- if (isTRUE(plan$setup$cross)) {
+                intersect(names(grids$original), names(newdata))
+            } else names(newdata)
+            out <- restore_source_columns(out, newdata, rows$display, request$rowid_predictor,
+                plan_needs_y(plan), columns)
+        }
     }
     # Replay starts at prediction, after intervention and alignment.
     aligned <- rows$aligned && !isTRUE(plan$setup$custom)
     plan$setup <- NULL
-    plan_complete(plan, out, draws, hypothesis, rows$by,
-        original %||% newdata, request$grid_vars, aligned)
+    result <- plan_complete(plan, out, draws, hypothesis, rows$by,
+        grids$original %||% newdata, request$grid_vars, aligned)
+    if (is.null(plan$agg) && is.null(hypothesis)) result$display <- rows$display
+    result
 }
 
 
 # Keep only the labels needed to verify positional replay.
 prediction_layout <- function(frame, grid = frame) {
-    list(n = nrow(frame), rowid = frame[["rowid"]], group = frame[["group"]], source = grid[["rowid"]])
+    rows <- prediction_rows(frame)
+    if (identical(rows, seq_len(nrow(grid)))) rows <- NULL
+    list(n = nrow(frame), rows = rows, group = frame[["group"]], source = .row_names_info(grid, 0L))
 }
 
 
@@ -226,10 +251,6 @@ predict_inputs <- function(model, grids, type, dots, replay = FALSE, joint = FAL
         predict_fun <- if (replay) get_predict else get_predict_error
         args <- c(list(model = model, type = type, newdata = NULL), dots)
         lapply(grids, function(grid) {
-            # Adapters always see positions in this prediction grid. Source
-            # identifiers can repeat across terms or be in arbitrary order.
-            positions <- seq_len(nrow(grid))
-            if (!identical(grid[["rowid"]], positions)) grid[["rowid"]] <- positions
             args["newdata"] <- list(grid)
             do_call(predict_fun, args)
         })

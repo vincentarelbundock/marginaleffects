@@ -57,7 +57,7 @@ get_predict.svy_vglm <- function(
     }
 
     if (isTRUE(checkmate::check_atomic_vector(pred))) {
-        prediction_table(as.vector(pred), newdata, frame = data.frame)
+        prediction_table(as.vector(pred), frame = data.frame)
     } else if (is.matrix(pred) || is.data.frame(pred)) {
         grouped_prediction_frame(as.matrix(pred), model, newdata, frame = data.frame)
     } else {

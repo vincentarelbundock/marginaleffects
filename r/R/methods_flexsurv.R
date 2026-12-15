@@ -37,16 +37,14 @@ get_predict.flexsurvreg <- function(model, newdata, type, ...) {
                 x[, 2, drop = TRUE]
             }))
 
-            out <- data.table(
-                group = as.vector(gp),
-                estimate = as.vector(val)
-            )
-            out$group <- group_to_factor(out$group, model)
-            return(out)
+            return(prediction_table(
+                as.vector(val), group_to_factor(as.vector(gp), model),
+                rows = rep.int(seq_len(nrow(preds)), vapply(preds$.pred, nrow, integer(1)))
+            ))
         }
-        return(prediction_table(as.vector(preds[, 1, drop = TRUE]), newdata))
+        return(prediction_table(as.vector(preds[, 1, drop = TRUE])))
     }
 
     group <- group_to_factor(as.vector(preds[, 1, drop = TRUE]), model)
-    prediction_table(as.vector(preds[, 2, drop = TRUE]), newdata, group)
+    prediction_table(as.vector(preds[, 2, drop = TRUE]), group)
 }

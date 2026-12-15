@@ -25,7 +25,7 @@ set_coef.glmgee <- function(model, coefs, ...) {
 get_predict.glmgee <- function(model, newdata, type = "response", ...) {
     type <- prediction_type(model, type)
     Yhat <- stats::predict(model, newdata = newdata, type = type)
-    prediction_table(as.vector(Yhat), newdata)
+    prediction_table(as.vector(Yhat))
 }
 
 

@@ -10,7 +10,7 @@ get_predict.bart <- function(model, newdata = NULL, ...) {
         list(...)
     )
     p <- do_call(stats::predict, args)
-    out <- prediction_table(collapse::fmedian(p), newdata, group = main_marginaleffect_group())
+    out <- prediction_table(collapse::fmedian(p), group = main_marginaleffect_group())
     attr(out, "posterior_draws") <- t(p)
     return(out)
 }

@@ -145,7 +145,8 @@ modeldata_row_index <- function(x, modeldata, overwritten = character()) {
         return(NULL)
     }
 
-    ignored <- c("rowid", "rowidcf", "rowid_dedup", "marginaleffects_wts_internal")
+    # A column named rowid in the fitted data can itself be a predictor.
+    ignored <- c("rowidcf", "rowid_dedup", "marginaleffects_wts_internal")
     common <- setdiff(intersect(colnames(x), colnames(modeldata)), c(ignored, overwritten))
     common <- setdiff(common, modeldata_rowid_col(modeldata))
     # Columns of a class which exact_key() cannot compare (e.g., list columns)

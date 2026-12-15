@@ -7,21 +7,22 @@ build_interventions <- function(mfx, plan) {
     reference <- mfx@newdata
     if (!any(lengths(substitutions))) {
         if (length(variables)) reference <- counterfactual_reference(mfx, variables)
-        if (!"rowid" %in% names(reference)) reference$rowid <- seq_len(nrow(reference))
-        grids <- intervention_grid(pad(mfx@model, reference, plan$setup$capabilities$pad_factors), substitutions)
+        padded <- pad(mfx@model, reference, plan$setup$capabilities$pad_factors)
+        extra <- nrow(padded) - nrow(reference)
+        evaluation <- intervention_grid(padded, substitutions)
+        if (extra) evaluation$rows <- c(rep.int(NA_integer_, extra), seq_len(nrow(reference)))
     } else {
-        grids <- intervention_terms(reference, mfx@modeldata, variables, substitutions, plan$setup$cross)
+        evaluation <- intervention_terms(reference, mfx@modeldata, variables, substitutions, plan$setup$cross)
     }
-    list(reference = reference, source = grids$original %||% grids$newdata, grids = grids)
+    evaluation$reference <- reference
+    evaluation
 }
 
 
 intervention_terms <- function(newdata, modeldata, variables, substitutions, cross) {
-    # add_newdata() already assigned row ids and standardized the frame.
     # Normalize background columns once, preserving raw inputs for callbacks.
     reference <- clean_comparison_grid(newdata)
-    pieces <- list()
-    for (v in variables) {
+    values <- lapply(variables, function(v) {
         fun <- switch(v$type,
             logical = get_comparisons_data_logical,
             character = get_comparisons_data_character,
@@ -29,83 +30,70 @@ intervention_terms <- function(newdata, modeldata, variables, substitutions, cro
             numeric = get_comparisons_data_numeric,
             stop(sprintf("The class of the `%s` variable is not supported.", v$name), call. = FALSE)
         )
-        values <- fun(newdata, v, modeldata = modeldata)
-        source <- if (isTRUE(cross)) cross_grid_source(reference, v$name, names(variables)) else reference
-        pieces[[v$name]] <- comparison_intervention(source, values, v$name, cross, substitutions)
-    }
-
-    if (isTRUE(cross)) return(cross_interventions(pieces))
-    if (length(pieces) == 1L) return(pieces[[1L]])
-    lapply(stats::setNames(nm = names(substitutions)), function(side) {
-        rbindlist(lapply(pieces, `[[`, side), fill = TRUE, ignore.attr = TRUE)
+        fun(newdata, v, modeldata = modeldata)
     })
-}
+    if (isTRUE(cross)) return(cross_interventions(reference, values, substitutions))
 
-
-# Only the focal values differ across sides. Use their columns to carry
-# source row indices through one Cartesian expansion, preserving join order.
-cross_interventions <- function(pieces) {
-    variables <- names(pieces)
-    indexed <- Map(function(piece, variable) {
-        grid <- piece$lo
-        grid[[variable]] <- seq_len(nrow(grid))
-        grid
-    }, pieces, variables)
-    rows <- Reduce(function(x, y) {
-        merge(x, y, all = TRUE, allow.cartesian = TRUE, sort = FALSE)
-    }, indexed)
-
-    # Keep both directions of "all". Only drop combinations where every
-    # variable is unchanged.
-    flags <- grep("^null_contrast_", names(rows), value = TRUE)
-    if (length(flags) == length(variables)) {
-        keep <- rowSums(rows[, ..flags]) < length(flags)
-        rows <- rows[keep]
-    }
-    if (length(flags)) rows[, (flags) := NULL]
-
-    gather <- function(side) {
-        grid <- rows
-        for (v in variables) grid[[v]] <- pieces[[v]][[side]][[v]][rows[[v]]]
-        grid
-    }
-    list(lo = gather("lo"), hi = gather("hi"), original = gather("original"))
-}
-
-
-# Comparison labels belong to the scenario, including on the observed side.
-comparison_intervention <- function(reference, values, column, cross, substitutions) {
-    if (isTRUE(cross)) {
-        labels <- stats::setNames("lab", paste0("contrast_", column))
-    } else {
-        values[["term"]] <- rep.int(column, nrow(values) %||% nrow(reference))
+    pieces <- Map(function(column, value) {
+        value[["term"]] <- rep.int(column, nrow(value) %||% nrow(reference))
         labels <- c(term = "term", contrast = "lab")
-    }
-    changes <- lapply(substitutions, function(value) {
-        if (!length(value)) return(labels)
-        c(stats::setNames(value, column), labels)
+        changes <- lapply(substitutions, function(side) {
+            if (!length(side)) return(labels)
+            c(stats::setNames(side, column), labels)
+        })
+        piece <- intervention_grid(reference, changes, value)
+        piece$grids$lo <- clean_comparison_grid(piece$grids$lo, column)
+        piece$grids$hi <- clean_comparison_grid(piece$grids$hi, column)
+        piece
+    }, names(values), values)
+    if (length(pieces) == 1L) return(pieces[[1L]])
+    grids <- lapply(stats::setNames(nm = names(substitutions)), function(side) {
+        rbindlist(lapply(pieces, function(piece) piece$grids[[side]]), fill = TRUE, ignore.attr = TRUE)
     })
-    if (isTRUE(cross) && !is.null(values$contrast_null)) {
-        changes$lo[[paste0("null_contrast_", column)]] <- "contrast_null"
-    }
-    grids <- intervention_grid(reference, changes, values)
-    grids$lo <- clean_comparison_grid(grids$lo, column)
-    grids$hi <- clean_comparison_grid(grids$hi, column)
-    grids
+    rows <- lapply(pieces, function(piece) piece$rows %||% seq_len(nrow(reference)))
+    list(grids = grids, rows = unlist(rows, use.names = FALSE))
 }
 
 
-# Carry the full background once. Later pieces only need the join keys and
-# their own variable, even for many-level factors.
-cross_grid_source <- function(newdata, name, variables) {
-    cols <- names(newdata)
-    if (identical(name, variables[[1L]])) {
-        cols <- setdiff(cols, setdiff(variables, name))
-    } else {
-        ids <- grep("rowid|^null_contrast_", cols, value = TRUE)
-        cols <- intersect(cols, c(name, setdiff(ids, variables)))
+# The first scenario varies slowest, then the observation, then the remaining
+# scenarios. Cross only the indices, keeping all metadata outside user data.
+cross_interventions <- function(reference, values, substitutions) {
+    scenarios <- lapply(values, function(v) seq_len(nrow(v) %||% 1L))
+    axes <- append(unname(scenarios), list(seq_len(nrow(reference))), after = 1L)
+    index <- do.call(data.table::CJ, c(axes, list(sorted = FALSE)))
+    rows <- index[[2L]]
+    index[[2L]] <- NULL
+
+    # Only omit combinations where every variable is unchanged.
+    if (all(vapply(values, function(v) !is.null(v$contrast_null), logical(1)))) {
+        same <- Map(function(v, i) v$contrast_null[i], values, index)
+        keep <- which(!Reduce(`&`, same))
+        rows <- rows[keep]
+        index <- index[keep]
     }
-    newdata[, ..cols]
+    variables <- names(values)
+    # Scenario tables are indexed by contrast. Manual and numeric changes
+    # instead supply one pair of values per observation, or a constant pair.
+    for (j in seq_along(values)) {
+        v <- values[[j]]
+        at <- if (is.data.frame(v)) index[[j]] else rows
+        values[[j]] <- lapply(v, function(x) if (length(x) == 1L && length(at)) x else x[at])
+    }
+    if (identical(rows, seq_len(nrow(reference)))) rows <- NULL
+    if (!is.null(rows)) reference <- reference[rows]
+    labels <- paste0("contrast_", variables)
+    for (j in seq_along(values)) reference[[labels[j]]] <- values[[j]]$lab
+    # Preserve the public column order for crossed results.
+    rest <- variables[-1L]
+    first <- setdiff(names(reference), c(rest, labels))
+    data.table::setcolorder(reference, c(first, labels[1L], as.vector(rbind(rest, labels[-1L]))))
+    grids <- lapply(substitutions, function(side) {
+        if (!length(side)) return(reference)
+        grid <- reference
+        for (v in variables) grid[[v]] <- values[[v]][[side]]
+        clean_comparison_grid(grid, variables)
+    })
+    list(grids = grids, rows = rows)
 }
 
 

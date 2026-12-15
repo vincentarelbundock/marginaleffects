@@ -46,5 +46,5 @@ get_vcov.afex_aov <- function(model, vcov = NULL, ...) {
 #' @export
 get_predict.afex_aov <- function(model, newdata = NULL, ...) {
     out <- stats::predict(model, newdata = newdata)
-    prediction_table(out, newdata)
+    prediction_table(out)
 }

@@ -498,16 +498,8 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
     if (!isTRUE(checkmate::check_character(bycols)) && length(grid_vars) > 0) {
         bycols <- intersect(grid_vars, colnames(x))
     }
-    # Issue #1803: group variables from newdata are not columns of the
-    # estimates; supply them for the label uniqueness check.
-    x_lab <- x
-    if (length(group) > 0) {
-        gv <- hypothesis_formula_groups(x, newdata, group)
-        for (g in setdiff(colnames(gv), colnames(x))) {
-            x_lab[[g]] <- gv[[g]]
-        }
-    }
-    labels <- get_labels(x_lab, by = bycols, hypothesis_by = group)
+    groupval <- hypothesis_formula_groups(x, newdata, group)
+    labels <- get_labels(x, by = bycols, hypothesis_by = group)
     if (is.null(labels)) {
         labels <- paste("Row", seq_len(nrow(x)))
     }
@@ -526,7 +518,6 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
     }
 
     # Groups, in sorted key order, and the key values of each group.
-    groupval <- hypothesis_formula_groups(x, newdata, group)
     if (is.null(groupval)) {
         groups <- list(seq_len(nrow(x)))
         keys <- NULL

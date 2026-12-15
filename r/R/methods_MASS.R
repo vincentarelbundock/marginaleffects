@@ -55,7 +55,7 @@ get_predict.glmmPQL <- function(
     mfx = NULL,
     ...) {
     out <- stats::predict(model, newdata = newdata, type = type, ...)
-    prediction_table(out, newdata)
+    prediction_table(out)
 }
 
 
@@ -79,7 +79,7 @@ get_predict.lda <- function(
     dots <- list(...)
     dots <- dots[intersect(names(dots), valid_predict_dots()[["lda"]])]
     out <- do.call(stats::predict, c(list(model, newdata = newdata), dots))
-    if (type == "class") return(prediction_table(out$class, newdata))
+    if (type == "class") return(prediction_table(out$class))
     grouped_prediction_frame(out$posterior, model, newdata, fitted_levels = colnames(out$posterior))
 }
 

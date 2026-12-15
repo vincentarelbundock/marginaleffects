@@ -8,7 +8,7 @@ get_predict.Learner <- function(model, newdata, type = NULL, ...) {
         stop_sprintf(msg)
     }
     out <- drop(stats::predict(model, newdata = newdata, predict_type = type))
-    prediction_table(out, newdata)
+    prediction_table(out)
 }
 
 

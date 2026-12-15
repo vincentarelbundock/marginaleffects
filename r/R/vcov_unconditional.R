@@ -64,7 +64,7 @@
 #'
 #' Unconditional variance is available for effects evaluated over original
 #' model-data rows, valid subsets of those rows, or counterfactual grids that
-#' preserve a valid `rowid`/`rowidcf` mapping to original model-data rows. The
+#' preserve a mapping to original model-data rows. The
 #' effect must be averaged or aggregated with `avg_*()` or `by`, or it must be a
 #' scalar comparison. Hypotheses applied directly to unit-level effects are
 #' rejected because the empirical-distribution influence function is not

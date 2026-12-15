@@ -247,13 +247,9 @@ validate_unconditional_fixest_plan <- function(model, plan) {
 
 
 sanitize_unconditional_plan <- function(plan, mfx) {
-    # Contrasts keep observed focal values on the reference grid. Only
-    # predictions replace them there, before adding factor padding.
-    source <- plan$predict_args$original
+    # Match the unpadded reference once, before repeating it for interventions.
     overwritten <- mfx@variable_names_datagrid
-    if (is.null(source)) {
-        source <- plan$predict_args$newdata
-        if (!is.null(plan$keep)) source <- source[plan$keep, , drop = FALSE]
+    if (plan$kind == "predictions") {
         overwritten <- union(overwritten, names(mfx@variables))
     }
 
@@ -267,7 +263,7 @@ sanitize_unconditional_plan <- function(plan, mfx) {
         "share predictor values."
     )
     rowid <- resolve_unconditional_rowid(
-        source,
+        mfx@newdata,
         nrow(mfx@modeldata),
         modeldata = mfx@modeldata,
         allow_mismatch = overwritten,
@@ -277,7 +273,10 @@ sanitize_unconditional_plan <- function(plan, mfx) {
     validate_unconditional_plan_target(plan)
     validate_unconditional_fixest_plan(mfx@model, plan)
 
-    rowid
+    # Comparison groups index the raw predictions. Prediction aggregation
+    # indexes only the rows retained after removing padding.
+    rowid <- compose_rows(rowid, plan$source_rows)
+    if (plan$kind == "predictions") plan_output_rows(plan, rowid) else rowid
 }
 
 
@@ -361,32 +360,24 @@ sanitize_unconditional_vcov_arg <- function(type, cluster, mfx) {
 
 
 get_unconditional_cluster <- function(mfx, variable, n) {
+    if (variable %in% names(mfx@modeldata)) return(mfx@modeldata[[variable]])
+
+    # Auxiliary labels must follow model-data order. Counterfactual scenarios
+    # may repeat a fitted observation, but must agree on its cluster.
     auxdata <- mfx@newdata
-    if ("rowid" %in% colnames(auxdata)) {
-        keep <- !duplicated(auxdata[["rowid"]])
-        if (!all(keep)) auxdata <- auxdata[keep, , drop = FALSE]
-    } else if (nrow(auxdata) > n) {
-        keep <- seq_len(n)
-        auxdata <- auxdata[keep, , drop = FALSE]
-    }
-    if (nrow(auxdata) == n) {
-        # Issue #1803: `newdata` rows can come in any order, but auxiliary
-        # columns (e.g., cluster labels) must follow the model-data rows.
+    if (nrow(auxdata) >= n && variable %in% names(auxdata)) {
         ids <- modeldata_row_index(
             auxdata,
             mfx@modeldata,
             overwritten = mfx@variable_names_datagrid)
-        if (is.null(ids) || !setequal(ids, seq_len(n))) {
+        first <- match(seq_len(n), ids)
+        labels <- auxdata[[variable]]
+        if (anyNA(first) || !identical(labels[first[ids]], labels)) {
             stop_sprintf(paste0(
-                "`vcovUnconditional(cluster = ~...)` could not align the rows of `newdata` ",
-                "with the rows of the model data. Supply full rows of the model data."))
+                "`vcovUnconditional(cluster = ~...)` could not align cluster labels ",
+                "with the rows of the model data. Supply one label per fitted observation."))
         }
-    }
-
-    # Model columns take precedence. Only reorder a cluster supplied in newdata.
-    if (variable %in% names(mfx@modeldata)) return(mfx@modeldata[[variable]])
-    if (nrow(auxdata) == n && variable %in% names(auxdata)) {
-        return(auxdata[[variable]][order(ids)])
+        return(labels[first])
     }
     additional <- tryCatch(
         get_modeldata(mfx@model, additional_variables = TRUE),

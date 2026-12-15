@@ -10,23 +10,8 @@ harmonize_by_types <- function(estimates, by) {
 }
 
 
-# Resolve the `by` argument against a table of estimates: merge grouping
-# columns which live only in `newdata`, join a `by` data frame of labels,
-# warn about and drop rows a partial `by` data frame does not cover, and
-# return the grouping column names. Used by record_plan_aggregation(), which
-# records the aggregation stage once for point estimates, posterior draws,
-# and every replay.
-resolve_by_rows <- function(estimates, newdata, by, verbose = TRUE) {
-    missing <- setdiff(setdiff(colnames(by), "by"), colnames(estimates))
-    if (length(missing) > 0) {
-        estimates <- merge_original_data(
-            estimates,
-            newdata,
-            keys = c("rowid", "rowidcf"),
-            payload = missing
-        )
-    }
-
+# Grouping keys are already aligned to the model output.
+resolve_by_rows <- function(estimates, by, verbose = TRUE) {
     if (isTRUE(by)) {
         regex <- "^term$|^group$|^contrast$|^contrast_"
         bycols <- grep(regex, colnames(estimates), value = TRUE)
@@ -38,8 +23,7 @@ resolve_by_rows <- function(estimates, newdata, by, verbose = TRUE) {
         bycols <- "by"
     }
 
-    # The metadata merge and label update preserve input order. Only
-    # dropping uncovered rows changes the positions needed for replay.
+    # Only dropping uncovered rows changes the positions needed for replay.
     source_id <- select_estimate_rows(labels = estimates[["by"]], verbose = verbose)
     if (!is.null(source_id)) estimates <- estimates[source_id]
     bycols <- intersect(unique(c("term", bycols)), colnames(estimates))

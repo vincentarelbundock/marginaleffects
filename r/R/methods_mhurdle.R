@@ -6,7 +6,7 @@ get_predict.mhurdle <- function(
     type = "response",
     ...) {
     out <- stats::predict(model, what = type, newdata = newdata)
-    prediction_table(out, newdata)
+    prediction_table(out)
 }
 
 

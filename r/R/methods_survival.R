@@ -136,7 +136,7 @@ get_predict.coxph <- function(
         stop_sprintf(msg)
     }
     out <- stats::predict(model, newdata = newdata, type = type, ...)
-    prediction_table(out, newdata)
+    prediction_table(out)
 }
 
 

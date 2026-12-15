@@ -36,7 +36,7 @@ record_plan_aggregation <- function(
 
     estimate_source <- estimates[["estimate"]]
 
-    resolved <- resolve_by_rows(estimates, newdata, by, verbose = verbose)
+    resolved <- resolve_by_rows(estimates, by, verbose = verbose)
     estimates <- resolved$estimates
     bycols <- resolved$bycols
 

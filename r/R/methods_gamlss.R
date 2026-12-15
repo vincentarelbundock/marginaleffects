@@ -54,7 +54,7 @@ get_predict.gamlss <- function(
         )
     )
 
-    prediction_table(out, newdata)
+    prediction_table(out)
 }
 
 #' @include get_vcov.R

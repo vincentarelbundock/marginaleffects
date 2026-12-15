@@ -28,7 +28,7 @@ get_predict.MCMCglmm <- function(
         function(i) stats::predict(model, newdata = nd, it = i, ...)
     )
     draws <- do.call("cbind", draws)
-    out <- prediction_table(apply(draws, 1L, stats::median), newdata)
+    out <- prediction_table(apply(draws, 1L, stats::median))
     attr(out, "posterior_draws") <- draws
     return(out)
 }

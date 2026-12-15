@@ -183,7 +183,8 @@ datagrid <- function(
             hush(insight::find_weights(mfx@model, flatten = TRUE)),
             "marginaleffects_wts_internal",
             # counterfactual rows are copies of the original rows
-            if (grid_type == "counterfactual") modeldata_rowid_col(newdata),
+            if (grid_type == "counterfactual") c("rowidcf", modeldata_rowid_col(newdata)),
+            if (internal) mfx@variable_names_by,
             by)
         variable_names <- intersect(sort(unique(variable_names)), colnames(newdata))
         if (length(variable_names) > 0) {
@@ -273,7 +274,7 @@ datagrid <- function(
     })
     out <- data.frame(data.table::rbindlist(out_split), check.names = FALSE)
 
-    if (!"rowid" %in% colnames(out) && nrow(out) > 0) {
+    if (!internal && !"rowid" %in% colnames(out) && nrow(out) > 0) {
         out <- cbind(data.frame(rowid = seq_len(nrow(out))), out)
     }
 

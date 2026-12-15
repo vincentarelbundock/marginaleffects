@@ -8,7 +8,7 @@ get_predict.biglm <- function(
     ...) {
     type <- prediction_type(model, type, mfx)
     out <- stats::predict(model, newdata = newdata, type = type)
-    data.frame(rowid = newdata[["rowid"]] %||% seq_along(out), estimate = as.vector(out))
+    data.frame(estimate = as.vector(out))
 }
 
 

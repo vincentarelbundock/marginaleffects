@@ -29,7 +29,7 @@ get_vcov.mmrm <- function(model, ...) {
 get_predict.mmrm <- function(model, newdata = insight::get_data(model), type = "response", ...) {
     type <- prediction_type(model, type)
     Yhat <- stats::predict(model, newdata = newdata, type = type, conditional = FALSE)
-    prediction_table(as.vector(Yhat), newdata)
+    prediction_table(as.vector(Yhat))
 }
 
 

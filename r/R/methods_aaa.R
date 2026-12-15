@@ -65,7 +65,7 @@ get_predict.lm <- function(
         MM <- MM[, piv, drop = FALSE]
         beta <- beta[piv]
     }
-    cached_linear_prediction(drop(MM %*% beta), newdata, frame = data.frame)
+    cached_linear_prediction(drop(MM %*% beta), frame = data.frame)
 }
 
 

@@ -39,14 +39,14 @@ get_predict.model_fit <- function(model, newdata, type = NULL, ...) {
 
     if (type == "numeric") {
         v <- intersect(c(".pred", ".pred_res"), colnames(out))[1]
-        return(prediction_table(out[[v]], newdata))
+        return(prediction_table(out[[v]]))
     }
-    if (type == "class") return(prediction_table(out[[".pred_class"]], newdata))
+    if (type == "class") return(prediction_table(out[[".pred_class"]]))
     if (type == "prob") {
         colnames(out) <- substring(colnames(out), 7)
         return(grouped_prediction_frame(as.matrix(out), model, newdata, fitted_levels = colnames(out)))
     }
-    add_rowid(out, newdata)
+    out
 }
 
 

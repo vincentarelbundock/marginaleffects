@@ -37,6 +37,11 @@ expect_equivalent(out$estimate, mean(predict(fit, transform(d, hp = hp + 1)) - p
 local({
     adapter <- function(model, newdata, ...) {
         y <- 2 * predict(model, newdata)
+        if (isTRUE(model$identity)) return(data.frame(estimate = y))
+        if (isTRUE(model$subset_rows)) {
+            i <- c(3L, 1L)
+            return(data.frame(rowid = i, estimate = y[i]))
+        }
         out <- data.frame(rowid = seq_along(y), estimate = y)
         if (isTRUE(model$with_draws)) attr(out, "posterior_draws") <- cbind(0.9 * y, y, 1.1 * y)
         out
@@ -50,6 +55,17 @@ local({
     expect_equivalent(out$std.error[2], 2 * sqrt(vcov(mod)["wt", "wt"]), tolerance = 1e-4)
     out <- avg_comparisons(mod, variables = "hp", newdata = d, by = "g", vcov = FALSE)
     expect_equivalent(out$estimate, 2 * hp)
+
+    mod$identity <- TRUE
+    unit <- predictions(mod, newdata = d, vcov = FALSE)
+    expect_equivalent(unit$estimate, 2 * predict(mod, d))
+    mod$identity <- FALSE
+    mod$subset_rows <- TRUE
+    part <- predictions(mod, newdata = d, vcov = FALSE, df = 11:14)
+    expect_equal(part$rowid, d$rowid[c(3, 1)])
+    expect_equal(part$wt, d$wt[c(3, 1)])
+    expect_equal(part$df, c(13L, 11L))
+    mod$subset_rows <- FALSE
 
     if (requiet("collapse")) {
         mod$with_draws <- TRUE
@@ -67,5 +83,28 @@ x <- data.frame(labels = c(0, 0, 1, 1), term = c("a", "b", "a", "b"))
 expect_equal(marginaleffects:::get_labels(x, hypothesis_by = "labels"), x$term)
 
 expect_error(avg_comparisons(mod, by = "contrast_absent"), pattern = "contrast_absent")
-fit <- lm(mpg ~ rowid + am, data = transform(mtcars, rowid = 101:132))
-expect_error(predictions(fit), pattern = "rowid")
+
+# Source positions remain separate from genuine predictors, even when a
+# predictor is itself named rowid or the preferred display alias is taken.
+d <- transform(mtcars, rowid = rep(c(-2, 0, 7, 9), 8), source = am, rowid_predictor = vs)
+fit <- lm(mpg ~ rowid * wt + source, d)
+p <- predictions(fit)
+expect_equivalent(p$estimate, predict(fit))
+expect_equal(p$rowid, seq_len(nrow(d)))
+expect_equal(p$rowid_predictor, d$vs)
+expect_equal(p$rowid_predictor.1, d$rowid)
+cmp <- comparisons(fit, variables = "rowid")
+expect_equivalent(cmp$estimate, predict(fit, transform(d, rowid = rowid + 1)) - predict(fit))
+expect_equivalent(avg_predictions(fit, by = "rowid")$estimate,
+    as.numeric(tapply(predict(fit), d$rowid, mean)))
+
+
+# Padding is private to the adapter, including its cached design matrix.
+d <- transform(mtcars, cylinders = factor(cyl))
+fit <- lm(mpg ~ wt + cylinders, d)
+nd <- d[1:2, ]
+p <- predictions(fit, newdata = nd)
+ref <- components(p, "newdata")
+expect_equal(nrow(ref), nrow(nd))
+expect_equal(nrow(attr(ref, "marginaleffects_model_matrix")), nrow(nd))
+expect_equivalent(p$estimate, predict(fit, nd))

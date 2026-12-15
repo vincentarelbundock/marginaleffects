@@ -1,9 +1,4 @@
 sanity_reserved <- function(mfx) {
-    if ("rowid" %in% mfx@variable_names_predictors) {
-        stop_sprintf(
-            "The predictor `rowid` is reserved for row identifiers. Rename the predictor and refit the model."
-        )
-    }
     if ("marginaleffects_wts_internal" %in% mfx@variable_names_predictors) {
         stop_sprintf(
             "The predictor `marginaleffects_wts_internal` is reserved for averaging weights. Rename the predictor and refit the model."

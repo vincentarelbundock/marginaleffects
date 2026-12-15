@@ -34,5 +34,5 @@ get_predict.rlmerMod <- function(
     args <- args[setdiff(names(args), unused)]
     args[["object"]] <- model
     args[["newdata"]] <- newdata
-    prediction_table(do_call(stats::predict, args), newdata)
+    prediction_table(do_call(stats::predict, args))
 }

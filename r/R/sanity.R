@@ -28,9 +28,9 @@ sanity_predict_numeric <- function(pred, model, newdata, type) {
 
 
 # Validate a vector of predictions and wrap it in the standard
-# `get_predict()` output: a data.table with `estimate` and `rowid`.
+# `get_predict()` output: a data.table with one `estimate` per row.
 predict_vector_to_dt <- function(pred, model, newdata, type) {
     sanity_predict_vector(pred = pred, model = model, newdata = newdata, type = type)
     sanity_predict_numeric(pred = pred, model = model, newdata = newdata, type = type)
-    prediction_table(pred, newdata)
+    prediction_table(pred)
 }
