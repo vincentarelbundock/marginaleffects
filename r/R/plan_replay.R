@@ -173,21 +173,6 @@ apply_plan_hypothesis <- function(hyp, est) {
     matrix(unlist(cols, use.names = FALSE), nrow = n_out)
 }
 
-apply_plan_stages <- function(est, agg = NULL, hyp = NULL) {
-    # Preserve original pipeline order: aggregate, then transform/test. The
-    # intermediate value is returned as well because the hypothesis stage is
-    # differentiated at the estimates which feed it, not at its own output.
-    # `est` is a vector of point estimates or an n x k matrix of draws.
-    if (!is.null(agg)) {
-        est <- apply_plan_aggregation(agg, est)
-    }
-    pre <- est
-    if (!is.null(hyp)) {
-        est <- apply_plan_hypothesis(hyp, est)
-    }
-    list(pre = pre, post = est)
-}
-
 
 # Row subset which works for both vectors and n x k matrices.
 plan_rows <- function(x, i) {
@@ -247,13 +232,10 @@ plan_complete <- function(plan, out, draws, hypothesis, by, newdata, mfx, aligne
     # Retain the end-to-end guard for custom functions, uncertain alignment
     # and non-matrix hypotheses (which can invoke arbitrary functions).
     if (!aligned || (!is.null(hyp$hyp) && !identical(hyp$hyp$source, "matrix"))) {
-        if (identical(plan$kind, "predictions")) {
-            baseline <- prediction_plan_apply(plan, plan$baseline_prediction)
-            validate_plan_replay("prediction", baseline, out[["estimate"]])
-        } else {
-            baseline <- comparison_plan_apply(plan, plan$baseline_hi, plan$baseline_lo, y)
-            validate_plan_replay("comparison", baseline, out[["estimate"]])
-        }
+        values <- plan$baseline
+        values$or <- y
+        baseline <- plan_apply_stages(plan, values)$post
+        validate_plan_replay(sub("s$", "", plan$kind), baseline, out[["estimate"]])
     }
     list(cmp = out, plan = plan)
 }
@@ -553,18 +535,13 @@ compute_plan_jacobian <- function(
             mfx = mfx,
             model_perturbed = mfx@model,
             type = type,
-            hypothesis = if (compose) NULL else mfx@hypothesis
+            hypothesis = if (compose) NULL else mfx@hypothesis,
+            FUN = function(model_perturbed, ...) {
+                values <- plan_predict(replay, model_perturbed, ...)
+                plan_apply_stages(replay, values)$post
+            }
         )
-        if (identical(kind, "predictions")) {
-            args$FUN <- function(model_perturbed, ...) {
-                pred <- prediction_plan_predict(replay, model_perturbed, ...)
-                prediction_plan_apply(replay, pred)
-            }
-        } else {
-            args$FUN <- function(model_perturbed, ...) {
-                preds <- comparison_plan_predict(replay, model_perturbed, ...)
-                comparison_plan_apply(replay, preds$hi, preds$lo, preds$or)
-            }
+        if (identical(kind, "comparisons")) {
             args <- c(args, list(
                 variables = variables,
                 hi = contrast_data$hi,
@@ -595,11 +572,7 @@ compute_plan_jacobian <- function(
         estimate_pre <- if (exact) {
             NULL
         } else {
-            plan_replay_estimate_pre(
-                plan = plan,
-                kind = kind,
-                estimate = estimates[["estimate"]]
-            )
+            plan_replay_estimate_pre(plan, estimates[["estimate"]])
         }
         if (exact || !is.null(estimate_pre)) {
             stage_pull <- function(J) {
@@ -746,22 +719,12 @@ plan_std_error <- function(
 # recorded when the plan was built. Fails closed: the recovered stage output
 # must reproduce the reported estimates, otherwise the plan is stale or the
 # pipeline needs a model evaluation this shortcut cannot supply.
-plan_replay_estimate_pre <- function(plan, kind, estimate) {
+plan_replay_estimate_pre <- function(plan, estimate) {
     if (plan_groups_use_y(plan)) {
         return(NULL)
     }
     stages <- tryCatch(
-        {
-            if (identical(kind, "predictions")) {
-                prediction_plan_apply_stages(plan, plan$baseline_prediction)
-            } else {
-                comparison_plan_apply_stages(
-                    plan,
-                    plan$baseline_hi,
-                    plan$baseline_lo
-                )
-            }
-        },
+        plan_apply_stages(plan, plan$baseline),
         error = function(e) NULL
     )
     if (is.null(stages) || !is.numeric(stages$pre)) {

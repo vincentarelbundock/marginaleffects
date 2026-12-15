@@ -517,79 +517,34 @@ compute_analytic_plan_jacobian <- function(
           direct_difference <- direct_difference && identical(key, "difference") &&
             length(g$idx) == length(g$out_idx)
         }
-        X_hi <- align_matrix(attr(
-          contrast_data$hi,
-          "marginaleffects_model_matrix"
-        ))
-        X_lo <- align_matrix(attr(
-          contrast_data$lo,
-          "marginaleffects_model_matrix"
-        ))
-        if (is.null(X_hi) || is.null(X_lo) || !identical(dim(X_hi), dim(X_lo))) {
-          return(NULL)
-        }
-
-        scale_hi <- jacobian_analytic_scale(
-          X_hi,
-          beta,
-          plan$baseline_hi,
-          plan$eta_hi,
-          plan$model_matrix_used,
-          response_scale,
-          family
-        )
-        scale_lo <- jacobian_analytic_scale(
-          X_lo,
-          beta,
-          plan$baseline_lo,
-          plan$eta_lo,
-          plan$model_matrix_used,
-          response_scale,
-          family
-        )
-        pred_hi <- scale_hi$pred
-        pred_lo <- scale_lo$pred
-        d_hi <- scale_hi$d
-        d_lo <- scale_lo$d
-        # The replay stages tolerate missing predictions (their aggregation
-        # averages with na.rm = TRUE), but the sparse Jacobian aggregation
-        # divides by full group counts. Those two conventions agree only when
-        # nothing is missing, so missing predictions disqualify the analytic
-        # path outright.
-        if (anyNA(pred_hi) || anyNA(pred_lo)) {
-          return(NULL)
-        }
-        # Validate predictions on the effective scale before transforming the
-        # derivative matrix with the recorded comparison operations.
-        replay <- comparison_plan_apply_stages(plan, pred_hi, pred_lo)
+        grids <- list(hi = contrast_data$hi, lo = contrast_data$lo)
       } else {
-        X <- align_matrix(attr(
-          plan$predict_args$newdata,
-          "marginaleffects_model_matrix"
-        ))
-        if (is.null(X)) {
-          return(NULL)
-        }
-        # The row scaling stays a vector for now. Whether it ever needs to
-        # meet X as a full matrix depends on the aggregation, decided below.
-        scale_pred <- jacobian_analytic_scale(
-          X,
-          beta,
-          plan$baseline_prediction,
-          plan$linear_predictor,
-          plan$model_matrix_used,
-          response_scale,
-          family
-        )
-        pred <- scale_pred$pred
-        d_pred <- scale_pred$d
-        # Same rejection as the comparisons branch: replay aggregation drops
-        # missing predictions, the sparse weights do not.
-        if (isTRUE(plan$has_na) || anyNA(pred)) {
-          return(NULL)
-        }
-        replay <- prediction_plan_apply_stages(plan, pred)
+        if (isTRUE(plan$has_na)) return(NULL)
+        grids <- list(pred = plan$predict_args$newdata)
       }
+
+      matrices <- lapply(grids, function(grid) {
+        align_matrix(attr(grid, "marginaleffects_model_matrix"))
+      })
+      if (any(vapply(matrices, is.null, logical(1))) ||
+          (identical(kind, "comparisons") && !identical(dim(matrices$hi), dim(matrices$lo)))) {
+        return(NULL)
+      }
+
+      # Keep each inverse-link derivative as a vector until aggregation.
+      scales <- Map(function(X, key) {
+        jacobian_analytic_scale(
+          X, beta, plan$baseline[[key]], plan$eta[[key]],
+          plan$model_matrix_used, response_scale, family
+        )
+      }, matrices, names(matrices))
+      values <- lapply(scales, `[[`, "pred")
+      # Replay drops missing predictions, but sparse aggregation divides by
+      # full group counts. Those conventions agree only without missing data.
+      if (any(vapply(values, anyNA, logical(1)))) {
+        return(NULL)
+      }
+      replay <- plan_apply_stages(plan, values)
 
       # This is a fail-closed correctness guard, not a debugging assertion. It
       # rejects stale matrices, offsets, prediction arguments, and future
@@ -614,10 +569,10 @@ compute_analytic_plan_jacobian <- function(
         # observation-level derivative either.
         direct <- if (direct_difference) {
           jacobian_analytic_comparison_aggregate(
-            X_hi = X_hi,
-            X_lo = X_lo,
-            d_hi = d_hi,
-            d_lo = d_lo,
+            X_hi = matrices$hi,
+            X_lo = matrices$lo,
+            d_hi = scales$hi$d,
+            d_lo = scales$lo$d,
             plan = plan
           )
         } else {
@@ -628,12 +583,12 @@ compute_analytic_plan_jacobian <- function(
           aggregated_early <- TRUE
         } else {
           J <- jacobian_analytic_comparison_exact(
-            X_hi = X_hi,
-            X_lo = X_lo,
-            d_hi = d_hi,
-            d_lo = d_lo,
-            pred_hi = pred_hi,
-            pred_lo = pred_lo,
+            X_hi = matrices$hi,
+            X_lo = matrices$lo,
+            d_hi = scales$hi$d,
+            d_lo = scales$lo$d,
+            pred_hi = values$hi,
+            pred_lo = values$lo,
             plan = plan
           )
           if (is.null(J)) {
@@ -645,6 +600,8 @@ compute_analytic_plan_jacobian <- function(
           aggregated_early <- FALSE
         }
       } else {
+        X <- matrices$pred
+        d_pred <- scales$pred$d
         # An aggregating estimand contracts the prediction rows away, so the
         # observation-level Jacobian is an intermediate the answer never needs.
         # Row subsetting would renumber the recorded aggregation indices, so

@@ -202,13 +202,11 @@ comparison_plan_record_groups <- function(
         out <- out[est_keep, drop = FALSE]
     }
 
-    plan <- list(
+    plan <- estimation_plan(
         kind = "comparisons",
         n_pred = n_pred,
-        baseline_hi = baseline_hi,
-        baseline_lo = baseline_lo,
-        eta_hi = eta_hi,
-        eta_lo = eta_lo,
+        baseline = list(hi = baseline_hi, lo = baseline_lo),
+        eta = list(hi = eta_hi, lo = eta_lo),
         model_matrix_used = model_matrix_used,
         need_y = need_y,
         predict_args = list(
@@ -249,7 +247,7 @@ comparison_plan_input_rows <- function(plan) {
 
 
 comparison_plan_apply <- function(plan, hi, lo, y = NULL) {
-    comparison_plan_apply_stages(plan, hi, lo, y = y)$post
+    plan_apply_stages(plan, list(hi = hi, lo = lo, or = y))$post
 }
 
 
@@ -288,37 +286,8 @@ comparison_plan_apply_groups <- function(plan, hi, lo, y = NULL) {
 }
 
 
-comparison_plan_apply_stages <- function(plan, hi, lo, y = NULL) {
-    est <- comparison_plan_apply_groups(plan, hi, lo, y = y)
-    apply_plan_stages(est, plan$agg, plan$hyp)
-}
-
-
 comparison_plan_predict <- function(.plan, model_perturbed, ...) {
-    dots <- sanitize_plan_predict_args(.plan$predict_args$dots, list(...))
-    args <- c(
-        list(
-            model = model_perturbed,
-            type = .plan$predict_args$type,
-            newdata = NULL
-        ),
-        dots
-    )
-    args$newdata <- .plan$predict_args$hi
-    pred_hi <- do_call(get_predict, args)
-    args$newdata <- .plan$predict_args$lo
-    pred_lo <- do_call(get_predict, args)
-    pred_or <- NULL
-    if (isTRUE(.plan$need_y)) {
-        args$newdata <- .plan$predict_args$original
-        pred_or <- do_call(get_predict, args)
-        pred_or <- pred_or[["estimate"]]
-    }
-    list(
-        hi = pred_hi[["estimate"]],
-        lo = pred_lo[["estimate"]],
-        or = pred_or
-    )
+    plan_predict(.plan, model_perturbed, ...)
 }
 
 

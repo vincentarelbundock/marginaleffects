@@ -221,6 +221,7 @@ Collate:
     'construct_call.R'
     'datagrid.R'
     'equivalence.R'
+    'estimation_plan.R'
     'get_ci.R'
     'get_coef.R'
     'get_comparisons_data.R'
