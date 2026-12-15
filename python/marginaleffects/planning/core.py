@@ -172,6 +172,7 @@ class PredictionPlan:
     n_out: int
     rowid: np.ndarray | None = None
     source: Any | None = None
+    reference: Any | None = None
     agg_blocks: AggPlan | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
@@ -216,6 +217,7 @@ class ComparisonPlan:
     n_out: int | None = None
     rowid: np.ndarray | None = None
     source: Any | None = None
+    reference: Any | None = None
     agg_blocks: AggPlan | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
