@@ -259,18 +259,6 @@ get_predict(model, newdata = NULL, ...)
 ## S3 method for class 'aft'
 get_predict(model, newdata = NULL, ...)
 
-## S3 method for class 'sdmTMB'
-get_predict(
-  model,
-  newdata = get_modeldata(model),
-  type = "response",
-  mfx = NULL,
-  newparams = NULL,
-  ...,
-  re_form = NA,
-  re_form_iid = NA
-)
-
 ## S3 method for class 'svyolr'
 get_predict(
   model,

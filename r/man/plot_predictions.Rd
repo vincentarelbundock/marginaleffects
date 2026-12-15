@@ -143,12 +143,7 @@ https://github.com/vincentarelbundock/marginaleffects/issues\tabular{llll}{
     \tab  \tab \code{allow.new.levels} \tab \code{robustlmm::predict.rlmerMod()} \cr
    \code{MCMCglmm} \tab \code{MCMCglmm} \tab \code{ndraws} \tab  \cr
    \code{sampleSelection} \tab \code{selection} \tab \code{part} \tab \code{sampleSelection::predict.selection()} \cr
-   \code{sdmTMB} \tab \code{sdmTMB} \tab \code{re_form} \tab \code{sdmTMB::predict.sdmTMB()} \cr
-    \tab  \tab \code{re_form_iid} \tab \code{sdmTMB::predict.sdmTMB()} \cr
 }
-
-
-For \code{sdmTMB} models, \code{re_form} and \code{re_form_iid} accept \code{NA} or \code{~0}, which exclude the random effects (default), and \code{"all"}, which includes them.
 }
 
 \section{Types}{
@@ -224,7 +219,6 @@ Some of the most common \code{type} values are:\tabular{ll}{
    polr \tab probs \cr
    rendo.base \tab response, link \cr
    rlm \tab response \cr
-   sdmTMB \tab response, link \cr
    selection \tab response, link, unconditional, conditional \cr
    speedglm \tab response, link \cr
    speedlm \tab response \cr

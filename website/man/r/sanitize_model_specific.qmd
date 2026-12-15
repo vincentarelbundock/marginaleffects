@@ -90,9 +90,6 @@ sanitize_model_specific(model, ...)
 ## S3 method for class 'ols'
 sanitize_model_specific(model, ...)
 
-## S3 method for class 'sdmTMB'
-sanitize_model_specific(model, vcov = TRUE, ...)
-
 ## S3 method for class 'svyolr'
 sanitize_model_specific(model, calling_function = NULL, ...)
 
