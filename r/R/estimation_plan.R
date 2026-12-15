@@ -80,7 +80,7 @@ format_estimation_result <- function(
 
 run_estimation_plan <- function(request, mfx) {
     plan <- request$plan
-    if (isTRUE(getOption("marginaleffects_aggregate", FALSE))) {
+    if (isTRUE(getOption("marginaleffects_aggregate", TRUE))) {
         result <- run_aggregate_plan(request, mfx)
         if (!is.null(result)) return(result)
     }

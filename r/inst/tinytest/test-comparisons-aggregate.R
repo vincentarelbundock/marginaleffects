@@ -75,3 +75,25 @@ centered <- lm(mpg ~ I(hp - mean(hp)) * cyl, dat)
 expect_aggregate_parity(aggregate_both(avg_comparisons(centered)))
 with_offset <- lm(mpg ~ hp + cyl + offset(wt), dat)
 expect_aggregate_parity(aggregate_both(avg_comparisons(with_offset)))
+
+# Ratio averages keep a distinct row order, which must not depend on the evaluator.
+used <- function(model, ...) {
+    x <- avg_comparisons(model, ...)
+    obj <- attr(x, "marginaleffects")
+    plan <- marginaleffects:::compile_estimand(obj@calling_function, obj@variables, obj@cross)
+    plan$setup$capabilities <- marginaleffects:::model_capabilities(obj@model)
+    by <- list(...)[["by"]]
+    req <- list(plan = plan, by = if (is.null(by)) TRUE else by, unconditional = FALSE,
+        type = obj@type, df = Inf, vcov = TRUE, dots = list())
+    !is.null(marginaleffects:::run_aggregate_plan(req, obj))
+}
+focal <- list(cyl = "pairwise", am = "reference", hp = 1)
+for (cmp in c("ratio", "ratioavg", "lnratio", "lnratioavg", "lift", "difference")) {
+    for (by in list(TRUE, "carb", c("gear", "am"), c("am", "gear"), "cyl")) {
+        info <- paste(cmp, toString(by))
+        r <- aggregate_both(avg_comparisons(mod_lm, variables = focal, comparison = cmp, by = by))
+        expect_true(used(mod_lm, variables = focal, comparison = cmp, by = by), info = info)
+        expect_identical(r$default$contrast, r$aggregate$contrast, info = info)
+        expect_aggregate_parity(r)
+    }
+}

@@ -9,7 +9,7 @@ run_aggregate_plan <- function(request, mfx) {
     model <- mfx@model
     se <- is.matrix(mfx@vcov_model)
     if (plan$kind != "comparisons" || setup$custom || isTRUE(setup$cross) ||
-        !setup$pool || plan_needs_y(plan) || any(setup$reduction == "unit") ||
+        plan_needs_y(plan) || any(setup$reduction == "unit") ||
         request$unconditional || !is.null(request$hypothesis) ||
         settings_equal("marginaleffects_capture_simulation_replay", TRUE) ||
         length(request$dots) != length(intersect(names(request$dots), "internal_call")) ||
@@ -88,7 +88,13 @@ run_aggregate_plan <- function(request, mfx) {
     if (!length(pieces)) return(NULL)
     out <- rbindlist(pieces)
     keys <- resolve_by_columns(by, out, c("term", "contrast"), implicit_first = FALSE)
-    keys <- resolve_by_rows(out, keys)$bycols
+    # Without a final pooling step, rows keep the order in which the recorded
+    # plan groups them: contrasts first. Positional hypotheses depend on it.
+    keys <- if (isTRUE(setup$pool)) {
+        resolve_by_rows(out, keys)$bycols
+    } else {
+        unique(c("term", "contrast", keys))
+    }
     order <- plan_group_rows(out, keys)
     if (length(order$rows) != nrow(out)) return(NULL)
     idx <- unlist(order$rows, use.names = FALSE)
