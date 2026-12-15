@@ -57,6 +57,7 @@ exclude = [
     "test-pkg-mvgam*",
     "test-pkg-ordinal*",
     "test-transform_pre*",
+    "test-vcov_unconditional-grouped*",
     "test-vcov_unconditional-refit*",
 ]
 
@@ -74,5 +75,6 @@ include = [
     "test-pkg-mvgam*",
     "test-pkg-ordinal*",
     "test-transform_pre*",
+    "test-vcov_unconditional-grouped*",
     "test-vcov_unconditional-refit*",
 ]
