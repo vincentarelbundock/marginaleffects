@@ -362,6 +362,33 @@ simulation_replay_stack <- function(preds) {
 }
 
 
+# Predictions of every draw (rows of `B`) from one matrix product per grid.
+# Same output as simulation_replay_stack(). NULL requests one model evaluation
+# per draw: subclasses, aliased coefficients, models without a cached matrix
+# (e.g., offsets), and prediction arguments.
+simulation_replay_linear <- function(replay, model, B) {
+    glm <- identical(class(model), c("glm", "lm"))
+    # Check the class first: S4 models cannot be subset.
+    if (!glm && !identical(class(model), "lm")) return(NULL)
+    beta <- model[["coefficients"]]
+    spec <- replay$plan$predict_args
+    if (anyNA(beta) || ncol(B) != length(beta) ||
+        length(setdiff(names(spec$dots), "internal_call")) || !isTRUE(spec$type %in% c("response", "link"))) {
+        return(NULL)
+    }
+    out <- lapply(plan_grids(replay$plan), function(grid) {
+        X <- attr(grid, "marginaleffects_model_matrix")
+        if (!is.matrix(X) || !identical(colnames(X), names(beta))) return(NULL)
+        pred <- unname(tcrossprod(X, B))
+        if (glm && identical(spec$type, "response")) {
+            pred[] <- stats::family(model)$linkinv(as.vector(pred))
+        }
+        pred
+    })
+    if (any(vapply(out, is.null, logical(1)))) NULL else out
+}
+
+
 simulation_replay_evaluate <- function(replay, model) {
     simulation_replay_apply(replay, simulation_replay_predict(replay, model))
 }

@@ -139,16 +139,20 @@ inferences_simulation <- function(x, R = 1000, conf_level = 0.95, conf_type = "p
             draws[, i] <- estimate
         }
     } else {
-        # One model evaluation per draw; the recorded plan is then applied
-        # to n_pred x R matrices of predictions, in chunks of draws which keep
+        # One matrix product for all draws of plain lm() and glm() models, or
+        # one model evaluation per draw. The recorded plan is then applied to
+        # n_pred x R matrices of predictions, in chunks of draws which keep
         # those matrices to a bounded size.
         chunk <- max(1L, floor(1e7 / max(1L, replay$plan$n_pred)))
         chunks <- split(seq_len(nrow(coefmat)), ceiling(seq_len(nrow(coefmat)) / chunk))
         for (idx in chunks) {
-            preds <- lapply(idx, function(i) {
-                simulation_replay_predict(replay, set_coef(model, coefmat[i, ]))
-            })
-            estimate <- simulation_replay_apply(replay, simulation_replay_stack(preds))
+            preds <- simulation_replay_linear(replay, model, coefmat[idx, , drop = FALSE])
+            if (is.null(preds)) {
+                preds <- simulation_replay_stack(lapply(idx, function(i) {
+                    simulation_replay_predict(replay, set_coef(model, coefmat[i, ]))
+                }))
+            }
+            estimate <- simulation_replay_apply(replay, preds)
             if (!identical(dim(estimate), c(nrow(draws), length(idx)))) {
                 stop_sprintf("Simulation draw changed the number of estimates.")
             }

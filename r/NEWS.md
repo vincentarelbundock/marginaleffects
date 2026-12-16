@@ -24,6 +24,8 @@ New features:
 Performance:
 
 * `avg_comparisons()` and `avg_slopes()` process one contrast at a time for `lm()`, `glm()`, `MASS::glm.nb()`, and `survey::svyglm()` models. This is several times faster and allocates less memory in large datasets with many contrasts, such as factors with many levels. Results are unchanged. Formulas with transformed predictors, offsets, `cross`, `hypothesis`, elasticities, custom comparisons, and `vcov = "unconditional"` use the standard evaluator, as does every call after `options(marginaleffects_aggregate = FALSE)`. PR #1826.
+* `avg_comparisons()` and `avg_slopes()` with `by` compute the standard errors of all groups in one pass over the model matrix.
+* `inferences(method = "simulation")` computes the predictions of all draws in one matrix product for `lm()` and `glm()` models. Results are unchanged.
 * Exact analytic Jacobians for additional model classes and VCOVs: `fixest::feols()` (excl. IV models) and `fixest::feglm()` (excl. models with FEs), `WeightIt::glm_weightit()` and `WeightIt::lm_weightit()`, and `vcov = "unconditional"` (extends automatically to analytic-eligible models, e.g. `lm`, `glm`, `fixest`, etc.). Thanks to @grantmcdermott for PR #1769.
 
 Bug fixes:
