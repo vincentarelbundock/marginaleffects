@@ -47,6 +47,22 @@ _ROWS_MODIFIED = (
     "original call instead of modifying the result."
 )
 
+_CHECKED_COLUMNS = ("estimate", "std_error", "conf_low", "conf_high")
+
+
+def _same_estimates(new: pl.DataFrame, old: pl.DataFrame) -> bool:
+    """Do two tables hold the same estimates and intervals, row by row?"""
+    return (
+        new.height == old.height
+        and "estimate" in new.columns
+        and all(
+            new[x].equals(old[x], null_equal=True)
+            for x in _CHECKED_COLUMNS
+            if x in old.columns and x in new.columns
+        )
+    )
+
+
 _COLUMNWISE_METHODS = frozenset({"with_columns", "drop", "rename", "cast", "clone"})
 
 
@@ -90,6 +106,9 @@ class MarginaleffectsResult:
                 final_mapping.setdefault(key, value)
 
         self._data = data
+        # In-place methods can change `_data`. A clone shares its memory, and
+        # keeps the rows which the covariance describes.
+        self._estimated = data.clone()
         self._meta = _Metadata(
             by=by,
             conf_level=conf_level,
@@ -123,7 +142,7 @@ class MarginaleffectsResult:
         `None` without standard errors, when the rows were changed since the
         estimation, or when the transformation has no elementwise derivative.
         """
-        inference = self._meta.inference
+        inference = self._current_inference()
         return None if inference is None else inference.get_jacobian()
 
     @property
@@ -138,7 +157,7 @@ class MarginaleffectsResult:
         Raises an error when the rows were subset or reordered after estimation,
         because the matrix would no longer match them.
         """
-        inference = self._meta.inference
+        inference = self._current_inference()
         if inference is None:
             raise ValueError("This object holds no covariance matrix.")
         return inference.get_vcov()
@@ -252,6 +271,15 @@ class MarginaleffectsResult:
 
         return attr
 
+    def _current_inference(self) -> Any:
+        """The covariance, unless the estimates were modified in place."""
+        inference = self._meta.inference
+        if inference is None or inference.unavailable is not None:
+            return inference
+        if _same_estimates(self._data, self._estimated):
+            return inference
+        return replace(inference, unavailable=_ROWS_MODIFIED)
+
     def _derived_inference(self, method: str, result: pl.DataFrame) -> Any:
         """Keep the covariance only when its rows still match ``result``.
 
@@ -259,16 +287,11 @@ class MarginaleffectsResult:
         estimates can be tied. Only methods which work column by column may
         change the table, and then only its labels.
         """
-        inference = self._meta.inference
+        inference = self._current_inference()
         if inference is None or inference.unavailable is not None:
             return inference
-        checked = ["estimate", "std_error", "conf_low", "conf_high"]
-        if method in _COLUMNWISE_METHODS and result.height == self._data.height:
-            same = "estimate" in result.columns and all(
-                result[x].equals(self._data[x], null_equal=True)
-                for x in checked
-                if x in self._data.columns and x in result.columns
-            )
+        if method in _COLUMNWISE_METHODS:
+            same = _same_estimates(result, self._data)
         else:
             same = result.equals(self._data)
         if same:

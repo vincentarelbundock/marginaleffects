@@ -15,6 +15,11 @@ from marginaleffects import (
     vcovUnconditional,
 )
 from marginaleffects.inference.transform import TransformStep, transform_jacobian
+from marginaleffects.sanitize import sanitize_model
+
+
+def predictor_matrix(fit, data):
+    return np.asarray(sanitize_model(fit).get_exog(data), dtype=float)
 
 
 @pytest.fixture(scope="module")
@@ -149,3 +154,96 @@ def test_binary_contrasts_use_zero_and_one(mtcars):
             avg_comparisons(fit, variables={"am": pair})
     result = avg_comparisons(fit, variables={"am": [1, 0]})
     assert result["estimate"].item() == pytest.approx(-fit.params["am"])
+
+
+@pytest.mark.parametrize("comparison", ["liftavg", "custom"])
+def test_unconditional_pooled_contrasts_have_random_weights(mtcars, comparison):
+    # Pooled contrasts count for the total weight of their observations, which
+    # varies across samples: compare to a perturbation of the case weights.
+    levels = ["4", "6", "8"]
+    d = pl.from_pandas(mtcars).with_columns(
+        pl.col("cyl").cast(pl.String).cast(pl.Enum(levels))
+    )
+    fit = smf.ols("mpg ~ cyl * wt + am", d.to_pandas()).fit()
+    labels, rtol = ["lift(6, 4)", "lift(8, 4)"], 1e-6
+    if comparison == "custom":
+        # The influence of a custom function is a delete-one approximation.
+        rtol = 0.1
+        labels = ["6, 4", "8, 4"]
+
+        def comparison(hi, lo, w):
+            return (hi * w).sum() / (lo * w).sum() - 1
+
+    by = pl.DataFrame(
+        {"contrast": labels * 2, "am": [0, 0, 1, 1], "by": ["a", "b", "b", "b"]}
+    )
+    result = avg_comparisons(
+        fit,
+        variables="cyl",
+        comparison=comparison,
+        by=by,
+        wts="hp",
+        vcov=vcovUnconditional(),
+    )
+    assert result["by"].to_list() == ["a", "b"]
+
+    n, am = d.height, d["am"].to_numpy()
+    X = np.asarray(fit.model.exog)
+    grid = {
+        x: predictor_matrix(
+            fit, d.with_columns(pl.lit(x).cast(pl.Enum(levels)).alias("cyl"))
+        )
+        for x in levels
+    }
+
+    def estimate(beta, w):
+        def cell(level, rows):
+            hi, lo = grid[level][rows] @ beta, grid["4"][rows] @ beta
+            return (hi @ w[rows]) / (lo @ w[rows]) - 1, w[rows].sum()
+
+        a, _ = cell("6", am == 0)
+        (b1, w1), (b2, w2) = cell("6", am == 1), cell("8", am >= 0)
+        return np.array([a, (b1 * w1 + b2 * w2) / (w1 + w2)])
+
+    beta, w = fit.params.to_numpy(), mtcars["hp"].to_numpy(dtype=float)
+    influence = X * fit.resid.to_numpy()[:, None] @ np.linalg.inv(X.T @ X)
+    step = 1e-5
+    U = np.stack(
+        [
+            estimate(beta + influence[i] * step, w * (1 + e * step))
+            - estimate(beta - influence[i] * step, w * (1 - e * step))
+            for i, e in enumerate(np.eye(n))
+        ]
+    ) / (2 * step)
+    np.testing.assert_allclose(result["estimate"].to_numpy(), estimate(beta, w))
+    np.testing.assert_allclose(result.vcov(), U.T @ U, rtol=rtol)
+
+
+def test_modified_estimates_have_no_covariance(mtcars):
+    fit = smf.ols("mpg ~ hp + cyl", mtcars).fit()
+    zeros = pl.Series("estimate", [0.0, 0.0, 0.0])
+
+    def replace_column(result):
+        result.replace_column(result.columns.index("estimate"), zeros)
+
+    def replace_in_data(result):
+        data = result.to_polars()
+        data.replace_column(data.columns.index("estimate"), zeros)
+
+    def extend(result):
+        result.extend(result.to_polars().clone())
+
+    for modify in (replace_column, replace_in_data, extend):
+        result = avg_predictions(fit, by="cyl")
+        assert result.vcov().shape == (3, 3)
+        modify(result)
+        assert result.jacobian is None
+        with pytest.raises(ValueError, match="modified after estimation"):
+            result.vcov()
+        with pytest.raises(ValueError, match="modified after estimation"):
+            result.clone().vcov()
+
+    # New labels do not affect the estimates.
+    result = avg_predictions(fit, by="cyl")
+    result.insert_column(0, pl.Series("label", ["a", "b", "c"]))
+    assert result.vcov().shape == (3, 3)

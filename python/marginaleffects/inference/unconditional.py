@@ -249,20 +249,23 @@ def _jackknife_influence(group, hi, lo, y):
 
 def _base_influence(plan, rowid, n):
     """Estimates at fixed coefficients, the observation behind each of them,
-    and the influence of those which already average several rows.
+    and the influence and composition of those which already average several rows.
 
     Unit-level estimates are linearized later by the aggregation stage. Scalar
     comparisons have already collapsed several rows, so their influence must be
-    built here while the rows are still known. It is ``None`` when there are
-    none, rather than a large matrix of zeros.
+    built here while the rows are still known. When a weighted aggregation
+    follows, each counts for the total weight of its rows, and the composition
+    holds the share of each observation in that total. Both are ``None`` when
+    unused, rather than large matrices of zeros.
     """
     if plan.groups is None:
-        return plan.baseline["pred"], rowid, None
+        return plan.baseline["pred"], rowid, None, None
 
     hi, lo, y = (plan.baseline[k] for k in ("hi", "lo", "or"))
     est = np.empty(plan.n_comp, dtype=float)
     est_rowid = np.full(plan.n_comp, -1, dtype=int)
-    phi = None
+    phi = shares = None
+    reweighted = plan.agg is not None and plan.agg.weighted
     for group in plan.groups:
         idx = group.idx
         h, lw, yi = hi[idx], lo[idx], y[idx] if group.uses_y else None
@@ -280,15 +283,20 @@ def _base_influence(plan, rowid, n):
         if phi is None:
             phi = np.zeros((n, plan.n_comp), dtype=float)
         phi[:, group.out_idx[0]] = _rowsum(n * unit, rowid[idx], n)
-    return est, est_rowid, phi
+        if reweighted and group.w is not None and group.w.sum() != 0:
+            if shares is None:
+                shares = np.zeros((n, plan.n_comp), dtype=float)
+            share = group.w / group.w.sum()
+            shares[:, group.out_idx[0]] = _rowsum(share, rowid[idx], n)
+    return est, est_rowid, phi, shares
 
 
-def _aggregate_phi(agg, base_est, rowid, n, base_phi):
+def _aggregate_phi(agg, base_est, rowid, n, base_phi, shares):
     """Push empirical influence through the recorded aggregation stage.
 
     For an unweighted subgroup the direct term is `n/m * (estimate_i - mean)`;
     `base_phi` carries influence a scalar comparison already produced through
-    this second stage.
+    this second stage, and `shares` the effect of its rows on its weight.
     """
     if agg is None:
         return base_phi
@@ -308,6 +316,9 @@ def _aggregate_phi(agg, base_est, rowid, n, base_phi):
             theta = float(ej[ok] @ alpha[ok])
             if base_phi is not None:
                 out[:, col] += base_phi[:, idx] @ alpha
+            if shares is not None:
+                gap = np.where(ok, alpha * (ej - theta), 0.0)
+                out[:, col] += n * (shares[:, idx] @ gap)
             direct = ok & (rj >= 0)
             if direct.any():
                 contrib = n * alpha[direct] * (ej[direct] - theta)
@@ -317,8 +328,8 @@ def _aggregate_phi(agg, base_est, rowid, n, base_phi):
 
 def empirical_influence(plan, rowid, n):
     """Influence of the covariate distribution on the displayed estimates."""
-    base_est, base_rowid, base_phi = _base_influence(plan, rowid, n)
-    phi = _aggregate_phi(plan.agg, base_est, base_rowid, n, base_phi)
+    base_est, base_rowid, base_phi, shares = _base_influence(plan, rowid, n)
+    phi = _aggregate_phi(plan.agg, base_est, base_rowid, n, base_phi, shares)
     if plan.hyp is None:
         return phi
     theta = base_est

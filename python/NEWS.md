@@ -124,6 +124,8 @@ Bug fixes:
   by value. Previously, the first rows of the model data were used when they had
   the same predictors. An ambiguous subset raises an error; supply full rows,
   including the response.
+* `vcov=vcovUnconditional()` accounts for the sampling variation of group weights
+  when a `by` data frame pools weighted averages, such as `"liftavg"` with `wts`.
 * The result of `predictions()` can be reused as `newdata` when the model has a
   predictor called `rowid`.
 * A clearer error is raised when the model formula cannot be evaluated for some
