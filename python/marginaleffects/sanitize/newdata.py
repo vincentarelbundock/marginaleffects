@@ -21,7 +21,8 @@ class RowOrigin:
     grid, which repeats them when `predictions(variables=...)` assigns values.
     A counterfactual grid also records the data which it copies, and the columns
     which it overwrites. ``observed`` marks the model data itself, whose
-    positions need no verification.
+    positions need no verification, and ``unidentified`` columns which cannot
+    show that a row belongs to the model data.
     """
 
     data: pl.DataFrame
@@ -30,6 +31,19 @@ class RowOrigin:
     overwritten: tuple[str, ...] = ()
     counterfactual_source: pl.DataFrame | None = None
     observed: bool = False
+    unidentified: tuple[str, ...] = ()
+
+
+def _is_renumbered(newdata) -> bool:
+    """Are the rows of a pandas data frame numbered from zero?
+
+    `ingest()` converts the index to a column. In a subset, such numbers usually
+    come from `reset_index()`, and not from the rows of the original data.
+    """
+    index = getattr(newdata, "index", None)
+    if index is None or not hasattr(index, "names"):
+        return False
+    return list(index.names) == [None] and np.array_equal(index, np.arange(len(index)))
 
 
 def sanitize_newdata(model, newdata, wts, by=None):
@@ -45,6 +59,7 @@ def sanitize_newdata(model, newdata, wts, by=None):
     if isinstance(newdata, pl.DataFrame):
         newdata = restore_rowid(newdata, modeldata)
     observed = newdata is None
+    unidentified = ()
     if newdata is None:
         out = modeldata
         newdata = modeldata
@@ -85,6 +100,8 @@ def sanitize_newdata(model, newdata, wts, by=None):
 
     else:
         out = ingest(newdata)
+        if _is_renumbered(newdata) and out.height != modeldata.height:
+            unidentified = ("index",)
 
     out = drop_stale_outputs(out, modeldata)
     out = out.with_columns(pl.Series(_POSITION, np.arange(out.height)))
@@ -134,5 +151,6 @@ def sanitize_newdata(model, newdata, wts, by=None):
         overwritten=tuple(explicit or ()),
         counterfactual_source=getattr(newdata, "counterfactual_source", None),
         observed=observed,
+        unidentified=unidentified,
     )
     return out

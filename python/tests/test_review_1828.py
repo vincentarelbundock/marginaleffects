@@ -9,12 +9,14 @@ import statsmodels.formula.api as smf
 from marginaleffects import (
     avg_comparisons,
     avg_predictions,
+    avg_slopes,
     comparisons,
     datagrid,
     predictions,
     vcovUnconditional,
 )
 from marginaleffects.inference.transform import TransformStep, transform_jacobian
+from marginaleffects.planning.core import prediction_layout
 from marginaleffects.sanitize import sanitize_model
 
 
@@ -247,3 +249,139 @@ def test_modified_estimates_have_no_covariance(mtcars):
     result = avg_predictions(fit, by="cyl")
     result.insert_column(0, pl.Series("label", ["a", "b", "c"]))
     assert result.vcov().shape == (3, 3)
+
+
+@pytest.mark.parametrize(
+    "transform,x,derivative",
+    [
+        (lambda x: x + 1e12, [1.0, 20.0], [1.0, 1.0]),
+        (lambda x: x**3, [0.0, 1.0], [0.0, 3.0]),
+        (np.log, [1e-18, 1e-30], [1e18, 1e30]),
+        (lambda x: 1 / x, [6.055454452393343e-07], [-2727134241535.76]),
+        (lambda x: np.clip(x, 0, 1), [-3.0, 0.5, 4.0], [0.0, 1.0, 0.0]),
+    ],
+)
+def test_transform_derivative_in_extreme_cases(transform, x, derivative):
+    x = np.array(x)
+    found, problem = transform_jacobian(TransformStep(transform, x, transform(x)))
+    assert problem is None
+    np.testing.assert_allclose(found, derivative, rtol=1e-4, atol=1e-8)
+
+
+def test_transform_to_single_precision_keeps_the_covariance(mtcars):
+    fit = smf.ols("mpg ~ hp", mtcars).fit()
+    expected = avg_predictions(fit)
+    result = avg_predictions(fit, transform=lambda x: x.cast(pl.Float32))
+    np.testing.assert_allclose(result.jacobian, expected.jacobian, rtol=1e-2)
+    np.testing.assert_allclose(result.vcov(), expected.vcov(), rtol=1e-2)
+
+
+def test_rowid_predictor_is_an_ordinary_column_of_newdata():
+    rng = np.random.default_rng(0)
+    d = pl.DataFrame({"rowid": rng.permutation(40) * 1.0, "z": rng.normal(size=40)})
+    d = d.with_columns(y=pl.col("rowid") + pl.col("z"))
+    fit = smf.ols("y ~ rowid + z", d.to_pandas()).fit()
+    newdata = pl.DataFrame({"rowid": [10.0], "z": [0.0], "rowid_predictor": [999.0]})
+    result = predictions(fit, newdata=newdata)
+    assert result["estimate"].to_list() == pytest.approx([10.0])
+    # A result which had to use another name.
+    first = predictions(fit, newdata=d.with_columns(rowid_predictor=pl.lit(1.0)))
+    assert first["rowid_predictor_2"].to_list() == d["rowid"].to_list()
+    again = predictions(fit, newdata=first)
+    assert again["estimate"].to_list() == pytest.approx(first["estimate"].to_list())
+    assert avg_predictions(fit, newdata=first, wts="rowid")["estimate"].item() == (
+        pytest.approx(avg_predictions(fit, wts="rowid")["estimate"].item())
+    )
+
+
+def test_unconditional_ignores_renumbered_pandas_rows():
+    d = pd.DataFrame(
+        {"x": [0.0, 1.0] * 20, "y": np.random.default_rng(3).normal(size=40)}
+    )
+    fit = smf.ols("y ~ x", d).fit()
+    vcov = vcovUnconditional()
+    expected = avg_predictions(fit, newdata=d[20:24], vcov=vcov)["std_error"].item()
+    # The original index, or the response, identifies the rows.
+    for newdata in (d.loc[20:23, ["x"]], d[20:24].reset_index(drop=True)):
+        result = avg_predictions(fit, newdata=newdata, vcov=vcov)
+        assert result["std_error"].item() == pytest.approx(expected)
+    renumbered = d.loc[20:23, ["x"]].reset_index(drop=True)
+    for variables in (None, {"x": [0, 1]}):
+        with pytest.raises(ValueError, match="unique row of the original"):
+            avg_predictions(fit, newdata=renumbered, variables=variables, vcov=vcov)
+
+
+def test_unconditional_average_of_a_single_row(mtcars):
+    # One of the pooled averages holds a single car. Reference from a
+    # perturbation of the case weights.
+    d = pl.from_pandas(mtcars.assign(s=(np.arange(32) == 3).astype(int)))
+    d = d.with_columns(pl.col("cyl").cast(pl.String).cast(pl.Enum(["4", "6", "8"])))
+    fit = smf.ols("mpg ~ cyl * wt", d.to_pandas()).fit()
+    by = pl.DataFrame(
+        {"contrast": ["lift(6, 4)", "lift(8, 4)"], "s": [1, 0], "by": ["a", "a"]}
+    )
+    result = avg_comparisons(
+        fit, variables="cyl", comparison="liftavg", by=by, vcov=vcovUnconditional()
+    )
+    assert result["estimate"].item() == pytest.approx(-0.1526115966)
+    assert result["std_error"].item() == pytest.approx(0.0600804762)
+
+
+@pytest.mark.parametrize("name", ["predicted", "predicted_lo", "predicted_hi"])
+def test_columns_named_like_predictions_keep_their_values(mtcars, name):
+    expected = smf.ols("mpg ~ hp * wt", mtcars).fit()
+    fit = smf.ols(f"mpg ~ {name} * wt", mtcars.rename(columns={"hp": name})).fit()
+    slope = avg_slopes(fit, variables=name, slope="dyex")
+    target = avg_slopes(expected, variables="hp", slope="dyex")
+    assert slope["estimate"].item() == pytest.approx(target["estimate"].item())
+    weighted = avg_comparisons(fit, variables="wt", wts=name)
+    target = avg_comparisons(expected, variables="wt", wts="hp")
+    assert weighted["estimate"].item() == pytest.approx(target["estimate"].item())
+
+
+def test_prediction_layouts_are_verified():
+    frame = pl.DataFrame(
+        {"rowid": [0, 1, 0, 1], "group": ["a", "a", "b", "b"], "estimate": [1.0] * 4}
+    )
+    layout = prediction_layout(frame, 2)
+    layout.check(frame)
+    with pytest.raises(ValueError, match="changed between two sets"):
+        layout.check(frame.with_columns(rowid=pl.Series([1, 0, 1, 0])))
+    for bad in (frame[:3], frame.with_columns(rowid=pl.Series([0, 0, 0, 1]))):
+        with pytest.raises(ValueError, match="exactly one prediction"):
+            prediction_layout(bad, 2)
+    with pytest.raises(ValueError, match="repeats some input rows"):
+        prediction_layout(pl.DataFrame({"rowid": [0, 0], "estimate": [1.0, 2.0]}), 2)
+
+
+def test_weighted_comparisons_require_weights(mtcars):
+    fit = smf.ols("mpg ~ hp * wt", mtcars).fit()
+    with pytest.raises(ValueError, match="requires the `wts` argument"):
+        comparisons(fit, variables="wt", comparison="ratioavgwts", by=True)
+    result = avg_comparisons(fit, variables="wt", comparison="ratioavgwts", wts="hp")
+    target = avg_comparisons(fit, variables="wt", comparison="ratio", wts="hp")
+    assert result["estimate"].item() == pytest.approx(target["estimate"].item())
+
+
+def test_retrieved_matrices_are_copies(mtcars):
+    fit = smf.ols("mpg ~ hp", mtcars).fit()
+    V = fit.cov_params().to_numpy().copy()
+    for vcov in (True, V, vcovUnconditional()):
+        result = avg_predictions(fit, vcov=vcov)
+        jacobian, covariance = result.jacobian.copy(), result.vcov().copy()
+        result.jacobian[:] = 0
+        result.vcov()[:] = 99
+        if vcov is V:
+            V[:] = 0
+        np.testing.assert_array_equal(result.jacobian, jacobian)
+        np.testing.assert_array_equal(result.vcov(), covariance)
+
+
+def test_binary_values_are_validated(mtcars):
+    fit = smf.ols("mpg ~ am + hp", mtcars).fit()
+    for values in ([0, 2], 2, lambda x: [0, 5]):
+        with pytest.raises(ValueError, match="is binary"):
+            avg_predictions(fit, variables={"am": values})
+    assert avg_predictions(fit, variables={"am": 1}).height == 1
+    with pytest.raises(ValueError, match="is binary"):
+        avg_comparisons(fit, variables={"am": 1})

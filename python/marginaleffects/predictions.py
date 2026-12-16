@@ -42,7 +42,7 @@ def _focal_values(model, modeldata, variable, spec):
     if variable not in modeldata.columns:
         raise ValueError(f"There is no `{variable}` variable in the model data.")
     observed = modeldata[variable].drop_nulls()
-    vartype = model.get_variable_type(variable) if spec is None else None
+    vartype = model.get_variable_type(variable)
     if callable(spec):
         spec = spec(observed)
     elif spec is None and vartype == "binary":
@@ -63,6 +63,11 @@ def _focal_values(model, modeldata, variable, spec):
         spec, (list, tuple, range, np.ndarray, pl.Series)
     ):
         spec = [spec]
+    if vartype == "binary" and not all(x in (0, 1) for x in spec):
+        raise ValueError(
+            f"The `{variable}` variable is binary. The corresponding entry in the "
+            "`variables` argument must be 0 or 1."
+        )
     spec = pl.Series(variable, list(spec)) if not isinstance(spec, pl.Series) else spec
 
     if observed.dtype in (pl.String, pl.Categorical, pl.Enum):

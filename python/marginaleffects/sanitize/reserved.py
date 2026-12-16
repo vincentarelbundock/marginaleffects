@@ -34,10 +34,19 @@ def rowid_display_name(columns) -> str:
 
 
 def restore_rowid(newdata, modeldata):
-    """Undo the renaming of `rowid` in a result which is reused as `newdata`."""
-    name = rowid_display_name(modeldata.columns)
-    if "rowid" not in modeldata.columns or name not in newdata.columns:
+    """Undo the renaming of `rowid` in a result which is reused as `newdata`.
+
+    Only a result has an `estimate` column, because the model data cannot. In
+    other data, columns called `rowid` and `rowid_predictor` are what they seem.
+    """
+    if "rowid" not in modeldata.columns or "estimate" not in newdata.columns:
         return newdata
+    if "rowid_predictor" not in newdata.columns or "estimate" in modeldata.columns:
+        return newdata
+    # The renamed column is the last of the series: the others were inputs.
+    name, i = "rowid_predictor", 2
+    while f"rowid_predictor_{i}" in newdata.columns:
+        name, i = f"rowid_predictor_{i}", i + 1
     return newdata.drop("rowid", strict=False).rename({name: "rowid"})
 
 

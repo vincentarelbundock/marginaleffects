@@ -8,6 +8,8 @@ from dataclasses import dataclass
 import numpy as np
 
 _STEP = np.finfo(float).eps ** (1 / 3)
+# A derivative below this absolute error is zero when it has no significant digit.
+_ZERO = 1e-8
 
 NOT_ELEMENTWISE = (
     "Covariance-based inference is unavailable because the `transform` function is "
@@ -30,39 +32,62 @@ CHANGED = (
 def _differentiate(g, estimate, base, eps):
     """Derivative of an elementwise ``g``, and the step used at each estimate.
 
-    The default step has an absolute floor, so with tiny estimates it can leave
-    the domain of a logarithm or cross the pole of a reciprocal. As in
-    ``stage_jacobian_dense()``, a derivative is accepted once it agrees with the
-    one from a step ten times smaller, up to roundoff. One-sided differences
-    apply only where no central difference does, at the edge of a domain. ``eps`` is
-    the precision of the values returned by ``g``.
+    No single step suits every function: a large one leaves the domain of a
+    logarithm or crosses the pole of a reciprocal when estimates are tiny, and a
+    small one is lost to roundoff next to a large constant. Steps on two ladders,
+    one absolute and one proportional to the estimate, are therefore compared to
+    the next smaller step. The derivative with the smallest relative error is
+    kept, if that error is small. ``eps`` is the precision of the values of ``g``.
+
+    One-sided differences apply only where no central difference does, at the
+    edge of a domain.
     """
+    tolerance = max(1e-3, eps ** (1 / 3))
     derivative = np.full(estimate.size, np.nan)
-    start = _STEP * np.maximum(np.abs(estimate), 1.0)
-    steps = start.copy()
-    pending = np.isfinite(estimate)
+    steps = _STEP * np.maximum(np.abs(estimate), 1.0)
+    magnitude = np.maximum(np.abs(estimate), 1.0)
+    pending = np.isfinite(estimate) & np.isfinite(base)
 
     def difference(h, up, down):
         hi, lo = estimate + up * h, estimate - down * h
         g_hi = g(hi) if up else base
         g_lo = g(lo) if down else base
         with np.errstate(all="ignore"):
-            magnitude = np.maximum(np.abs(g_hi), np.abs(g_lo))
-            return (g_hi - g_lo) / (hi - lo), 20 * eps * magnitude / (hi - lo)
+            d = (g_hi - g_lo) / (hi - lo)
+            size = np.maximum(np.abs(g_hi), np.abs(g_lo))
+            return d, 20 * eps * size / (hi - lo)
 
     for up, down in ((1, 1), (1, 0), (0, 1)):
-        h = start
-        current, _ = difference(h, up, down)
-        for _ in range(16):
-            if not pending.any():
-                return derivative, steps
-            smaller, roundoff = difference(h / 10, up, down)
-            with np.errstate(invalid="ignore"):
-                scale = np.maximum(np.abs(current), np.abs(smaller))
-                ok = pending & (np.abs(current - smaller) <= 1e-6 * scale + roundoff)
-            derivative[ok], steps[ok] = current[ok], h[ok]
-            pending &= ~ok
-            h, current = h / 10, smaller
+        if not pending.any():
+            break
+        best = np.full(estimate.size, np.inf)
+        found, used = derivative.copy(), steps.copy()
+        zero = np.zeros(estimate.size, dtype=bool)
+        for unit, powers in (
+            (magnitude, range(3, -14, -1)),
+            (np.abs(estimate), range(-1, -9, -1)),
+        ):
+            previous = None
+            for power in powers:
+                h = unit * 10.0**power
+                current = difference(h, up, down)
+                if previous is not None:
+                    (a, roundoff), (b, _) = previous, current
+                    with np.errstate(all="ignore"):
+                        error = np.abs(a - b) + roundoff
+                        relative = error / np.abs(a)
+                        better = np.isfinite(b) & (relative < best)
+                        # Differences which vanish with the step.
+                        zero |= (power < 0) & (np.abs(b) <= error) & (error <= _ZERO)
+                    best = np.where(better, relative, best)
+                    found = np.where(better, a, found)
+                    used = np.where(better, 10 * h, used)
+                previous = current
+        ok = pending & (best <= tolerance)
+        derivative[ok], steps[ok] = found[ok], used[ok]
+        flat = pending & ~ok & zero
+        derivative[flat] = 0.0
+        pending &= ~(ok | flat)
     return derivative, steps
 
 

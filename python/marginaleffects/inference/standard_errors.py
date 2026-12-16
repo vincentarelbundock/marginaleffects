@@ -49,7 +49,7 @@ class Inference:
         if self.unavailable is not None or self.jacobian is None:
             return None
         if self._scale is None:
-            return self.jacobian
+            return self.jacobian.copy()
         return self.jacobian * self._scale[:, None]
 
     def get_vcov(self) -> np.ndarray:
@@ -64,8 +64,9 @@ class Inference:
             )
         if self.direct:
             if self._scale is None:
-                return self.vcov
+                return self.vcov.copy()
             return self.vcov * np.outer(self._scale, self._scale)
+        # The accessors return copies: modifying one cannot change the other.
         J = self.get_jacobian()
         return J @ self.vcov @ J.T
 

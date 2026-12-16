@@ -232,6 +232,7 @@ class PredictionLayout:
     rows: np.ndarray
     group: pl.Series | None
     raw_group: pl.Series | None = None
+    raw_rows: np.ndarray | None = None
 
     def check(self, out: pl.DataFrame) -> None:
         """Predictions must keep the recorded rows and outcome levels."""
@@ -239,12 +240,21 @@ class PredictionLayout:
         same = out.height == self.n_pred and (group is None) == (self.raw_group is None)
         if same and group is not None:
             same = group.cast(pl.String).equals(self.raw_group)
+        if same and self.raw_rows is not None:
+            same = "rowid" in out.columns and np.array_equal(
+                out["rowid"].to_numpy(), self.raw_rows
+            )
         if not same:
             raise ValueError(
                 "The rows or outcome levels returned by the model's "
                 "`get_predict()` method changed between two sets of predictions "
                 "of the same estimation plan."
             )
+
+
+def _is_permutation(x, n) -> bool:
+    """Does ``x`` hold each of the integers from 0 to ``n - 1`` exactly once?"""
+    return x.size == n and bool((np.bincount(x, minlength=n) == 1).all())
 
 
 def prediction_layout(out: pl.DataFrame, n_input: int) -> PredictionLayout:
@@ -257,6 +267,7 @@ def prediction_layout(out: pl.DataFrame, n_input: int) -> PredictionLayout:
         valid = False
     else:
         valid = out.height == 0 or (rowid.min() >= 0 and rowid.max() < n_input)
+    raw_rows = rowid if valid else None
     if not valid:
         # One prediction per input row, in order, needs no identifier.
         if out.height != n_input:
@@ -274,12 +285,23 @@ def prediction_layout(out: pl.DataFrame, n_input: int) -> PredictionLayout:
         )
 
     if group is None:
+        if not _is_permutation(rowid, out.height):
+            raise ValueError(
+                "Could not align predictions with the data: the `rowid` column "
+                "returned by the model repeats some input rows."
+            )
         order = np.argsort(rowid, kind="stable")
     else:
         levels = group.cast(pl.String)
         unique = levels.unique(maintain_order=True)
         codes = levels.replace_strict(unique, range(len(unique))).to_numpy()
         order = np.lexsort((codes, rowid))
+        cells = rowid.astype(int) * len(unique) + codes
+        if not _is_permutation(cells, n_input * len(unique)):
+            raise ValueError(
+                "Could not align predictions with the data: the model must return "
+                "exactly one prediction for each input row and outcome level."
+            )
     align = None if np.array_equal(order, positions) else order
     return PredictionLayout(
         n_pred=out.height,
@@ -287,6 +309,7 @@ def prediction_layout(out: pl.DataFrame, n_input: int) -> PredictionLayout:
         rows=np.asarray(rowid, dtype=int)[order],
         group=None if group is None else group.gather(order),
         raw_group=None if group is None else group.cast(pl.String),
+        raw_rows=raw_rows,
     )
 
 

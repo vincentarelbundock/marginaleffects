@@ -33,7 +33,9 @@ def _evaluate(fn, values: np.ndarray) -> np.ndarray:
         out = fn(frame["x"])
     if isinstance(out, pl.Series):
         out = out.to_numpy()
-    return np.asarray(out, dtype=float)
+    # Single precision matters to the derivative of the transformation.
+    out = np.asarray(out)
+    return out if out.dtype.kind == "f" else out.astype(float)
 
 
 def apply_transform(x, transform=None):
@@ -57,7 +59,7 @@ def apply_transform(x, transform=None):
                     f"length as its input (received shape {out.shape} for a `{col}` "
                     f"column of length {values.size})."
                 )
-            columns[col] = out
+            columns[col] = out.astype(float)
     step = TransformStep(
         transform=lambda values: _evaluate(fn, values),
         estimate=x["estimate"].to_numpy().astype(float),

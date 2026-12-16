@@ -139,10 +139,18 @@ def _validate_comparison(value, n, custom):
         )
 
 
-def _record_comparisons(table, keys, grid, values, blocks, aggregated, wts):
+def _grid_weights(grid, rows, wts):
+    if wts is None:
+        return None
+    return grid.data[wts].gather(rows).cast(pl.Float64).to_numpy()
+
+
+def _record_comparisons(table, keys, grid, rows, values, blocks, aggregated, wts):
     """Evaluate each comparison once, and record the rows which it reads.
 
-    ``blocks`` is the intervention of each row of ``table``.
+    ``blocks`` is the intervention of each row of ``table``, and ``rows`` its
+    position in the grid. Weights and values of the focal variable come from the
+    grid, because the columns of predictions can hide theirs in ``table``.
     """
     # Both operands decide missingness: a finite `lo` with a missing `hi` is as
     # uncomputable as the reverse.
@@ -161,7 +169,7 @@ def _record_comparisons(table, keys, grid, values, blocks, aggregated, wts):
     else:
         labels, members = group_rows(table, keys)
 
-    weights = None if wts is None else table[wts].cast(pl.Float64).to_numpy()
+    weights = _grid_weights(grid, rows, wts)
     hi, lo, y = (np.asarray(values[k], dtype=float) for k in ("hi", "lo", "or"))
     groups, estimates = [], []
     start = 0
@@ -175,7 +183,7 @@ def _record_comparisons(table, keys, grid, values, blocks, aggregated, wts):
             scalar=False,
             fun=spec.fun,
             fun_key=spec.fun_key,
-            x=table[spec.x].gather(idx).to_numpy() if reads_x else None,
+            x=grid.data[spec.x].gather(rows[idx]).to_numpy() if reads_x else None,
             w=None if weights is None else weights[idx],
             uses_y=(
                 builtin.uses_y
@@ -275,7 +283,7 @@ def build_plan(model, grid: EvaluationGrid, *, by, wts, hypothesis, newdata=None
             engine = [x for x in ("group", *grid.labels) if x in table.columns]
             cells = list(dict.fromkeys([*engine, *keys]))
         labels, groups, estimate = _record_comparisons(
-            table, cells, grid, values, blocks, aggregated, wts
+            table, cells, grid, rows, values, blocks, aggregated, wts
         )
         if not aggregated and not any(group.scalar for group in groups):
             unit_rows = np.concatenate([group.idx for group in groups])
@@ -288,7 +296,7 @@ def build_plan(model, grid: EvaluationGrid, *, by, wts, hypothesis, newdata=None
             out = _label_estimates(labels, estimate)
     elif aggregated:
         labels, members = sort_groups(*group_rows(table, keys))
-        weights = None if wts is None else table[wts].cast(pl.Float64).to_numpy()
+        weights = _grid_weights(grid, rows, wts)
         agg = compile_agg_blocks(aggregate_rows(members, weights))
         estimate = apply_plan_aggregation(agg, values["pred"])
         out = _label_estimates(labels, estimate)

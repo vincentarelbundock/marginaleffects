@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 import polars as pl
 
-from ..comparison_registry import comparison_influence
+from ..comparison_registry import COMPARISONS, comparison_influence
 from ..planning import apply_plan_aggregation, evaluate_comparison
 from .jacobian import compute_plan_jacobian
 from .stage import hypothesis_jacobian
@@ -271,7 +271,11 @@ def _base_influence(plan, rowid, n):
         h, lw, yi = hi[idx], lo[idx], y[idx] if group.uses_y else None
         value = evaluate_comparison(group, h, lw, yi)
         est[group.out_idx] = value
-        if not (group.scalar and idx.size > 1):
+        # A completed average of a single row has no influence of its own, but a
+        # unit-level comparison belongs to its row.
+        spec = COMPARISONS.get(group.fun_key)
+        completed = group.scalar and (idx.size > 1 or spec is None or spec.averaged)
+        if not completed or (idx.size == 1 and plan.agg is None):
             _check_row_local(group)
             est_rowid[group.out_idx] = rowid[idx]
             continue
@@ -528,7 +532,9 @@ def resolve_model_rows(origin, modeldata):
                     if found is not None:
                         return found[ids]
     else:
-        found = _model_positions(data, positions, modeldata, origin.observed)
+        found = _model_positions(
+            data, positions, modeldata, origin.observed, origin.unidentified
+        )
         if found is not None:
             return found
 
@@ -543,7 +549,7 @@ def resolve_model_rows(origin, modeldata):
     )
 
 
-def _model_positions(data, positions, modeldata, observed=False):
+def _model_positions(data, positions, modeldata, observed=False, ignored=()):
     """Positions of the rows of ``data`` in the model data, else ``None``.
 
     Their own positions are trusted for the model data itself, a copy of all its
@@ -551,11 +557,11 @@ def _model_positions(data, positions, modeldata, observed=False):
     can otherwise share their predictors with the rows of another subset, which
     must be recognized by their values.
     """
-    common = _match_columns(data, modeldata)
+    common = _match_columns(data, modeldata, ignored)
     trusted = (
         observed
         or data.height == modeldata.height
-        or len(common) == len(modeldata.columns)
+        or len(common) == len(set(modeldata.columns) - set(ignored))
     )
     if not trusted:
         return _match_source(data, modeldata, common)

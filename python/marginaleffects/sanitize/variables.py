@@ -78,11 +78,9 @@ def _binary_pair(variable, value):
         return pair
     if value is None or (isinstance(value, str) and value == "reference"):
         return 0, 1
-    if np.isscalar(value) and not isinstance(value, str) and value in (0, 1):
-        return 0, 1
     raise ValueError(
         f"The `{variable}` variable is binary. The corresponding entry in the "
-        "`variables` argument must be 0, 1, or a list of these two values."
+        "`variables` argument must be a list of two values equal to 0 or 1."
     )
 
 

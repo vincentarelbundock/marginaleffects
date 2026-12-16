@@ -43,6 +43,12 @@ def sanitize_comparison(comparison, by, wts=None):
     if callable(comparison):
         return (_wrap_comparison_function(comparison), "custom")
 
+    if wts is None and comparison in COMPARISONS and COMPARISONS[comparison].weighted:
+        raise ValueError(
+            f'`comparison="{comparison}"` computes a weighted average, and requires '
+            "the `wts` argument."
+        )
+
     out = comparison
     if by is not False and f"{comparison}avg" in COMPARISONS:
         out = comparison + "avg"

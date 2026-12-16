@@ -58,6 +58,9 @@ The estimation engine is now aligned with the R package (#1803, #1806, #1817):
   and `"revsequential"` lists them in the same order as `"sequential"`.
 * Entries of `variables` which do not apply to binary variables raise an error,
   including pairs other than 0 and 1 (e.g. `[0, 2]`), as in R.
+  `comparisons()` requires a pair of values, and `predictions()` accepts only 0
+  and 1.
+* Weighted comparisons such as `"ratioavgwts"` raise an error without `wts`.
 * `by` data frames must identify each group once, and can only use columns
   available in the estimates. `by` cannot use the reserved names `predicted`,
   `predicted_lo`, and `predicted_hi`.
@@ -126,6 +129,8 @@ Bug fixes:
   including the response.
 * `vcov=vcovUnconditional()` accounts for the sampling variation of group weights
   when a `by` data frame pools weighted averages, such as `"liftavg"` with `wts`.
+* Elasticities and weighted averages were wrong when the focal variable or the
+  weights were called `predicted`, `predicted_lo`, or `predicted_hi`.
 * The result of `predictions()` can be reused as `newdata` when the model has a
   predictor called `rowid`.
 * A clearer error is raised when the model formula cannot be evaluated for some
