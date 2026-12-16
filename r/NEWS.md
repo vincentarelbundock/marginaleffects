@@ -30,6 +30,9 @@ Performance:
 
 Bug fixes:
 
+* Reusing the result of `predictions()` as `newdata` returned wrong estimates when the model had a predictor called `rowid`: the generated identifier replaced the predictor. Pass the result directly or use `as.data.frame()`. After `data.frame()` strips the alias record, column names are taken literally.
+* `vcov()` and post-hoc `hypotheses()` were wrong after a `transform` such as `log` when the estimates were very small (about 1e-5 or less), or next to a very large constant. The step of the numerical derivative now adapts to each estimate, also with `vcov = "unconditional"`.
+* `vcov = "unconditional"` accounts for the sampling variation of group weights when a `by` data frame pools weighted averages, such as `"liftavg"` with `wts`. The contribution of averages over a single observation was also wrong.
 * Standalone counterfactual grids retain the original rows for unconditional standard errors, including when a subset of predictors uniquely identifies those rows. Issue #1804.
 * A predictor named `type` no longer splits comparison groups. Plots preserve conditioning values named `df`, and formula hypotheses label a grouping column named `df` as `df_group` to keep it separate from inferential degrees of freedom. Issue #1804.
 * `survey::svyglm()` models with transformed predictors or offsets returned wrong estimates, with no warning. The default `newdata` held transformed values under the name of the original variable (e.g., `splines::ns(z, 3)` or `I(z^2)`). Bases which depend on the data, such as `splines::ns()`, `poly()`, and `scale()`, were rebuilt from `newdata`, so the effect of the transformed variable was zero. Offsets were ignored. Predictions now use the original variables, the basis of the fitted model, and the offset, as for `glm()`. They can differ from `survey:::predict.svyglm()`. PR #1819.

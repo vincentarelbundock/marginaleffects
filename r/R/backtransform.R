@@ -90,6 +90,52 @@ resolve_jacobian_transform <- function(mfx) {
 }
 
 
+# Start with a relative step so that small positive estimates stay in the
+# domain of log and sqrt. Compare successive central differences to detect
+# steps crossing a boundary. Increase the step only for cancellation.
+differentiate_elementwise <- function(g, estimate) {
+    eps <- .Machine$double.eps
+    h <- initial <- eps^(1 / 3) * ifelse(estimate == 0, 1, abs(estimate))
+    base <- g(estimate)
+    d <- rep(NA_real_, length(estimate))
+    pending <- is.finite(base) & is.finite(estimate)
+    slope <- function(step) {
+        hi <- estimate + step
+        lo <- estimate - step
+        upper <- g(hi)
+        lower <- g(lo)
+        # At a domain boundary the one-sided slope must also converge.
+        right <- !is.finite(lower)
+        left <- !is.finite(upper)
+        lower[right] <- base[right]
+        lo[right] <- estimate[right]
+        upper[left] <- base[left]
+        hi[left] <- estimate[left]
+        (upper - lower) / (hi - lo)
+    }
+
+    for (i in seq_len(12)) {
+        if (!any(pending)) break
+        coarse <- slope(h)
+        fine <- slope(h / 10)
+        # Approximate rounding error in the coarser difference.
+        error <- eps * abs(base) / h
+        stable <- is.finite(coarse) & is.finite(fine) &
+            abs(coarse - fine) <= 1e-6 * abs(coarse) + 20 * error + 1e-10
+        flat <- coarse == 0 & fine == 0 & (h < initial | error <= 1e-3)
+        precise <- error <= 1e-4 * abs(coarse) | flat
+        done <- which(pending & stable & precise)
+        d[done] <- coarse[done]
+        pending[done] <- FALSE
+        grow <- which(pending & stable & !precise)
+        shrink <- which(pending & !stable)
+        h[grow] <- pmax(10 * h[grow], eps^(1 / 3))
+        h[shrink] <- h[shrink] / 10
+    }
+    list(derivative = d, step = h)
+}
+
+
 # Issue #1803: backtransform() moves estimates to the transformed scale, so the
 # stored jacobian must follow, or vcov() and hypotheses() pair transformed
 # estimates with an untransformed covariance. With elementwise transforms,
@@ -104,23 +150,32 @@ resolve_jacobian_transform <- function(mfx) {
 # 4 * log2(n) times on all n estimates.
 update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FALSE) {
     J <- mfx@jacobian
-    estimate <- as.numeric(estimate)
     if (!isTRUE(nrow(J) == length(estimate))) {
         return(mfx)
     }
+    found <- elementwise_derivative(estimate, transform, elementwise)
+    mfx@jacobian <- if (is.null(found$problem)) J * found$derivative
+    mfx@inference_unavailable <- found$problem
+    mfx
+}
 
+
+# List with the `derivative` of the transform at each estimate, or a `problem`
+# which explains why there is none. `diagonal` is FALSE if the transform is not
+# elementwise.
+elementwise_derivative <- function(estimate, transform, elementwise = FALSE) {
+    estimate <- as.numeric(estimate)
     g <- function(x) {
         out <- tryCatch(suppressWarnings(as.numeric(transform(x))), error = function(e) NULL)
         if (length(out) != length(x)) rep(NA_real_, length(x)) else out
     }
-    h <- .Machine$double.eps^(1 / 3) * pmax(abs(estimate), 1)
-    h <- (estimate + h) - estimate
-    d <- (g(estimate + h) - g(estimate - h)) / (2 * h)
-    # the central step can leave the domain (e.g., log near zero)
-    bad <- !is.finite(d)
-    if (any(bad)) {
-        d[bad] <- ((g(estimate + h) - g(estimate)) / h)[bad]
+    # The upper tail of plogis rounds to one even when its slope is nonzero.
+    if (identical(transform, stats::plogis)) {
+        return(list(derivative = stats::dlogis(estimate), diagonal = TRUE))
     }
+    found <- differentiate_elementwise(g, estimate)
+    d <- found$derivative
+    h <- found$step
 
     # A transform which is not elementwise (e.g., centering) has no diagonal
     # jacobian: shifting some estimates must leave the others unchanged.
@@ -153,14 +208,13 @@ update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FA
         expected_up[moved] <- all_up[moved]
         expected_down[moved] <- all_down[moved]
         if (!identical(g(up), expected_up) || !identical(g(down), expected_down)) {
-            mfx@jacobian <- NULL
-            mfx@inference_unavailable <- paste(
+            problem <- paste(
                 "Covariance-based inference is unavailable because the `transform`",
                 "function is not elementwise: each transformed estimate must depend",
                 "on its own estimate only. Specify `hypothesis` in the original call",
                 "instead of transforming the estimates."
             )
-            return(mfx)
+            return(list(problem = problem, diagonal = FALSE))
         }
     }
 
@@ -168,15 +222,13 @@ update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FA
     missing <- is.na(estimate)
     if (all(is.finite(d[!missing]))) {
         d[missing] <- NA_real_
-        mfx@jacobian <- J * d
-    } else {
-        mfx@jacobian <- NULL
-        mfx@inference_unavailable <- paste(
-            "Covariance-based inference is unavailable because the `transform`",
-            "function could not be differentiated at every estimate. Specify",
-            "`hypothesis` in the original call, or use `type = \"response\"`",
-            "instead of transforming the estimates."
-        )
+        return(list(derivative = d, diagonal = TRUE))
     }
-    mfx
+    problem <- paste(
+        "Covariance-based inference is unavailable because the `transform`",
+        "function could not be differentiated at every estimate. Specify",
+        "`hypothesis` in the original call, or use `type = \"response\"`",
+        "instead of transforming the estimates."
+    )
+    list(problem = problem, diagonal = TRUE)
 }

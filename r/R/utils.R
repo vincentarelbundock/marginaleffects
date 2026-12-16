@@ -55,6 +55,7 @@ finalize_estimates <- function(
     pre_transform = NULL,
     ...,
     .source = NULL, .plan = NULL, .unconditional = FALSE) {
+    rowid_name <- NULL
     transforms <- list(pre_transform, transform)
     mfx <- simulation_replay_store(
         mfx,
@@ -70,8 +71,8 @@ finalize_estimates <- function(
     # Only the public result needs a generated observation identifier.
     if (!is.null(.source)) {
         if ("rowid" %in% names(out)) {
-            alias <- utils::tail(make.unique(c(names(out), "rowid_predictor")), 1L)
-            data.table::setnames(out, "rowid", alias)
+            rowid_name <- utils::tail(make.unique(c(names(out), "rowid_predictor")), 1L)
+            data.table::setnames(out, "rowid", rowid_name)
         }
         out[["rowid"]] <- .source
     }
@@ -88,7 +89,7 @@ finalize_estimates <- function(
         if (is.null(step)) next
         before <- out[["estimate"]]
         out <- backtransform(out, transform = step, draws = draws)
-        if (.unconditional) mfx <- update_unconditional_vcov_transform(mfx, before, step)
+        if (.unconditional) mfx <- update_unconditional_vcov_transform(mfx, before, step, elementwise = i == 1L)
         if (!is.null(mfx@jacobian)) {
             # Defer ordinary Jacobians until requested. Unconditional
             # covariance is already on the new scale, but still needs validation.
@@ -118,6 +119,7 @@ finalize_estimates <- function(
         out <- drop_trivial_group(out)
     }
     out <- set_row_keys(out, .source)
+    attr(out, "marginaleffects_rowid_name") <- rowid_name
 
     return(out)
 }
