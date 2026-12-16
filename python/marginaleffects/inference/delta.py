@@ -37,7 +37,11 @@ def get_jacobian(func, coefs, eps_vcov=None):
 
 
 def get_se(J, V):
-    variances = np.sum((J @ V) * J, axis=1)
+    """Delta-method standard errors of estimates with Jacobian rows ``J``."""
+    return variance_to_se(np.sum((J @ V) * J, axis=1))
+
+
+def variance_to_se(variances):
     # Tiny negative variances are floating-point noise from the quadratic
     # form; clamp them to zero instead of letting sqrt() return NaN. Exact-zero
     # standard errors identify structural or constant estimands and are
@@ -60,5 +64,4 @@ def add_standard_errors(out, func, model, V, eps_vcov):
     if V is None:
         return out, None
     J = get_jacobian(func=func, coefs=model.get_coef(), eps_vcov=eps_vcov)
-    se = get_se(J, V)
-    return out.with_columns(pl.Series(se).alias("std_error")), J
+    return out.with_columns(pl.Series("std_error", get_se(J, V))), J

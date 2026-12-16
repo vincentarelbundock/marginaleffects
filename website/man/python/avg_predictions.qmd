@@ -19,13 +19,32 @@ Object fitted using the `statsmodels` formula API.
 
 #### `variables`: (str, list, dictionary) {.unnumbered}
 
-Set the values of one or more predictors. Each combination is applied to every row of `newdata`, keeping the other predictors at their observed values.
+Counterfactual variables. The whole dataset is replicated once for every combination of the values of these variables, and predictions are made on the replicated data.
 
-- `None` uses the supplied rows without expanding them.
-- A name or list of names uses each variable's observed values.
-- A dictionary supplies the values to use. For example, `variables={"am": [0, 1]}` evaluates each row twice.
+- `predictions()` returns one row per replicated observation.
+- `avg_predictions()` returns one average per combination of values. Use the `by` argument to average over other groups.
+- Warning: This can be expensive in large datasets.
+- Warning: To make "conditional" predictions, use the `newdata` argument instead of `variables`.
 
-By default, `avg_predictions()` returns one average per combination. Supply a grouping variable such as `by="cyl"` to average within those groups instead.
+Acceptable values:
+
+- None: one prediction per row of `newdata`.
+- str or List[str]: names of the variables. Each takes all of its observed values, or Tukey's five numbers for numeric variables with six or more unique values.
+- Dictionary: keys are the names of the variables, and entries are their values:
+    - None: same values as with a list of names.
+    - A value or a list of values.
+    - Function which accepts the observed values of the variable (a Polars series) and returns one or more values.
+    - Shortcuts for numeric variables:
+        - "iqr": first and third quartiles.
+        - "sd": one standard deviation, centered on the mean.
+        - "2sd": two standard deviations, centered on the mean.
+        - "minmax": minimum and maximum.
+        - "threenum": mean, and one standard deviation on both sides.
+        - "fivenum": Tukey's five numbers.
+- Default values and shortcuts are computed on the data used to fit the model, not on `newdata`.
+- Ex:
+    - `variables = "gear"`
+    - `variables = {"gear": [3, 4], "hp": "minmax"}`
 
 
 #### `newdata`: (None, DataFrame, str) {.unnumbered}
@@ -43,7 +62,7 @@ Data frame or string specifying where statistics are evaluated in the predictor 
 
 A logical value, one or more column names in `newdata`, or a data frame of group labels.
 
-- True: estimate is aggregated across the whole dataset.
+- True: estimate is aggregated across the whole dataset. In `avg_predictions()` with the `variables` argument, estimates are aggregated for each combination of values of those variables.
 - str or list: estimates are aggregated for each unique combination of values in the columns.
 - DataFrame: must hold a `by` column of labels plus one or more columns matched
   against the estimates. Several combinations of predictor values can share a
@@ -154,6 +173,10 @@ avg_predictions(mod)
 predictions(mod, by = "village")
 
 avg_predictions(mod, by = "village")
+
+avg_predictions(mod, variables = "incentive")
+
+avg_predictions(mod, variables = {"distance": [1, 2]})
 
 predictions(mod, hypothesis = 3)
 

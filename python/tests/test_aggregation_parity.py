@@ -154,13 +154,10 @@ def test_a_custom_comparison_and_the_builtin_average_agree(ols):
 
 
 def test_the_aggregation_stage_is_recorded_on_the_comparison_plan(ols):
-    from marginaleffects.comparisons import _comparisons_build
-
     out = comparisons(ols, variables="hp", by="am", comparison=lambda hi, lo: hi - lo)
     # The plan is what the Jacobian replays, so an aggregated result must
     # carry the stage rather than having collapsed the rows on the side.
     assert out.jacobian.shape[0] == 2
-    assert _comparisons_build is not None
 
 
 def test_a_builtin_average_needs_no_second_aggregation(ols):
@@ -250,7 +247,7 @@ def test_a_by_frame_with_only_a_by_column_is_rejected(ols):
 
 
 def test_a_by_frame_matching_nothing_is_rejected(ols):
-    with pytest.raises(ValueError, match="None of the columns"):
+    with pytest.raises(ValueError, match="Unavailable: `nonesuch`"):
         predictions(ols, by=pl.DataFrame({"nonesuch": [1, 2], "by": ["a", "b"]}))
 
 

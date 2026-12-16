@@ -82,3 +82,50 @@ def test_explicit_by_overrides_variables(cars):
     model = smf.ols("mpg ~ wt * am", cars.to_pandas()).fit()
     out = avg_predictions(model, variables={"am": [0, 1]}, by="cyl")
     assert out["cyl"].sort().to_list() == [4, 6, 8]
+
+
+@pytest.mark.parametrize(
+    "by,kwargs,estimate,se",
+    [
+        # Output labels: compare each contrast, then average under the label.
+        ("contrast", {"comparison": "lift", "wts": "hp"}, [-0.06794229], [0.17131819]),
+        ("contrast", {"comparison": "liftavg"}, [-0.14927190], [0.06811817]),
+        (
+            "contrast",
+            {"comparison": "lift", "vcov": vcovUnconditional()},
+            [-0.10821074],
+            [0.10286126],
+        ),
+        (
+            "contrast+am",
+            {"comparison": "liftavg", "wts": "hp"},
+            [-0.01778293, -0.16004570],
+            [0.20564723, 0.07670382],
+        ),
+        ("term", {"comparison": "ratio"}, [0.80511849], [0.06333642]),
+        # Predictors: pool the predictions, then compare the averages.
+        ("am", {"comparison": "ratio"}, [0.79881199], [0.06252849]),
+    ],
+)
+def test_map_matches_r(cars, by, kwargs, estimate, se):
+    data = cars.sort("cyl").with_columns(
+        pl.col("cyl").cast(pl.String).cast(pl.Enum(["4", "6", "8"]))
+    )
+    model = smf.ols("mpg ~ cyl * wt + am", data.to_pandas()).fit()
+    labels = ["lift(6, 4)", "lift(8, 4)"]
+    maps = {
+        "contrast": {"contrast": labels, "by": ["a", "a"]},
+        "contrast+am": {
+            "contrast": labels * 2,
+            "am": [0, 0, 1, 1],
+            "by": ["a", "b", "b", "b"],
+        },
+        "term": {"term": ["wt"], "by": ["a"]},
+        "am": {"am": [0, 1], "by": ["a", "a"]},
+    }
+    variables = "cyl" if by.startswith("contrast") else "wt"
+    out = avg_comparisons(
+        model, variables=variables, by=pl.DataFrame(maps[by]), **kwargs
+    ).sort("by")
+    assert out["estimate"].to_list() == pytest.approx(estimate, abs=1e-7)
+    assert out["std_error"].to_list() == pytest.approx(se, abs=1e-6)

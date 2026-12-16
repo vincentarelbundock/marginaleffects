@@ -1,5 +1,7 @@
 import polars as pl
 
+from .reserved import sanity_by_names
+
 
 def by_is_frame(by) -> bool:
     """True when `by` is a data frame of group labels rather than column names."""
@@ -9,6 +11,32 @@ def by_is_frame(by) -> bool:
 def by_frame_keys(by) -> list[str]:
     """Columns a data frame `by` joins on, i.e. everything but the label."""
     return [x for x in by.columns if x != "by"]
+
+
+def by_maps_predictors(by, columns) -> bool:
+    """Does a `by` data frame map predictors, rather than output labels?
+
+    Comparisons of averages pool the predictions of mapped predictors. Labels
+    such as `contrast` and `group` identify separate comparisons, which are
+    averaged once completed. The same holds when `term` is the only key. As in
+    `by_maps_predictors()` of `r/R/sanitize_variables.R`.
+    """
+    keys = by_frame_keys(by)
+    labels = [
+        x
+        for x in keys
+        if (x.startswith("contrast") or x == "group") and x not in columns
+    ]
+    return not labels and keys != ["term"]
+
+
+def _drop_unnamed_index(by):
+    """Row numbers of a pandas table are not a key to match on."""
+    import pandas as pd
+
+    if isinstance(by, pd.DataFrame) and all(x is None for x in by.index.names):
+        return pl.from_pandas(by)
+    return by
 
 
 def sanitize_by(by):
@@ -27,7 +55,7 @@ def sanitize_by(by):
         from ..utils import ingest
 
         try:
-            frame = ingest(by)
+            frame = ingest(_drop_unnamed_index(by))
         except Exception as exc:
             raise ValueError(
                 "The `by` argument must be True, False, a string, a list of "
@@ -44,4 +72,7 @@ def sanitize_by(by):
                 "besides `by`, to match against the estimates."
             )
         by = frame
+    if by is not False:
+        names = by_frame_keys(by) if by_is_frame(by) else by
+        sanity_by_names(names)
     return by

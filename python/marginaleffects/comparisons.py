@@ -1,26 +1,16 @@
 import re
-import warnings
+from itertools import groupby, product
 
 import numpy as np
 import polars as pl
 
-from .by import _mean_expr, _weighted_mean_expr, attach_by_labels
 from .classes import MarginaleffectsResult
 from .docstrings import doc
-from .estimands import estimands
-from .hypothesis_compile import hypothesis_compile
 from .inference import attach_standard_errors, is_unconditional
-from .planning import (
-    AggGroup,
-    ComparisonPlan,
-    CompGroup,
-    comparison_plan_apply,
-    comparison_plan_predict,
-    plan_values_allclose,
-)
+from .planning.build import Comparison, EvaluationGrid, build_plan
 from .sanitize import (
-    by_frame_keys,
     by_is_frame,
+    by_maps_predictors,
     handle_deprecated_hypotheses_argument,
     handle_pyfixest_vcov_limitation,
     sanitize_model,
@@ -36,568 +26,123 @@ from .utils import (
 )
 
 
-def _cross_postprocess(cross):
-    if not cross:
-        return None
-
-    def add_term(df):
-        return df.with_columns(pl.lit("cross").alias("term"))
-
-    return add_term
-
-
-def _comparison_tag(v):
-    vcomp = "custom" if callable(v.comparison) else v.comparison
-    return pl.lit(vcomp).alias("marginaleffects_comparison")
+def _as_comparison(contrast, cross):
+    """The comparison of one contrast, as consumed by the estimation plan."""
+    custom = callable(contrast.comparison)
+    return Comparison(
+        fun=contrast.comparison if custom else None,
+        fun_key=None if custom else contrast.comparison,
+        # Several variables change in a crossed contrast: no single step or
+        # value describes them.
+        eps=None if cross else contrast.eps,
+        x=None if cross else contrast.variable,
+    )
 
 
-def _build_comparison_frames(newdata, variables, cross):
-    nd = []
-    hi = []
-    lo = []
-    if not cross:
-        for v in variables:
-            shared = [
-                pl.lit(v.variable).alias("term"),
-                pl.lit(v.lab).alias("contrast"),
-                _comparison_tag(v),
-            ]
-            nd.append(newdata.with_columns(*shared))
-            hi.append(newdata.with_columns(pl.lit(v.hi).alias(v.variable), *shared))
-            lo.append(newdata.with_columns(pl.lit(v.lo).alias(v.variable), *shared))
-    elif variables and isinstance(variables[0].variable, tuple):
-        for v in variables:
-            names = v.variable
-            shared = [
-                *(
-                    pl.lit(f"{v.hi[k]} - {v.lo[k]}").alias(f"contrast_{name}")
-                    for k, name in enumerate(names)
-                ),
-                pl.lit(names[0]).alias("term"),
-                _comparison_tag(v),
-            ]
-            hi_vals = [pl.lit(v.hi[k]).alias(name) for k, name in enumerate(names)]
-            lo_vals = [pl.lit(v.lo[k]).alias(name) for k, name in enumerate(names)]
-            nd.append(newdata.with_columns(*shared))
-            hi.append(newdata.with_columns(*hi_vals, *shared))
-            lo.append(newdata.with_columns(*lo_vals, *shared))
-    else:
-        nd_row = hi_row = lo_row = newdata
-        for v in variables:
-            shared = [
-                pl.lit(v.variable).alias("term"),
-                pl.lit(v.lab).alias(f"contrast_{v.variable}"),
-                _comparison_tag(v),
-            ]
-            nd_row = nd_row.with_columns(*shared)
-            hi_row = hi_row.with_columns(pl.lit(v.hi).alias(v.variable), *shared)
-            lo_row = lo_row.with_columns(pl.lit(v.lo).alias(v.variable), *shared)
-        nd.append(nd_row)
-        hi.append(hi_row)
-        lo.append(lo_row)
-    return nd, hi, lo
+def _interventions(variables, cross):
+    """One entry per intervention: the contrasts which apply jointly.
 
-
-def _finalize_counterfactual_frames(
-    nd_frames, hi_frames, lo_frames, pad_frames, modeldata
-):
-    nd = pl.concat(nd_frames, how="vertical_relaxed")
-    hi = pl.concat(hi_frames, how="vertical_relaxed")
-    lo = pl.concat(lo_frames, how="vertical_relaxed")
-    pad_frames = [x for x in pad_frames if x is not None]
-    if len(pad_frames) == 0:
-        pad_df = pl.DataFrame()
-    else:
-        for i, v in enumerate(pad_frames):
-            pad_frames[i] = upcast(v, pad_frames[i - 1])
-        pad_df = pl.concat(pad_frames, how="diagonal").unique()
-        pad_df = pad_df.with_columns(pl.lit(-1).alias("rowid"))
-
-    lo = upcast(lo, modeldata)
-    hi = upcast(hi, modeldata)
-    pad_df = upcast(pad_df, modeldata)
-    nd = upcast(nd, modeldata)
-
-    pad_df = upcast(pad_df, hi)
-    nd = upcast(nd, hi)
-
-    def list_to_string(frame, col):
-        return frame.with_columns(
-            frame[col].list.eval(pl.element().cast(pl.String)).alias(col)
-        )
-
-    def is_list(dtype):
-        return str(dtype).startswith("List(")
-
-    # Reconcile List columns whose element types differ between the padding
-    # rows and each counterfactual frame, with progressively blunter fallbacks.
-    frames = [nd, hi, lo]
-    for i, df in enumerate(frames):
-        for col in set(pad_df.columns) & set(df.columns):
-            pad_dtype, df_dtype = pad_df[col].dtype, df[col].dtype
-            if str(pad_dtype) == str(df_dtype) or not (
-                is_list(pad_dtype) and is_list(df_dtype)
-            ):
-                continue
-            try:
-                pad_df = list_to_string(pad_df, col)
-                df = list_to_string(df, col)
-            except Exception as e:  # noqa: BLE001 -- dtype recovery path
-                warnings.warn(f"Could not convert List column {col} to strings: {e}")
-                try:
-                    if pad_df.height > 0:
-                        pad_df = pad_df.explode(col)
-                    if df.height > 0:
-                        df = df.explode(col)
-                except Exception as e2:  # noqa: BLE001 -- final recovery path
-                    warnings.warn(f"Could not explode List column {col}: {e2}")
-                    pad_df = pad_df.with_columns(pad_df[col].cast(pl.String))
-                    df = df.with_columns(df[col].cast(pl.String))
-        frames[i] = df
-
-    nd, hi, lo = (pl.concat([pad_df, df], how="diagonal") for df in frames)
-
-    for col in nd.columns:
-        dtype = str(nd[col].dtype)
-        if dtype.startswith("List(") and any(
-            t in dtype for t in ("Enum(", "String", "UInt32")
-        ):
-            nd = nd.explode(col)
-            hi = hi.explode(col)
-            lo = lo.explode(col)
-
-    pad_rows = pad_df.shape[0]
-    return nd, hi, lo, pad_rows
-
-
-def _prepare_design_matrices(model, nd, hi, lo, pad_rows):
-    hi_X = model.get_exog(hi)
-    lo_X = model.get_exog(lo)
-    nd_X = model.get_exog(nd)
-
-    if pad_rows > 0:
-        nd_X = nd_X[pad_rows:]
-        hi_X = hi_X[pad_rows:]
-        lo_X = lo_X[pad_rows:]
-        nd = nd[pad_rows:]
-        hi = hi[pad_rows:]
-        lo = lo[pad_rows:]
-
-    return nd, hi, lo, nd_X, hi_X, lo_X
-
-
-def _collect_comparison_functions(variables):
-    comparison_functions = {}
-    for v in variables:
-        if callable(v.comparison):
-            key = f"{v.variable}_{v.lab}"
-            comparison_functions[key] = v.comparison
-    return comparison_functions
-
-
-ELASTICITY_KEYS = {
-    "eyex",
-    "eydx",
-    "dyex",
-    "eyexavg",
-    "eydxavg",
-    "dyexavg",
-    "eyexavgwts",
-    "eydxavgwts",
-    "dyexavgwts",
-}
-
-
-def _assemble_prediction_table(model, coefs, nd, nd_X, hi_X, lo_X, capture_align=False):
+    Crossed contrasts combine every contrast of each variable with those of the
+    others, except the combination which changes nothing.
     """
-    Compute predictions at nd/hi/lo counterfactuals and merge with metadata from nd.
+    if not cross:
+        return [(contrast,) for contrast in variables]
+    by_variable = [list(g) for _, g in groupby(variables, key=lambda v: v.variable)]
+    return [
+        contrasts
+        for contrasts in product(*by_variable)
+        if not all(v.hi.equals(v.lo, null_equal=True) for v in contrasts)
+    ]
 
-    Returns a DataFrame with columns: rowid, term, contrast, predicted,
-    predicted_hi, predicted_lo, plus all metadata columns from nd.
 
-    Handles two cases:
-    - Simple (1D predict): tmp rows == nd rows -> horizontal concat of metadata
-    - Grouped (2D predict, e.g. multinomial): "group" in tmp -> cross-join alignment
+def _comparison_frames(newdata, interventions, cross):
+    """Stack the reference, high, and low grids of every intervention.
+
+    Returns the three grids, and the labels of each intervention as a separate
+    frame, so that labels cannot collide with columns of the data.
     """
-    pred = model.get_predict(params=coefs, newdata=nd_X).rename(
-        {"estimate": "predicted"}
-    )
-    pred_lo = (
-        model.get_predict(params=coefs, newdata=lo_X)
-        .rename({"estimate": "predicted_lo"})
-        .select("predicted_lo")
-    )
-    pred_hi = (
-        model.get_predict(params=coefs, newdata=hi_X)
-        .rename({"estimate": "predicted_hi"})
-        .select("predicted_hi")
-    )
-    tmp = [pred, pred_lo, pred_hi]
-    tmp = pl.concat(tmp, how="horizontal_extend")
-    align = None
-    if "rowid" in nd.columns and tmp.shape[0] == nd.shape[0]:
-        tmp = tmp.with_columns(nd["rowid"].alias("rowid"))
-
-    # no group
-    if tmp.shape[0] == nd.shape[0]:
-        cols = [x for x in nd.columns if x not in tmp.columns]
-        tmp = pl.concat([tmp, nd.select(cols)], how="horizontal_extend")
-
-    # group (categorical outcome models)
-    elif "group" in tmp.columns:
-        # tmp has rowid 0..N-1 from get_predict, matching nd row positions.
-        # nd may already have a rowid column (from sanitize_newdata) with
-        # non-unique values across variables, so we create a unique
-        # positional index for the join.
-        nd_m = nd.with_columns(
-            pl.Series("_merge_id", range(nd.shape[0]), dtype=pl.Int32)
-        )
-        if capture_align:
-            tmp = tmp.with_columns(
-                pl.Series("_pred_row", range(tmp.height), dtype=pl.Int32)
-            )
-        tmp = tmp.rename({"rowid": "_merge_id"})
-        meta = nd_m.join(tmp.select("group").unique(), how="cross")
-        cols = [x for x in meta.columns if x in tmp.columns]
-        tmp = meta.join(tmp, on=cols, how="left")
-        if capture_align:
-            align = tmp["_pred_row"].fill_null(-1).cast(pl.Int64).to_numpy()
-            tmp = tmp.drop("_pred_row")
-        tmp = tmp.drop("_merge_id")
-
-    else:
+    frames = {"or": [], "hi": [], "lo": []}
+    labels = []
+    for contrasts in interventions:
+        frames["or"].append(newdata)
+        for side in ("hi", "lo"):
+            changes = [getattr(v, side).alias(v.variable) for v in contrasts]
+            frames[side].append(newdata.with_columns(changes))
+        if cross:
+            label = {"term": "cross"}
+            label.update({f"contrast_{v.variable}": v.lab for v in contrasts})
+        else:
+            label = {"term": contrasts[0].variable, "contrast": contrasts[0].lab}
+        labels.append(label)
+    frames = {k: pl.concat(v, how="vertical_relaxed") for k, v in frames.items()}
+    labels = pl.DataFrame(labels)
+    # Labels are grouping keys: contrasts which share one would be averaged.
+    shared = labels.filter(labels.is_duplicated()).unique(maintain_order=True)
+    if shared.height:
+        names = "; ".join(", ".join(str(x) for x in row) for row in shared.rows())
         raise ValueError(
-            "Could not align counterfactual predictions with their metadata: "
-            f"the model returned {tmp.shape[0]} prediction rows for "
-            f"{nd.shape[0]} counterfactual rows and did not provide a `group` column."
+            f"Distinct contrasts share the same label: {names}. Please list each "
+            "variable and contrast once."
         )
-
-    if capture_align:
-        plan_predictions = (
-            np.asarray(pred_hi["predicted_hi"].to_numpy(), dtype=float).reshape(-1),
-            np.asarray(pred_lo["predicted_lo"].to_numpy(), dtype=float).reshape(-1),
-            np.asarray(pred["predicted"].to_numpy(), dtype=float).reshape(-1),
-        )
-        return tmp, align, plan_predictions
-    return tmp
+    return frames, labels[np.repeat(np.arange(labels.height), newdata.height)]
 
 
-def _resolve_grouping_keys(by, tmp):
+def _factor_padding(model, newdata, modeldata):
+    """One row per level of each categorical predictor, or ``None``.
+
+    Design matrices need every level of a factor, including those which the
+    counterfactual data lack. These rows are appended only while building them.
     """
-    Normalize `by` into a list of grouping column names.
-
-    Always includes ["term", "contrast"]. Prepends "group" if present in tmp.
-    Appends any "contrast_*" columns. Filters to columns that exist in tmp.
-    """
-    if isinstance(by, str):
-        by = ["term", "contrast"] + [by]
-    elif isinstance(by, list):
-        by = ["term", "contrast"] + by
-    else:
-        by = ["term", "contrast"]
-
-    if "group" in tmp.columns and "group" not in by:
-        by = ["group"] + by
-
-    by = by + [x for x in tmp.columns if x.startswith("contrast_")]
-    by = [x for x in by if x in tmp.columns]
-    return by
+    variables = model.find_variables()
+    if variables is None:
+        return None
+    pads = []
+    for v in dict.fromkeys(re.sub(r"\[.*", "", x) for x in variables):
+        if v not in modeldata.columns or v not in newdata.columns:
+            continue
+        if model.get_variable_type(v) not in ["numeric", "integer"]:
+            pads.append(get_pad(newdata, v, modeldata[v].unique()))
+    if not pads:
+        return None
+    for i, pad in enumerate(pads):
+        pads[i] = upcast(pad, pads[i - 1])
+    return pl.concat(pads, how="diagonal").unique(maintain_order=True)
 
 
-def _apply_comparison_estimands(tmp, by, wts, eps, comparison_functions, capture=None):
-    """
-    Apply comparison functions to predicted_hi/predicted_lo within groups.
+def _design_matrices(model, frames, padding, modeldata):
+    """Design of each grid, with the types of the model data."""
+    frames = {k: upcast(v, modeldata) for k, v in frames.items()}
+    frames["or"] = upcast(frames["or"], frames["hi"])
+    inputs = {}
+    for side in ("hi", "lo", "or"):
+        frame = frames[side]
+        if padding is None:
+            inputs[side] = model.get_exog(frame)
+            continue
+        pad = upcast(upcast(padding, modeldata), frame)
+        design = model.get_exog(pl.concat([pad, frame], how="vertical_relaxed"))
+        inputs[side] = design[pad.height :]
+    return inputs, frames["or"]
 
-    `eps` is either a scalar applied to every term, or a per-term dict as
-    computed by sanitize_variables() -- R's rule of 1e-4 times each numeric
-    variable's finite range, with None for non-numeric variables.
 
-    Uses group_by with maintain_order=True (critical for Jacobian alignment).
-    """
-
-    if capture is not None:
-        tmp = tmp.with_columns(
-            pl.Series("_plan_est_id", range(tmp.height), dtype=pl.Int32)
-        )
-
-    def applyfun(x, by, wts=None, capture=None):
-        comp = x["marginaleffects_comparison"][0]
-        xvar = x[x["term"][0]]
-        if wts is not None:
-            xwts = x[wts]
-        else:
-            xwts = None
-
-        # Check if this is a custom callable comparison
-        term_val = x["term"][0] if "term" in x.columns else None
-        contrast_val = x["contrast"][0] if "contrast" in x.columns else None
-        key = f"{term_val}_{contrast_val}"
-
-        if comp == "custom" and key in comparison_functions:
-            estimand = comparison_functions[key]
-        else:
-            estimand = estimands[comp]
-
-        eps_val = eps.get(term_val) if isinstance(eps, dict) else eps
-        est = estimand(
-            hi=x["predicted_hi"],
-            lo=x["predicted_lo"],
-            eps=eps_val,
-            x=xvar,
-            y=x["predicted"],
-            w=xwts,
-        )
-        if capture is not None:
-            capture.append(
-                {
-                    "idx": x["_plan_est_id"].to_numpy(),
-                    "fun": estimand,
-                    "fun_key": None if comp == "custom" else comp,
-                    "x": xvar.to_numpy(),
-                    "w": None if xwts is None else xwts.to_numpy(),
-                    "scalar": est.shape[0] == 1,
-                    "eps": eps_val,
-                }
-            )
-        if est.shape[0] == 1:
-            est = est.item()
-            result = x.select(by).unique().with_columns(pl.lit(est).alias("estimate"))
-        else:
-            result = x.with_columns(pl.lit(est).alias("estimate"))
-        if "_plan_est_id" in result.columns:
-            result = result.drop("_plan_est_id")
-        return result
-
-    # maintain_order is extremely important
-    tmp = tmp.group_by(*by, maintain_order=True).map_groups(
-        function=lambda x: applyfun(x, by=by, wts=wts, capture=capture)
+def comparison_grid(model, newdata, variables, *, cross=False):
+    """Designs, labels, and comparisons of every intervention on ``newdata``."""
+    modeldata = model.get_modeldata()
+    interventions = _interventions(variables, cross)
+    if not interventions:
+        raise ValueError("The `variables` argument defines no contrast to estimate.")
+    frames, labels = _comparison_frames(newdata, interventions, cross)
+    padding = _factor_padding(model, newdata, modeldata)
+    inputs, data = _design_matrices(model, frames, padding, modeldata)
+    data = data.drop([x for x in data.columns if x in labels.columns])
+    n = len(interventions)
+    return EvaluationGrid(
+        inputs=inputs,
+        data=data.hstack(labels),
+        rows=np.tile(np.arange(newdata.height), n),
+        labels=tuple(labels.columns),
+        comparisons=tuple(_as_comparison(x[0], cross) for x in interventions),
     )
-    return tmp
-
-
-def _attach_comparison_by_labels(tmp, align, by):
-    """Join a `by` data frame's labels onto the comparison table.
-
-    The label becomes an ordinary grouping column, so the estimand stage sees
-    it like any other. Rows the label table does not cover are dropped, and
-    `align` is filtered alongside them: it maps table rows to prediction rows,
-    so removing one without the other would silently shift every index the
-    plan records.
-    """
-    labelled, keep = attach_by_labels(tmp, by)
-    if keep.all():
-        return labelled, align
-    mask = keep.to_numpy()
-    positions = np.arange(tmp.height) if align is None else np.asarray(align)
-    return labelled.filter(keep), positions[mask]
-
-
-def _record_comparison_aggregation(tmp, by_keys, wts, by):
-    """Average row-level comparisons within `by` groups, recording the map.
-
-    The built-in `*avg` estimands already collapse each group to a single row,
-    so this stage only bites when the comparison itself is row-level -- a
-    custom callable, most often. R runs the same two-stage pipeline: compare,
-    then aggregate. Recording which rows feed which aggregate lets the Jacobian
-    replay that average instead of re-deriving the grouping for every perturbed
-    coefficient vector.
-    """
-    # Mapped contrasts are computed separately, then averaged under their
-    # shared label. Keeping contrast in this second grouping splits the label.
-    if by_is_frame(by):
-        mapped = set(by_frame_keys(by)) - {"term"}
-        tmp = tmp.drop(mapped.intersection(by_keys))
-        by_keys = [key for key in by_keys if key not in mapped]
-    if by is None or by is False or not by_keys or tmp.height <= 1:
-        return tmp, None
-
-    position = "_marginaleffects_agg_pos"
-    tmp = tmp.with_columns(pl.Series(position, range(tmp.height), dtype=pl.Int64))
-
-    weighted = wts is not None and wts in tmp.columns
-    agg_exprs = [
-        _weighted_mean_expr(wts) if weighted else _mean_expr(),
-        pl.col(position).alias("_positions"),
-    ]
-    if weighted:
-        agg_exprs.append(pl.col(wts).cast(pl.Float64).alias("_plan_weights"))
-
-    grouped = tmp.group_by(by_keys, maintain_order=True).agg(agg_exprs)
-    positions = grouped["_positions"].to_list()
-    if all(len(entry) == 1 for entry in positions):
-        # Every group is already a single row, so aggregating would be a no-op.
-        # Skipping it keeps the estimand stage's own output columns intact.
-        return tmp.drop(position), None
-
-    weights = grouped["_plan_weights"].to_list() if weighted else None
-    agg_groups = [
-        AggGroup(
-            idx=np.asarray(entry, dtype=int),
-            w=None if weights is None else np.asarray(weights[i], dtype=float),
-        )
-        for i, entry in enumerate(positions)
-    ]
-    return grouped.select([*by_keys, "estimate"]), agg_groups
-
-
-def _compute_fd_estimates(
-    coefs,
-    *,
-    model,
-    nd,
-    nd_X,
-    hi_X,
-    lo_X,
-    by,
-    hypothesis,
-    wts,
-    eps,
-    comparison_functions,
-):
-    """
-    Full coefficient-to-estimate pipeline for finite differences.
-
-    Called once at true coefficients to get point estimates, then once per
-    perturbed coefficient by get_jacobian() to compute numerical derivatives.
-    """
-    from .test import get_hypothesis
-
-    if hasattr(coefs, "to_numpy"):
-        coefs = coefs.to_numpy()
-
-    tmp = _assemble_prediction_table(model, coefs, nd, nd_X, hi_X, lo_X)
-    if by_is_frame(by):
-        tmp, _ = _attach_comparison_by_labels(tmp, None, by)
-        by_keys = _resolve_grouping_keys(["by"], tmp)
-    else:
-        by_keys = _resolve_grouping_keys(by, tmp)
-    tmp = _apply_comparison_estimands(tmp, by_keys, wts, eps, comparison_functions)
-    tmp, _ = _record_comparison_aggregation(tmp, by_keys, wts, by)
-    by_labels = ["by"] if by_is_frame(by) else by
-    tmp = get_hypothesis(tmp, hypothesis=hypothesis, by=by_labels)
-    return tmp
-
-
-def _comparisons_build(
-    *,
-    model,
-    nd,
-    nd_X,
-    hi_X,
-    lo_X,
-    by,
-    hypothesis,
-    wts,
-    eps,
-    comparison_functions,
-    newdata=None,
-):
-    coefs = model.get_coef()
-    tmp, align, plan_predictions = _assemble_prediction_table(
-        model,
-        coefs,
-        nd,
-        nd_X,
-        hi_X,
-        lo_X,
-        capture_align=True,
-    )
-    has_na = any(
-        np.isnan(np.asarray(tmp[col].to_numpy(), dtype=float)).any()
-        for col in ["predicted", "predicted_hi", "predicted_lo"]
-        if col in tmp.columns
-    )
-    if by_is_frame(by):
-        tmp, align = _attach_comparison_by_labels(tmp, align, by)
-        by_keys = _resolve_grouping_keys(["by"], tmp)
-    else:
-        by_keys = _resolve_grouping_keys(by, tmp)
-    # Captured before the estimand stage regroups rows: `CompGroup.idx` is
-    # numbered in this table's order, so the row ids must be too.
-    rowid = tmp["rowid"].to_numpy() if "rowid" in tmp.columns else None
-    source = tmp
-    captured = []
-    tmp = _apply_comparison_estimands(
-        tmp,
-        by_keys,
-        wts,
-        eps,
-        comparison_functions,
-        capture=captured,
-    )
-    tmp, agg_groups = _record_comparison_aggregation(tmp, by_keys, wts, by)
-    if by_is_frame(by):
-        # The frame has done its work; downstream only sees the label column.
-        by = ["by"]
-    # Labels and function hypotheses see the user's `by`, as in R.
-    tmp, hyp = hypothesis_compile(tmp, hypothesis=hypothesis, by=by, newdata=newdata)
-
-    groups = []
-    start = 0
-    for item in captured:
-        n_out = 1 if item["scalar"] else len(item["idx"])
-        out_idx = np.arange(start, start + n_out, dtype=int)
-        groups.append(
-            CompGroup(
-                idx=np.asarray(item["idx"], dtype=int),
-                out_idx=out_idx,
-                scalar=bool(item["scalar"]),
-                fun=item["fun"],
-                fun_key=item["fun_key"],
-                x=None if item["x"] is None else np.asarray(item["x"]),
-                w=None if item["w"] is None else np.asarray(item["w"], dtype=float),
-                uses_y=(
-                    bool(getattr(item["fun"], "_marginaleffects_uses_y", True))
-                    if item["fun_key"] is None
-                    else item["fun_key"].startswith(("eyex", "eydx"))
-                ),
-                eps=item["eps"],
-            )
-        )
-        start += n_out
-
-    if groups:
-        actual = np.concatenate([group.out_idx for group in groups])
-        expected = np.arange(start, dtype=int)
-        if not np.array_equal(actual, expected):
-            raise RuntimeError(
-                "marginaleffects internal error: comparison plan output order failed"
-            )
-
-    need_y = any(
-        group.fun_key is None or group.fun_key in ELASTICITY_KEYS for group in groups
-    )
-    plan = ComparisonPlan(
-        n_pred=hi_X.shape[0],
-        exog_hi=hi_X,
-        exog_lo=lo_X,
-        exog_nd=nd_X if need_y else None,
-        need_y=need_y,
-        align=align,
-        # Per-group eps is authoritative; the plan-level scalar remains only
-        # as a fallback for plans built without recorded group eps.
-        eps=None if isinstance(eps, dict) else eps,
-        groups=groups,
-        n_comp=start,
-        hyp=hyp,
-        has_na=bool(has_na),
-        agg=agg_groups,
-        n_out=tmp.height,
-        rowid=rowid,
-        source=source,
-        reference=getattr(newdata, "_counterfactual_reference", None),
-    )
-
-    hi, lo, y = plan_predictions
-    replay = comparison_plan_apply(plan, hi, lo, y if plan.need_y else None)
-    if not plan_values_allclose(
-        replay,
-        tmp["estimate"].to_numpy(),
-    ):
-        raise RuntimeError(
-            "marginaleffects internal error: comparison plan baseline check failed"
-        )
-    return tmp, plan, by
 
 
 @doc("""
@@ -740,8 +285,6 @@ def comparisons(
         enforce_pyfixest_warning=False,
     )
 
-    postprocess_cross = _cross_postprocess(cross)
-
     # Validate that columns used in by and variables are not String type
     validate_string_columns(by, modeldata, context="the 'by' parameter")
     validate_string_columns(variables, modeldata, context="the 'variables' parameter")
@@ -751,86 +294,31 @@ def comparisons(
             "The `variables` argument must be specified when `cross=True`."
         )
 
-    # A mapping of output labels pools the unit-level comparisons. A
-    # predictor mapping groups the inputs of nonlinear comparisons instead.
-    comparison_by = by
-    if by_is_frame(by) and any(
-        key not in newdata.columns and key != "term" for key in by_frame_keys(by)
-    ):
-        comparison_by = False
+    unit_level = by_is_frame(by) and not by_maps_predictors(by, newdata.columns)
     variables = sanitize_variables(
         variables=variables,
         model=model,
         newdata=newdata,
         comparison=comparison,
         eps=eps,
-        by=comparison_by,
+        by=False if unit_level else by,
         wts=wts,
         cross=cross,
     )
 
-    # Per-term eps steps, exactly as in R: sanitize_variables() records
-    # 1e-4 times each numeric variable's finite range (or the user's scalar
-    # `eps`), and None for non-numeric variables.
-    eps = {}
-    for v in variables:
-        name = v.variable if isinstance(v.variable, str) else v.variable[0]
-        eps.setdefault(name, getattr(v, "eps", None))
-
-    nd_frames, hi_frames, lo_frames = _build_comparison_frames(
-        newdata, variables, cross
-    )
-    pad_frames = []
-    model_vars = model.find_variables()
-    if model_vars is not None:
-        model_vars = list({re.sub(r"\[.*", "", x) for x in model_vars})
-        for v in model_vars:
-            if v in modeldata.columns and model.get_variable_type(v) not in [
-                "numeric",
-                "integer",
-            ]:
-                pad_frames.append(get_pad(newdata, v, modeldata[v].unique()))
-    nd, hi, lo, pad_rows = _finalize_counterfactual_frames(
-        nd_frames,
-        hi_frames,
-        lo_frames,
-        pad_frames,
-        modeldata,
-    )
-
-    nd, hi, lo, nd_X, hi_X, lo_X = _prepare_design_matrices(model, nd, hi, lo, pad_rows)
-
-    comparison_functions = _collect_comparison_functions(variables)
-
-    out, plan, by = _comparisons_build(
-        model=model,
-        nd=nd,
-        nd_X=nd_X,
-        hi_X=hi_X,
-        lo_X=lo_X,
+    out, plan, by = build_plan(
+        model,
+        comparison_grid(model, newdata, variables, cross=cross),
         by=by,
-        hypothesis=hypothesis,
         wts=wts,
-        eps=eps,
-        comparison_functions=comparison_functions,
+        hypothesis=hypothesis,
         newdata=newdata,
     )
-
-    def replay(beta):
-        hi_pred, lo_pred, y_pred = comparison_plan_predict(plan, model, beta)
-        return comparison_plan_apply(plan, hi_pred, lo_pred, y_pred)
 
     if not is_unconditional(V) and (vcov is None or vcov is False):
         V = None
-    out, J, jacobian_method = attach_standard_errors(
-        out,
-        plan=plan,
-        model=model,
-        V=V,
-        kind="comparisons",
-        newdata=newdata,
-        eps_vcov=eps_vcov,
-        replay=replay,
+    out, inference = attach_standard_errors(
+        out, plan=plan, model=model, V=V, newdata=newdata, eps_vcov=eps_vcov
     )
 
     return finalize_result(
@@ -841,11 +329,10 @@ def comparisons(
         equivalence=equivalence,
         newdata=newdata,
         conf_level=conf_level,
-        J=J,
-        jacobian_method=jacobian_method,
+        inference=inference,
+        rowid_name=plan.rowid_name,
         hypothesis_null=hypothesis_null,
         equivalence_df=np.inf,
-        postprocess=postprocess_cross,
     )
 
 

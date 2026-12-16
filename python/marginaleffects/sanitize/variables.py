@@ -4,7 +4,8 @@ from warnings import warn
 import numpy as np
 import polars as pl
 
-from .comparison import sanitize_comparison
+from ..comparison_registry import COMPARISONS
+from .comparison import is_slope_comparison, sanitize_comparison
 
 HiLo = namedtuple(
     "HiLo",
@@ -39,24 +40,67 @@ def _clean_global(k, n):
     return pl.Series(k)
 
 
+_FACTOR_SHORTCUTS = (
+    "reference",
+    "sequential",
+    "pairwise",
+    "all",
+    "minmax",
+    "revreference",
+    "revsequential",
+    "revpairwise",
+)
+
+
+def _pair(value):
+    """``(lo, hi)`` from a sequence of two values, else ``None``."""
+    if isinstance(value, (list, tuple, np.ndarray, pl.Series)) and len(value) == 2:
+        return value[0], value[1]
+    return None
+
+
+def _boolean_pair(variable, value):
+    pair = _pair(value)
+    if pair is not None and all(x in (True, False) for x in pair):
+        return bool(pair[0]), bool(pair[1])
+    if value is None or (isinstance(value, str) and value in _FACTOR_SHORTCUTS):
+        reverse = isinstance(value, str) and value.startswith("rev")
+        return (True, False) if reverse else (False, True)
+    raise ValueError(
+        f"The `{variable}` element of the `variables` argument must be a list of two "
+        f"booleans or one of: {', '.join(_FACTOR_SHORTCUTS)}."
+    )
+
+
+def _binary_pair(variable, value):
+    pair = _pair(value)
+    if pair is not None and all(x in (0, 1) for x in pair):
+        return pair
+    if value is None or (isinstance(value, str) and value == "reference"):
+        return 0, 1
+    raise ValueError(
+        f"The `{variable}` variable is binary. The corresponding entry in the "
+        "`variables` argument must be a list of two values equal to 0 or 1."
+    )
+
+
 def _get_one_variable_hi_lo(
-    model, variable, value, newdata, comparison, eps, by, wts=None, modeldata=None
+    model,
+    variable,
+    value,
+    newdata,
+    comparison,
+    eps,
+    by,
+    wts=None,
+    modeldata=None,
+    cross=False,
 ):
     msg = "`value` must be a numeric, a list of length two, or 'sd'"
     vartype = model.get_variable_type(variable)
 
     def clean(k):
         return _clean_global(k, newdata.shape[0])
-
-    # The slope and elasticity families divide by an eps step and need a
-    # centered contrast. Match by family rather than by enumerating variants:
-    # sanitize_comparison() rewrites these keys to `*avg`/`*avgwts` forms, and
-    # a fixed list silently missed them (the weighted variants lost their
-    # label, and `expdydx` fell back to a +1 step with garbage estimates).
-    slope_families = ("dydx", "eyex", "eydx", "dyex", "expdydx")
-
-    def is_slope_comparison(cmp):
-        return isinstance(cmp, str) and cmp.startswith(slope_families)
 
     # Per-variable eps, exactly as in R: an explicit user `eps` wins,
     # otherwise 1e-4 times the finite range of the variable in the original
@@ -71,35 +115,37 @@ def _get_one_variable_hi_lo(
         # derivatives are not supported for character or boolean variables
         if vartype not in ["integer", "numeric"]:
             value = "reference"
-            if comparison in ["eyexavg", "dyexavg", "eydxavg", "dydxavg"]:
-                comparison = "differenceavg"
-            elif comparison in ["eyex", "dyex", "eydx", "dydx"]:
-                comparison = "difference"
         else:
             if is_slope_comparison(comparison):
                 value = eps_value
             else:
                 value = 1
 
+    # Slopes of categorical variables are discrete differences.
+    if vartype not in ["integer", "numeric"] and is_slope_comparison(comparison):
+        comparison = COMPARISONS[comparison].categorical
+
     comparison, lab = sanitize_comparison(comparison, by, wts)
+    # Labels are grouping keys: the contrasts of a variable need different ones.
+    if lab == "custom" and vartype not in ["integer", "numeric"]:
+        lab = "{hi}, {lo}"
 
     if vartype == "boolean":
-        hi = clean(True)
-        lo = clean(False)
-        lab = lab.format(hi="True", lo="False")
+        lo, hi = _boolean_pair(variable, value)
         out = HiLo(
-            variable=variable, hi=hi, lo=lo, lab=lab, comparison=comparison, pad=None
+            variable=variable,
+            hi=clean(hi),
+            lo=clean(lo),
+            lab=lab.format(hi=str(hi), lo=str(lo)),
+            comparison=comparison,
+            pad=None,
         )
         return [out]
 
     if vartype == "binary":
-        # allows 0 - 1 when manually specified
-        if isinstance(value, list) and len(value) == 2:
-            hi = clean(value[1])
-            lo = clean(value[0])
-        else:
-            hi = clean(1)
-            lo = clean(0)
+        lo, hi = _binary_pair(variable, value)
+        hi = clean(hi)
+        lo = clean(lo)
         lab = lab.format(hi=str(hi[0]), lo=str(lo[0]))
         out = HiLo(
             variable=variable, hi=hi, lo=lo, lab=lab, comparison=comparison, pad=None
@@ -131,6 +177,7 @@ def _get_one_variable_hi_lo(
                 lab=lab,
                 combo=value,
                 comparison=comparison,
+                unchanged=cross,
             )
             return out
 
@@ -150,12 +197,12 @@ def _get_one_variable_hi_lo(
                 lo = newdata[variable] - value
                 lab = lab.format(hi="(x+sd)", lo="(x-sd)")
             elif value == "iqr":
-                hi = np.percentile(modeldata[variable], 75)
-                lo = np.percentile(modeldata[variable], 25)
+                hi = clean(np.percentile(modeldata[variable], 75))
+                lo = clean(np.percentile(modeldata[variable], 25))
                 lab = lab.format(hi="Q3", lo="Q1")
             elif value == "minmax":
-                hi = modeldata[variable].max()
-                lo = modeldata[variable].min()
+                hi = clean(modeldata[variable].max())
+                lo = clean(modeldata[variable].min())
                 lab = lab.format(hi="Max", lo="Min")
             else:
                 raise ValueError(msg)
@@ -188,8 +235,8 @@ def _get_one_variable_hi_lo(
                 raise ValueError(
                     f"The function passed to `variables` must return a DataFrame with two columns. Got {tmp.shape[1]}."
                 )
-            lo = tmp[:, 0]
-            hi = tmp[:, 1]
+            lo = clean(tmp[:, 0])
+            hi = clean(tmp[:, 1])
             lab = "custom"
 
         else:
@@ -218,22 +265,12 @@ def sanitize_variables(
 
     modeldata = model.get_modeldata()
 
-    # For cross=True with dict variables using "all" or "pairwise",
-    # create factorial grid combinations
-    if cross and isinstance(variables, dict):
-        from .categorical import _get_cross_factorial_combinations
-
-        # Check if any variables use "all" or "pairwise"
-        has_multi_comparisons = any(
-            v in ["all", "pairwise", "revpairwise", "sequential", "revsequential"]
-            for v in variables.values()
-            if isinstance(v, str)
+    if cross and is_slope_comparison(comparison):
+        raise ValueError(
+            "`cross=True` changes several variables at once, so it does not support "
+            f'`comparison="{comparison}"`, which divides by the change of a single '
+            "variable."
         )
-
-        if has_multi_comparisons and len(variables) > 1:
-            return _get_cross_factorial_combinations(
-                variables, model, newdata, comparison, eps, by, wts, modeldata
-            )
 
     if variables is None:
         vlist = model.find_predictors()
@@ -241,7 +278,7 @@ def sanitize_variables(
             raise ValueError(
                 "No predictors could be extracted from the model object. Please specify the `variables` argument."
             )
-        vlist.sort()
+        vlist = sorted(vlist)
         for v in vlist:
             out.append(
                 _get_one_variable_hi_lo(
@@ -254,6 +291,7 @@ def sanitize_variables(
                     by,
                     wts,
                     modeldata=modeldata,
+                    cross=cross,
                 )
             )
 
@@ -273,6 +311,7 @@ def sanitize_variables(
                         by,
                         wts,
                         modeldata=modeldata,
+                        cross=cross,
                     )
                 )
 
@@ -290,6 +329,7 @@ def sanitize_variables(
                 by,
                 wts,
                 modeldata=modeldata,
+                cross=cross,
             )
         )
 
@@ -309,6 +349,7 @@ def sanitize_variables(
                         by,
                         wts,
                         modeldata=modeldata,
+                        cross=cross,
                     )
                 )
 

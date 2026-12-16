@@ -3,6 +3,8 @@ import numpy as np
 import polars as pl
 from formulaic import Formula
 
+from ..by import group_rows
+
 
 def reference_ratio_comparison(x):
     return (x / x[0])[1:]
@@ -37,8 +39,7 @@ def revreference_difference_label(x):
 
 
 def sequential_ratio_comparison(x):
-    shifted_x = np.roll(x, 1)
-    return (x / shifted_x)[1:]
+    return x[1:] / x[:-1]
 
 
 def sequential_ratio_label(x):
@@ -47,8 +48,7 @@ def sequential_ratio_label(x):
 
 
 def sequential_difference_comparison(x):
-    shifted_x = np.roll(x, 1)
-    return (x - shifted_x)[1:]
+    return x[1:] - x[:-1]
 
 
 def sequential_difference_label(x):
@@ -99,12 +99,13 @@ revpairwise_difference_label = _pairwise_label("-", reverse=True)
 
 
 # The shortcuts below mirror `hypothesis_formula_list` in the R package
-# (r/R/hypothesis_formula.R); keep the two in sync.
+# (r/R/hypothesis_formula.R); keep the two in sync. Comparison functions operate
+# along the first axis: linear ones also apply to a matrix of Jacobian rows.
 
 
 def trt_vs_ctrl_ratio_comparison(x):
     x = np.asarray(x, dtype=float)
-    return np.atleast_1d(np.mean(x[1:] / x[0]))
+    return np.mean(x[1:] / x[0], axis=0, keepdims=True)
 
 
 def trt_vs_ctrl_ratio_label(x):
@@ -113,7 +114,7 @@ def trt_vs_ctrl_ratio_label(x):
 
 def trt_vs_ctrl_difference_comparison(x):
     x = np.asarray(x, dtype=float)
-    return np.atleast_1d(np.mean(x[1:] - x[0]))
+    return np.mean(x[1:] - x[0], axis=0, keepdims=True)
 
 
 def trt_vs_ctrl_difference_label(x):
@@ -122,7 +123,7 @@ def trt_vs_ctrl_difference_label(x):
 
 def meandev_ratio_comparison(x):
     x = np.asarray(x, dtype=float)
-    return x / np.mean(x)
+    return x / np.mean(x, axis=0)
 
 
 def meandev_ratio_label(x):
@@ -131,7 +132,7 @@ def meandev_ratio_label(x):
 
 def meandev_difference_comparison(x):
     x = np.asarray(x, dtype=float)
-    return x - np.mean(x)
+    return x - np.mean(x, axis=0)
 
 
 def meandev_difference_label(x):
@@ -140,7 +141,7 @@ def meandev_difference_label(x):
 
 def _mean_other(x):
     """Mean of every other element: (sum(x) - x_i) / (n - 1)."""
-    return (np.sum(x) - x) / (len(x) - 1)
+    return (np.sum(x, axis=0) - x) / (len(x) - 1)
 
 
 def meanotherdev_ratio_comparison(x):
@@ -207,7 +208,7 @@ def poly_dotproduct_label(x):
 
 def helmert_dotproduct_comparison(x):
     x = np.asarray(x, dtype=float)
-    return x @ contr_helmert(len(x))
+    return contr_helmert(len(x)).T @ x
 
 
 def helmert_dotproduct_label(x):
@@ -271,41 +272,45 @@ def parse_hypothesis_formula(hypothesis):
     return lhs, rhs, by
 
 
+class FormulaHypothesis:
+    """A formula hypothesis compiled against a table of estimates.
+
+    Group membership and labels are recorded once. ``apply(x)`` then operates on
+    a vector of estimates or, when ``linear``, on a matrix of Jacobian rows.
+    """
+
+    def __init__(self, x, hypothesis, lab):
+        lhs, rhs, by = parse_hypothesis_formula(hypothesis)
+        # e.g. "ratio ~ pairwise" -> pairwise_ratio_comparison / pairwise_ratio_label
+        self._compare = globals()[f"{rhs}_{lhs}_comparison"]
+        label = globals()[f"{rhs}_{lhs}_label"]
+        # Differences and contrast-weight dot products are linear.
+        self.linear = lhs in ("difference", "dotproduct")
+
+        groups, rows = (pl.DataFrame(), [np.arange(x.height)])
+        if by:
+            groups, rows = group_rows(x, by)
+        # Issue #1803: a group with a single estimate has nothing to compare
+        kept = [i for i, r in enumerate(rows) if len(r) > 1]
+        if not kept:
+            raise ValueError(
+                "The `hypothesis` formula produced no estimates: every group has "
+                "a single estimate, so there is nothing to compare. Check the "
+                "`by` argument and the `|` grouping variables."
+            )
+        self._rows = [rows[i] for i in kept]
+        labels = [label([lab[j] for j in r]) for r in self._rows]
+        self.frame = pl.DataFrame({"hypothesis": [x for y in labels for x in y]})
+        if by:
+            repeated = np.repeat(kept, [len(x) for x in labels])
+            self.frame = groups[repeated].hstack(self.frame)
+
+    def apply(self, x):
+        x = np.asarray(x, dtype=float)
+        return np.concatenate([self._compare(x[r]) for r in self._rows])
+
+
 def eval_hypothesis_formula(x, hypothesis, lab):
-    lhs, rhs, by_hypothesis = parse_hypothesis_formula(hypothesis)
-    # e.g. "ratio ~ pairwise" -> pairwise_ratio_comparison / pairwise_ratio_label
-    shortcut_fun = globals()[f"{rhs}_{lhs}_comparison"]
-    shortcut_lab = globals()[f"{rhs}_{lhs}_label"]
-
-    # Issue #1803: a group with a single estimate has nothing to compare
-    def hyp_fun(x):
-        return np.array([], dtype=float) if len(x) < 2 else shortcut_fun(x)
-
-    def lab_fun(x):
-        return [] if len(x) < 2 else shortcut_lab(x)
-
-    if not by_hypothesis:
-        out = pl.DataFrame(
-            {
-                "hypothesis": lab_fun(lab),
-                "estimate": hyp_fun(x["estimate"]),
-            }
-        )
-    else:
-        x = x.with_columns(pl.Series(lab).alias("hypothesis"))
-        # maintain_order: groups come out in a fixed order, which the exact
-        # Jacobian relies on (it re-evaluates this function and stacks results)
-        out = x.group_by(*by_hypothesis, maintain_order=True).agg(
-            pl.col("estimate").map_batches(hyp_fun),
-            pl.col("hypothesis").map_batches(lambda x: pl.Series(lab_fun(x))),
-        )
-        # groups with a single estimate contribute no rows
-        out = out.explode(["estimate", "hypothesis"], empty_as_null=False)
-
-    if out.height == 0:
-        raise ValueError(
-            "The `hypothesis` formula produced no estimates: every group has "
-            "a single estimate, so there is nothing to compare. Check the "
-            "`by` argument and the `|` grouping variables."
-        )
-    return out
+    compiled = FormulaHypothesis(x, hypothesis, lab)
+    estimate = compiled.apply(x["estimate"].to_numpy())
+    return compiled.frame.with_columns(pl.Series("estimate", estimate))
