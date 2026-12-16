@@ -8,6 +8,7 @@ from .docstrings import doc
 from .inference import attach_standard_errors
 from .planning.build import EvaluationGrid, build_plan
 from .sanitize import handle_deprecated_hypotheses_argument
+from .sanitize.utils import get_type_dictionary
 from .utils import call_avg, finalize_result, prepare_base_inputs
 
 _ROW = "marginaleffects__row"
@@ -42,7 +43,11 @@ def _focal_values(model, modeldata, variable, spec):
     if variable not in modeldata.columns:
         raise ValueError(f"There is no `{variable}` variable in the model data.")
     observed = modeldata[variable].drop_nulls()
-    vartype = model.get_variable_type(variable)
+    # Model adapters are not required to classify their variables.
+    if hasattr(model, "get_variable_type"):
+        vartype = model.get_variable_type(variable)
+    else:
+        vartype = get_type_dictionary(None, modeldata.select(variable))[variable]
     if callable(spec):
         spec = spec(observed)
     elif spec is None and vartype == "binary":
@@ -253,6 +258,7 @@ def predictions(
         newdata=newdata,
         conf_level=conf_level,
         inference=inference,
+        rowid_name=plan.rowid_name,
         hypothesis_null=hypothesis_null,
     )
 

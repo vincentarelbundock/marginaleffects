@@ -330,6 +330,7 @@ def comparisons(
         newdata=newdata,
         conf_level=conf_level,
         inference=inference,
+        rowid_name=plan.rowid_name,
         hypothesis_null=hypothesis_null,
         equivalence_df=np.inf,
     )

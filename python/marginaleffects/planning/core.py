@@ -240,16 +240,24 @@ class PredictionLayout:
         same = out.height == self.n_pred and (group is None) == (self.raw_group is None)
         if same and group is not None:
             same = group.cast(pl.String).equals(self.raw_group)
-        if same and self.raw_rows is not None:
-            same = "rowid" in out.columns and np.array_equal(
-                out["rowid"].to_numpy(), self.raw_rows
-            )
+        if same:
+            # Without identifiers, the predictions are in the order of the input.
+            rows = _returned_rows(out)
+            rows = np.arange(out.height) if rows is None else rows
+            same = np.array_equal(rows, self.raw_rows)
         if not same:
             raise ValueError(
                 "The rows or outcome levels returned by the model's "
                 "`get_predict()` method changed between two sets of predictions "
                 "of the same estimation plan."
             )
+
+
+def _returned_rows(out: pl.DataFrame) -> np.ndarray | None:
+    """Input row of each prediction according to the model, if it says so."""
+    if "rowid" not in out.columns or not out["rowid"].dtype.is_integer():
+        return None
+    return out["rowid"].to_numpy()
 
 
 def _is_permutation(x, n) -> bool:
@@ -260,15 +268,18 @@ def _is_permutation(x, n) -> bool:
 def prediction_layout(out: pl.DataFrame, n_input: int) -> PredictionLayout:
     """Record the row layout of a ``get_predict()`` frame."""
     group = out["group"] if "group" in out.columns else None
-    rowid = out["rowid"].to_numpy() if "rowid" in out.columns else None
+    rowid = returned = _returned_rows(out)
     positions = np.arange(out.height)
-
-    if rowid is None or rowid.dtype.kind not in "iu":
-        valid = False
-    else:
-        valid = out.height == 0 or (rowid.min() >= 0 and rowid.max() < n_input)
-    raw_rows = rowid if valid else None
-    if not valid:
+    if (
+        rowid is not None
+        and out.height
+        and not (rowid.min() >= 0 and rowid.max() < n_input)
+    ):
+        raise ValueError(
+            "Could not align predictions with the data: the `rowid` column returned "
+            f"by the model must hold positions between 0 and {n_input - 1}."
+        )
+    if rowid is None:
         # One prediction per input row, in order, needs no identifier.
         if out.height != n_input:
             raise ValueError(
@@ -309,7 +320,7 @@ def prediction_layout(out: pl.DataFrame, n_input: int) -> PredictionLayout:
         rows=np.asarray(rowid, dtype=int)[order],
         group=None if group is None else group.gather(order),
         raw_group=None if group is None else group.cast(pl.String),
-        raw_rows=raw_rows,
+        raw_rows=positions if returned is None else returned,
     )
 
 
@@ -335,6 +346,8 @@ class EstimationPlan:
     baseline: dict[str, np.ndarray] | None = None
     # Row of the evaluated grid behind each aligned prediction.
     source_rows: np.ndarray | None = None
+    # Name under which an input column called `rowid` is displayed.
+    rowid_name: str | None = None
 
     def __post_init__(self):
         self.agg = compile_agg_blocks(self.agg)

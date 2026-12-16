@@ -17,6 +17,7 @@ from marginaleffects import (
 )
 from marginaleffects.inference.transform import TransformStep, transform_jacobian
 from marginaleffects.planning.core import prediction_layout
+from marginaleffects.predictions import _focal_values
 from marginaleffects.sanitize import sanitize_model
 
 
@@ -48,10 +49,20 @@ def test_results_reused_as_newdata_keep_a_rowid_predictor():
     d["y"] = 0.1 * d["rowid"] + d["z"] + rng.normal(size=40)
     fit = smf.ols("y ~ rowid + z", d).fit()
     first = predictions(fit)
-    for newdata in (first, first.to_polars()):
-        again = predictions(fit, newdata=newdata)
-        assert again["estimate"].to_list() == pytest.approx(first["estimate"].to_list())
-        np.testing.assert_allclose(again.vcov(), first.vcov())
+    again = predictions(fit, newdata=first)
+    assert again["estimate"].to_list() == pytest.approx(first["estimate"].to_list())
+    np.testing.assert_allclose(again.vcov(), first.vcov())
+    part = predictions(fit, newdata=first.filter(pl.col("rowid") >= 35))
+    assert part["estimate"].to_list() == pytest.approx(first["estimate"][35:].to_list())
+    # A converted result no longer records which column is the predictor.
+    for newdata in (first.to_polars(), first.to_pandas()):
+        with pytest.raises(ValueError, match="looks like a converted"):
+            predictions(fit, newdata=newdata)
+    # This does not matter to a model which does not use `rowid`.
+    fit = smf.ols("y ~ z", d).fit()
+    first = predictions(fit)
+    again = predictions(fit, newdata=first.to_polars())
+    assert again["estimate"].to_list() == pytest.approx(first["estimate"].to_list())
 
 
 @pytest.mark.parametrize(
@@ -294,6 +305,27 @@ def test_rowid_predictor_is_an_ordinary_column_of_newdata():
     )
 
 
+def test_results_record_the_name_of_a_rowid_predictor():
+    # The new name fills a gap, so it is not the last of the series.
+    rng = np.random.default_rng(0)
+    d = pd.DataFrame({"rowid": rng.permutation(40) * 1.0, "z": rng.normal(size=40)})
+    d["y"], d["rowid_predictor_2"] = d["rowid"] + d["z"], 1.0
+    fit = smf.ols("y ~ rowid + z", d).fit()
+    first = predictions(fit, vcov=False)
+    again = predictions(fit, newdata=first)
+    assert again["estimate"].to_list() == pytest.approx(first["estimate"].to_list())
+    assert again["rowid_predictor_2"].to_list() == [1.0] * 40
+
+
+def test_unconditional_ignores_the_index_next_to_a_column_called_index():
+    y = np.random.default_rng(3).normal(size=40)
+    d = pd.DataFrame({"index": [0.0, 1.0] * 20, "y": y})
+    fit = smf.ols("y ~ index", d).fit()
+    renumbered = d.loc[20:23, ["index"]].reset_index(drop=True)
+    with pytest.raises(ValueError, match="unique row of the original"):
+        avg_predictions(fit, newdata=renumbered, vcov=vcovUnconditional())
+
+
 def test_unconditional_ignores_renumbered_pandas_rows():
     d = pd.DataFrame(
         {"x": [0.0, 1.0] * 20, "y": np.random.default_rng(3).normal(size=40)}
@@ -352,6 +384,35 @@ def test_prediction_layouts_are_verified():
             prediction_layout(bad, 2)
     with pytest.raises(ValueError, match="repeats some input rows"):
         prediction_layout(pl.DataFrame({"rowid": [0, 0], "estimate": [1.0, 2.0]}), 2)
+    with pytest.raises(ValueError, match="must hold positions between 0 and 1"):
+        prediction_layout(pl.DataFrame({"rowid": [7, 9], "estimate": [1.0, 2.0]}), 2)
+    # Predictions without identifiers are in the order of the input.
+    frame = pl.DataFrame({"estimate": [1.0, 2.0]})
+    layout = prediction_layout(frame, 2)
+    layout.check(frame.with_columns(rowid=pl.Series([0, 1])))
+    with pytest.raises(ValueError, match="changed between two sets"):
+        layout.check(frame.with_columns(rowid=pl.Series([1, 0])))
+
+
+def test_focal_values_do_not_require_variable_types(mtcars):
+    class Adapter:
+        pass
+
+    data = pl.from_pandas(mtcars)
+    assert _focal_values(Adapter(), data, "am", None).to_list() == [0, 1]
+    assert _focal_values(Adapter(), data, "hp", [100, 110]).to_list() == [100, 110]
+    with pytest.raises(ValueError, match="is binary"):
+        _focal_values(Adapter(), data, "am", [0, 2])
+
+
+def test_transformed_covariance_does_not_overflow(mtcars):
+    d = mtcars.assign(mpg=mtcars["mpg"] * 1e-10)
+    fit = smf.ols("mpg ~ hp", d).fit()
+    for vcov in (True, vcovUnconditional()):
+        expected = avg_predictions(fit, vcov=vcov).vcov().item() * 1e160 * 1e160
+        result = avg_predictions(fit, vcov=vcov, transform=lambda x: x * 1e160)
+        assert np.isfinite(result.vcov().item())
+        np.testing.assert_allclose(result.vcov().item() / 1e300, 1e-300 * expected)
 
 
 def test_weighted_comparisons_require_weights(mtcars):

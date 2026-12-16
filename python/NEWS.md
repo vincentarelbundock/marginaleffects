@@ -27,7 +27,8 @@ The estimation engine is now aligned with the R package (#1803, #1806, #1817):
 
 * Unit-level results generate `rowid` from row positions in the evaluated
   `newdata`. An input column named `rowid` is ordinary data, displayed as
-  `rowid_predictor`, and it can be a predictor.
+  `rowid_predictor`, and it can be a predictor. Reusing a *converted* result as
+  `newdata` (e.g., after `to_polars()`) raises an error if the model uses `rowid`.
 * Output columns such as `estimate` or `std_error` in `newdata` are dropped
   instead of raising an error, so the result of `predictions()` can be reused
   as `newdata`. The same names in the model data still raise an error.

@@ -246,6 +246,7 @@ def finalize_result(
     newdata,
     conf_level,
     inference,
+    rowid_name=None,
     hypothesis_null=None,
     equivalence_df: float | None = None,
 ):
@@ -275,6 +276,7 @@ def finalize_result(
         conf_level=conf_level,
         inference=inference,
         newdata=newdata,
+        rowid_name=rowid_name,
     )
 
 

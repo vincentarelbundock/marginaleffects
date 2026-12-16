@@ -1,5 +1,7 @@
 """Column names which the engine produces, and cannot read from user data."""
 
+import re
+
 # Output columns which describe uncertainty rather than rows or estimates.
 INFERENCE_NAMES = frozenset(
     {
@@ -33,21 +35,23 @@ def rowid_display_name(columns) -> str:
     return name
 
 
-def restore_rowid(newdata, modeldata):
+def restore_rowid(newdata, name, *, used):
     """Undo the renaming of `rowid` in a result which is reused as `newdata`.
 
-    Only a result has an `estimate` column, because the model data cannot. In
-    other data, columns called `rowid` and `rowid_predictor` are what they seem.
+    ``name`` is the one which the result recorded, or ``None``. Without a record,
+    the generated `rowid` of a converted result cannot be told apart from an
+    ordinary column, which matters if `rowid` is ``used`` in the computation.
     """
-    if "rowid" not in modeldata.columns or "estimate" not in newdata.columns:
-        return newdata
-    if "rowid_predictor" not in newdata.columns or "estimate" in modeldata.columns:
-        return newdata
-    # The renamed column is the last of the series: the others were inputs.
-    name, i = "rowid_predictor", 2
-    while f"rowid_predictor_{i}" in newdata.columns:
-        name, i = f"rowid_predictor_{i}", i + 1
-    return newdata.drop("rowid", strict=False).rename({name: "rowid"})
+    if name in newdata.columns:
+        return newdata.drop("rowid", strict=False).rename({name: "rowid"})
+    renamed = any(re.fullmatch(r"rowid_predictor(_\d+)?", x) for x in newdata.columns)
+    if used and renamed and {"rowid", "estimate"} <= set(newdata.columns):
+        raise ValueError(
+            "`newdata` looks like a converted `marginaleffects` result, whose `rowid` "
+            "column may hold row numbers instead of the original variable. Supply the "
+            "result itself, or remove the `estimate` column if `rowid` is correct."
+        )
+    return newdata
 
 
 def drop_stale_outputs(newdata, modeldata):

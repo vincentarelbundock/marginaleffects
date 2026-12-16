@@ -65,7 +65,7 @@ class Inference:
         if self.direct:
             if self._scale is None:
                 return self.vcov.copy()
-            return self.vcov * np.outer(self._scale, self._scale)
+            return self._scale[:, None] * self.vcov * self._scale
         # The accessors return copies: modifying one cannot change the other.
         J = self.get_jacobian()
         return J @ self.vcov @ J.T

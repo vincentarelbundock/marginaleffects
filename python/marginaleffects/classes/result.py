@@ -74,6 +74,8 @@ class _Metadata:
     datagrid_explicit: Iterable[str]
     print_head: str
     mapping: dict[str, str]
+    # Name under which an input column called `rowid` is displayed.
+    rowid_name: str | None = None
 
 
 class MarginaleffectsResult:
@@ -92,6 +94,7 @@ class MarginaleffectsResult:
         newdata: Any | None = None,
         mapping: dict[str, str] | None = None,
         print_head: str = "",
+        rowid_name: str | None = None,
     ) -> None:
         if not isinstance(data, pl.DataFrame):
             raise TypeError("MarginaleffectsResult requires a Polars DataFrame.")
@@ -116,6 +119,7 @@ class MarginaleffectsResult:
             datagrid_explicit=list(datagrid_explicit),
             print_head=print_head,
             mapping=final_mapping,
+            rowid_name=rowid_name,
         )
 
     # --------------------------------------------------------------------- #
@@ -262,6 +266,7 @@ class MarginaleffectsResult:
                         inference=self._derived_inference(item, result),
                         mapping=self._meta.mapping.copy(),
                         print_head=self._meta.print_head,
+                        rowid_name=self._meta.rowid_name,
                     )
                     clone._meta.datagrid_explicit = list(self.datagrid_explicit)
                     return clone

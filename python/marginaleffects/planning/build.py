@@ -238,14 +238,14 @@ def _label_estimates(labels, estimate):
     return labels.with_columns(estimate) if labels.width else estimate.to_frame()
 
 
-def _display_rowid(table, rows):
+def _display_rowid(table, rows, name):
     """Identify unit-level estimates by their position in `newdata`.
 
     An input column called `rowid` is ordinary data: it is displayed under
-    another name, and never identifies a row.
+    another ``name``, and never identifies a row.
     """
-    if "rowid" in table.columns:
-        table = table.rename({"rowid": rowid_display_name(table.columns)})
+    if name is not None:
+        table = table.rename({"rowid": name})
     return table.insert_column(0, pl.Series("rowid", rows, dtype=pl.Int32))
 
 
@@ -308,9 +308,12 @@ def build_plan(model, grid: EvaluationGrid, *, by, wts, hypothesis, newdata=None
     by = ["by"] if by_is_frame(by) else by
     # A function supplied to `hypothesis` receives no generated identifier.
     tested, hyp = hypothesis_compile(out, hypothesis=hypothesis, by=by, newdata=newdata)
+    rowid_name = None
     if hyp is None and unit_rows is not None:
         evaluated = rows if grid.rows is None else grid.rows[rows]
-        tested = _display_rowid(tested, evaluated[unit_rows])
+        if "rowid" in tested.columns:
+            rowid_name = rowid_display_name(tested.columns)
+        tested = _display_rowid(tested, evaluated[unit_rows], rowid_name)
 
     inputs = dict(grid.inputs)
     if comparing and not any(group.uses_y for group in groups):
@@ -327,5 +330,6 @@ def build_plan(model, grid: EvaluationGrid, *, by, wts, hypothesis, newdata=None
         layout=layout,
         baseline={k: np.asarray(v, dtype=float) for k, v in values.items()},
         source_rows=rows if grid.rows is None else grid.rows[rows],
+        rowid_name=rowid_name,
     )
     return tested, plan, by

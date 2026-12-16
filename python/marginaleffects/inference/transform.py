@@ -7,10 +7,6 @@ from dataclasses import dataclass
 
 import numpy as np
 
-_STEP = np.finfo(float).eps ** (1 / 3)
-# A derivative below this absolute error is zero when it has no significant digit.
-_ZERO = 1e-8
-
 NOT_ELEMENTWISE = (
     "Covariance-based inference is unavailable because the `transform` function is "
     "not elementwise: each transformed estimate must depend on its own estimate "
@@ -32,20 +28,21 @@ CHANGED = (
 def _differentiate(g, estimate, base, eps):
     """Derivative of an elementwise ``g``, and the step used at each estimate.
 
-    No single step suits every function: a large one leaves the domain of a
-    logarithm or crosses the pole of a reciprocal when estimates are tiny, and a
-    small one is lost to roundoff next to a large constant. Steps on two ladders,
-    one absolute and one proportional to the estimate, are therefore compared to
-    the next smaller step. The derivative with the smallest relative error is
-    kept, if that error is small. ``eps`` is the precision of the values of ``g``.
+    The default step is local. It shrinks until two successive derivatives agree,
+    because it can otherwise leave the domain of a logarithm, or cross a pole or
+    a kink. It grows only when roundoff hides the derivative (e.g., next to a
+    large constant), and only while each derivative is within the roundoff error
+    of the previous one. A distant step therefore never overrides a local result.
 
     One-sided differences apply only where no central difference does, at the
-    edge of a domain.
+    edge of a domain. ``eps`` is the precision of the values of ``g``, and the
+    derivative is missing when it cannot be established.
     """
+    n = estimate.size
     tolerance = max(1e-3, eps ** (1 / 3))
-    derivative = np.full(estimate.size, np.nan)
-    steps = _STEP * np.maximum(np.abs(estimate), 1.0)
-    magnitude = np.maximum(np.abs(estimate), 1.0)
+    derivative = np.full(n, np.nan)
+    default = eps ** (1 / 3) * np.maximum(np.abs(estimate), 1.0)
+    steps = default.copy()
     pending = np.isfinite(estimate) & np.isfinite(base)
 
     def difference(h, up, down):
@@ -53,41 +50,58 @@ def _differentiate(g, estimate, base, eps):
         g_hi = g(hi) if up else base
         g_lo = g(lo) if down else base
         with np.errstate(all="ignore"):
-            d = (g_hi - g_lo) / (hi - lo)
             size = np.maximum(np.abs(g_hi), np.abs(g_lo))
-            return d, 20 * eps * size / (hi - lo)
+            return (g_hi - g_lo) / (hi - lo), 20 * eps * size / (hi - lo)
 
     for up, down in ((1, 1), (1, 0), (0, 1)):
         if not pending.any():
             break
-        best = np.full(estimate.size, np.inf)
-        found, used = derivative.copy(), steps.copy()
-        zero = np.zeros(estimate.size, dtype=bool)
-        for unit, powers in (
-            (magnitude, range(3, -14, -1)),
-            (np.abs(estimate), range(-1, -9, -1)),
-        ):
-            previous = None
-            for power in powers:
-                h = unit * 10.0**power
-                current = difference(h, up, down)
-                if previous is not None:
-                    (a, roundoff), (b, _) = previous, current
-                    with np.errstate(all="ignore"):
-                        error = np.abs(a - b) + roundoff
-                        relative = error / np.abs(a)
-                        better = np.isfinite(b) & (relative < best)
-                        # Differences which vanish with the step.
-                        zero |= (power < 0) & (np.abs(b) <= error) & (error <= _ZERO)
-                    best = np.where(better, relative, best)
-                    found = np.where(better, a, found)
-                    used = np.where(better, 10 * h, used)
-                previous = current
-        ok = pending & (best <= tolerance)
-        derivative[ok], steps[ok] = found[ok], used[ok]
-        flat = pending & ~ok & zero
-        derivative[flat] = 0.0
-        pending &= ~(ok | flat)
+        center, bound, used = np.full(n, np.nan), np.full(n, np.nan), steps.copy()
+        local = np.zeros(n, dtype=bool)
+        vanishing = np.zeros(n, dtype=bool)
+        # The second sequence of steps is for estimates smaller than the first.
+        for start, size in ((default, 17), (0.1 * np.abs(estimate), 8)):
+            h = start
+            a, a_error = difference(h, up, down)
+            for _ in range(size):
+                if not (pending & ~local).any():
+                    break
+                b, b_error = difference(h / 10, up, down)
+                with np.errstate(all="ignore"):
+                    gap = np.abs(a - b)
+                    scale = np.maximum(np.abs(a), np.abs(b))
+                    agree = pending & ~local & (gap <= 1e-6 * scale + b_error)
+                    # Near a pole, values explode and roundoff hides everything.
+                    agree &= np.isfinite(gap) & (b_error <= 20 * a_error)
+                    # At a stationary point, differences vanish with the step.
+                    vanishing |= (np.abs(b) <= gap) & (gap + a_error <= 1e-8)
+                    # The smaller step is better unless roundoff dominates it.
+                    finer = agree & (b_error < gap)
+                center = np.where(finer, b, np.where(agree, a, center))
+                bound = np.where(finer, b_error, np.where(agree, a_error, bound))
+                used = np.where(finer, h / 10, np.where(agree, h, used))
+                local |= agree
+                h, a, a_error = h / 10, b, b_error
+
+        growing = local & (bound > tolerance * np.abs(center))
+        for _ in range(9):
+            if not growing.any():
+                break
+            h = np.where(growing, 10 * used, 0.0)
+            d, error = difference(h, up, down)
+            with np.errstate(invalid="ignore"):
+                growing &= (np.abs(d - center) <= bound) & (error < bound)
+            center = np.where(growing, d, center)
+            bound = np.where(growing, error, bound)
+            used = np.where(growing, h, used)
+            growing &= bound > tolerance * np.abs(center)
+
+        flat = (center == 0) & (bound <= 1e-3)
+        known = local & ((bound <= tolerance * np.abs(center)) | flat)
+        derivative[known], steps[known] = center[known], used[known]
+        vanishing &= pending & ~local
+        derivative[vanishing] = 0.0
+        pending &= ~(known | vanishing)
     return derivative, steps
 
 

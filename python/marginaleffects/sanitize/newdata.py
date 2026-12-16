@@ -46,6 +46,13 @@ def _is_renumbered(newdata) -> bool:
     return list(index.names) == [None] and np.array_equal(index, np.arange(len(index)))
 
 
+def _uses_rowid(model, by, wts) -> bool:
+    if wts == "rowid" or (isinstance(by, list) and "rowid" in by):
+        return True
+    predictors = model.find_predictors()
+    return predictors is not None and "rowid" in predictors
+
+
 def sanitize_newdata(model, newdata, wts, by=None):
     # Local imports keep data construction out of the sanitization module graph.
     from ..classes import MarginaleffectsResult
@@ -54,10 +61,10 @@ def sanitize_newdata(model, newdata, wts, by=None):
 
     modeldata = model.get_modeldata()
 
+    rowid_name = None
     if isinstance(newdata, MarginaleffectsResult):
+        rowid_name = newdata._meta.rowid_name
         newdata = newdata.to_polars()
-    if isinstance(newdata, pl.DataFrame):
-        newdata = restore_rowid(newdata, modeldata)
     observed = newdata is None
     unidentified = ()
     if newdata is None:
@@ -101,7 +108,9 @@ def sanitize_newdata(model, newdata, wts, by=None):
     else:
         out = ingest(newdata)
         if _is_renumbered(newdata) and out.height != modeldata.height:
-            unidentified = ("index",)
+            # The index becomes `index`, or `level_0` next to a column `index`.
+            unidentified = tuple(x for x in out.columns if x not in newdata.columns)
+        out = restore_rowid(out, rowid_name, used=_uses_rowid(model, by, wts))
 
     out = drop_stale_outputs(out, modeldata)
     out = out.with_columns(pl.Series(_POSITION, np.arange(out.height)))
