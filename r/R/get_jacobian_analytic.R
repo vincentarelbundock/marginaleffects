@@ -74,6 +74,21 @@ jacobian_group_partials <- function(g, scales) {
 # Scalar operations contract each input directly with its partials.
 # Unit operations keep one Jacobian row per observation.
 jacobian_analytic_comparison_exact <- function(groups, n_comp, matrices, scales) {
+  # One scalar per group is a grouped weighted sum of rows. Contract every
+  # group at once rather than subset both matrices group by group.
+  scalar <- all(vapply(groups, function(g) isTRUE(g$scalar) && length(g$out_idx) == 1L, logical(1)))
+  if (scalar && length(groups) > 1L && length(groups) == n_comp) {
+    grads <- lapply(groups, jacobian_group_partials, scales = scales)
+    if (any(vapply(grads, is.null, logical(1)))) return(NULL)
+    idx <- lapply(groups, `[[`, "idx")
+    rows <- unlist(idx, use.names = FALSE)
+    cols <- rep.int(vapply(groups, function(g) as.integer(g$out_idx), integer(1)), lengths(idx))
+    contract <- function(key) {
+      vals <- unlist(lapply(grads, `[[`, key), use.names = FALSE)
+      jacobian_analytic_aggregate_contract(matrices[[key]], list(n = n_comp), rows, cols, vals)
+    }
+    return(contract("hi") + contract("lo"))
+  }
   out <- matrix(NA_real_, nrow = n_comp, ncol = ncol(matrices$hi))
   for (g in groups) {
     grad <- jacobian_group_partials(g, scales)
