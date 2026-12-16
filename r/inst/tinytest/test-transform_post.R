@@ -49,3 +49,16 @@ cmp <- avg_comparisons(
 ) |>
     inferences(method = "boot", R = 100)
 expect_inherits(cmp, "comparisons")
+
+# The step of the derivative must stay in the domain of `transform`, and away
+# from its poles, when the estimates are tiny.
+set.seed(2)
+d <- data.frame(x = seq(0, 1, length.out = 50))
+d$y <- 1e-8 * (1 + d$x) + 1e-10 * rnorm(50)
+m <- lm(y ~ x, data = d)
+p <- avg_predictions(m)
+se <- function(f) sqrt(vcov(avg_predictions(m, transform = f))[1])
+expect_equal(se(log), p$std.error / p$estimate, tolerance = 1e-5)
+expect_equal(se(sqrt), p$std.error / (2 * sqrt(p$estimate)), tolerance = 1e-5)
+expect_equal(se(function(x) 1 / x), p$std.error / p$estimate^2, tolerance = 1e-5)
+expect_equal(se(function(x) x + 1e8), p$std.error, tolerance = 1e-2)

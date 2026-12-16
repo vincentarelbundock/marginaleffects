@@ -129,3 +129,34 @@ for (H in list(diag(3), cbind(c(-1, 1, 0), c(-1, 0, 1)), matrix(c(1, -2, 1)))) {
     expect_true(close_to(components(a, "jacobian"), J, 1e-10))
     expect_true(close_to(vcov(a), J %*% V %*% t(J), 1e-10))
 }
+
+# Pooled contrasts count for the total weight of their observations, which
+# varies across samples: compare to a perturbation of the case weights.
+d <- transform(mtcars, cyl = factor(cyl))
+m <- lm(mpg ~ cyl * wt + am, data = d)
+by <- data.frame(
+    contrast = rep(c("lift(6, 4)", "lift(8, 4)"), 2),
+    am = c(0, 0, 1, 1),
+    by = c("a", "b", "b", "b"))
+a <- avg_comparisons(m, variables = "cyl", comparison = "liftavg", by = by,
+    wts = "hp", vcov = vcovUnconditional())
+X <- lapply(c("4", "6", "8"), function(k) {
+    model.matrix(delete.response(terms(m)), transform(d, cyl = factor(k, levels(d$cyl))))
+})
+estimand <- function(b, w) {
+    lift <- function(k, rows) {
+        weighted.mean((X[[k]] %*% b)[rows], w[rows]) / weighted.mean((X[[1]] %*% b)[rows], w[rows]) - 1
+    }
+    auto <- d$am == 0
+    all <- rep(TRUE, nrow(d))
+    c(lift(2, auto), weighted.mean(c(lift(2, !auto), lift(3, all)), c(sum(w[!auto]), sum(w))))
+}
+influence <- (model.matrix(m) * resid(m)) %*% solve(crossprod(model.matrix(m)))
+U <- t(sapply(seq_len(nrow(d)), function(i) {
+    h <- 1e-5 * (seq_len(nrow(d)) == i)
+    up <- estimand(coef(m) + influence[i, ] * 1e-5, d$hp * (1 + h))
+    down <- estimand(coef(m) - influence[i, ] * 1e-5, d$hp * (1 - h))
+    (up - down) / 2e-5
+}))
+expect_equal(a$estimate, estimand(coef(m), d$hp))
+expect_equivalent(vcov(a), crossprod(U), tolerance = 1e-5)

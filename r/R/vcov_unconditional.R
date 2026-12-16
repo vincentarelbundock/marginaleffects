@@ -289,7 +289,8 @@ get_unconditional_empirical_phi <- function(plan, n, rowid, numderiv) {
         base_est = base$estimate,
         rowid = base$rowid,
         n = n,
-        base_phi = base$phi
+        base_phi = base$phi,
+        shares = base$shares
     )
 
     apply_unconditional_hypothesis_phi(phi, plan, base$estimate, numderiv = numderiv)
@@ -308,7 +309,8 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
 
     est <- numeric(plan$n_comp)
     est_rowid <- rep(NA_integer_, plan$n_comp)
-    phi <- NULL
+    phi <- shares <- NULL
+    reweighted <- isTRUE(plan$agg$weighted)
 
     for (g in comparison_groups(plan)) {
         con <- comparison_plan_group_eval(g, hi = hi, lo = lo, y = y)
@@ -333,6 +335,12 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
                 rowid = rowid,
                 n = n
             )
+            # In a weighted aggregation, a scalar counts for the total weight of
+            # its rows. Record the share of each observation in that total.
+            if (reweighted && !is.null(g$wts) && sum(g$wts) != 0) {
+                if (is.null(shares)) shares <- matrix(0, nrow = n, ncol = plan$n_comp)
+                shares[, g$out_idx] <- rowsum_unconditional(g$wts / sum(g$wts), rowid[g$idx], n)
+            }
         }
     }
 
@@ -342,8 +350,9 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
         est <- est[keep]
         est_rowid <- est_rowid[keep]
         if (!is.null(phi)) phi <- phi[, keep, drop = FALSE]
+        if (!is.null(shares)) shares <- shares[, keep, drop = FALSE]
     }
-    list(estimate = est, rowid = est_rowid, phi = phi)
+    list(estimate = est, rowid = est_rowid, phi = phi, shares = shares)
 }
 
 
@@ -498,8 +507,16 @@ get_unconditional_known_scalar_comparison_phi <- function(
 # recorded by the estimation plan. For an unweighted subgroup, the direct term
 # is n/m * (estimate_i - subgroup_mean), matching equations (11) and (14).
 # `base_phi` carries influence already created by a scalar comparison through a
-# possible second aggregation stage.
-get_unconditional_aggregate_phi <- function(agg, base_est, rowid, n, base_phi = NULL) {
+# possible second aggregation stage, and `shares` the effect of each observation
+# on the weight of that comparison.
+get_unconditional_aggregate_phi <- function(
+    agg,
+    base_est,
+    rowid,
+    n,
+    base_phi = NULL,
+    shares = NULL) {
+
     if (is.null(agg)) {
         return(base_phi %||% matrix(0, nrow = n, ncol = length(base_est)))
     }
@@ -520,6 +537,10 @@ get_unconditional_aggregate_phi <- function(agg, base_est, rowid, n, base_phi = 
             # estimates, materializing the zero matrix would cost O(n^2).
             if (!is.null(base_phi)) {
                 out[, col] <- as.vector(base_phi[, idx, drop = FALSE] %*% (w / total))
+            }
+            if (!is.null(shares)) {
+                gap <- w / total * (base_est[idx] - sum(base_est[idx] * w) / total)
+                out[, col] <- out[, col] + n * as.vector(shares[, idx, drop = FALSE] %*% gap)
             }
 
             # Direct empirical-distribution contribution of this average.

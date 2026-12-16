@@ -178,3 +178,16 @@ for (out in list(
     expect_identical(levels(out$g), levels(dat$g))
     expect_identical(attr(out$g, "label"), "Cylinders")
 }
+
+# A result reused as `newdata` restores a predictor called `rowid`.
+set.seed(1)
+d <- data.frame(rowid = sample(40) * 3 + 100, z = rnorm(40))
+d$y <- d$rowid * 0.1 + d$z + rnorm(40)
+m <- lm(y ~ rowid + z, data = d)
+p <- predictions(m)
+for (nd in list(p, data.frame(p))) {
+    q <- predictions(m, newdata = nd)
+    expect_equal(q$estimate, p$estimate)
+    expect_equal(q$rowid_predictor, d$rowid)
+    expect_equivalent(vcov(q), vcov(p))
+}

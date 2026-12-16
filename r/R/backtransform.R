@@ -90,6 +90,51 @@ resolve_jacobian_transform <- function(mfx) {
 }
 
 
+# Derivative of an elementwise `g`, and the step used at each estimate.
+#
+# The default step has an absolute floor, so with tiny estimates it can leave
+# the domain of a logarithm or cross the pole of a reciprocal. As in
+# stage_jacobian_dense(), a derivative is accepted once it agrees with the one
+# from a step ten times smaller, up to roundoff. One-sided differences apply
+# only where no central difference does, at the edge of a domain.
+differentiate_elementwise <- function(g, estimate) {
+    eps <- .Machine$double.eps
+    base <- g(estimate)
+    start <- eps^(1 / 3) * pmax(abs(estimate), 1)
+    derivative <- rep(NA_real_, length(estimate))
+    steps <- start
+    pending <- is.finite(estimate)
+
+    difference <- function(h, up, down) {
+        hi <- if (up) estimate + h else estimate
+        lo <- if (down) estimate - h else estimate
+        g_hi <- if (up) g(hi) else base
+        g_lo <- if (down) g(lo) else base
+        list(
+            d = (g_hi - g_lo) / (hi - lo),
+            round = 20 * eps * pmax(abs(g_hi), abs(g_lo)) / (hi - lo)
+        )
+    }
+
+    for (side in list(c(TRUE, TRUE), c(TRUE, FALSE), c(FALSE, TRUE))) {
+        h <- start
+        current <- difference(h, side[1], side[2])
+        for (k in seq_len(16L)) {
+            if (!any(pending)) break
+            smaller <- difference(h / 10, side[1], side[2])
+            gap <- 1e-6 * pmax(abs(current$d), abs(smaller$d)) + smaller$round
+            ok <- which(pending & abs(current$d - smaller$d) <= gap)
+            derivative[ok] <- current$d[ok]
+            steps[ok] <- h[ok]
+            pending[ok] <- FALSE
+            h <- h / 10
+            current <- smaller
+        }
+    }
+    list(derivative = derivative, step = steps)
+}
+
+
 # Issue #1803: backtransform() moves estimates to the transformed scale, so the
 # stored jacobian must follow, or vcov() and hypotheses() pair transformed
 # estimates with an untransformed covariance. With elementwise transforms,
@@ -113,14 +158,9 @@ update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FA
         out <- tryCatch(suppressWarnings(as.numeric(transform(x))), error = function(e) NULL)
         if (length(out) != length(x)) rep(NA_real_, length(x)) else out
     }
-    h <- .Machine$double.eps^(1 / 3) * pmax(abs(estimate), 1)
-    h <- (estimate + h) - estimate
-    d <- (g(estimate + h) - g(estimate - h)) / (2 * h)
-    # the central step can leave the domain (e.g., log near zero)
-    bad <- !is.finite(d)
-    if (any(bad)) {
-        d[bad] <- ((g(estimate + h) - g(estimate)) / h)[bad]
-    }
+    found <- differentiate_elementwise(g, estimate)
+    d <- found$derivative
+    h <- found$step
 
     # A transform which is not elementwise (e.g., centering) has no diagonal
     # jacobian: shifting some estimates must leave the others unchanged.

@@ -201,6 +201,14 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         data.table::set(newdata, j = stale, value = NULL)
     }
 
+    # It also displays a `rowid` variable under another name, next to a generated
+    # `rowid` which must not replace the variable.
+    alias <- rowid_display_name(colnames(modeldata))
+    if ("rowid" %in% colnames(modeldata) && alias %in% colnames(newdata)) {
+        data.table::set(newdata, j = intersect("rowid", colnames(newdata)), value = NULL)
+        data.table::setnames(newdata, alias, "rowid")
+    }
+
     safe <- isTRUE(getOption("marginaleffects_safe", default = TRUE))
     nc <- ncol(newdata) - length(modeldata_rowid_col(newdata))
     if (safe && isTRUE(nc > 100)) {
@@ -211,6 +219,12 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     }
 
     return(newdata)
+}
+
+
+# Name under which results display an input column called `rowid`.
+rowid_display_name <- function(columns) {
+    utils::tail(make.unique(c(columns, "rowid_predictor")), 1L)
 }
 
 
