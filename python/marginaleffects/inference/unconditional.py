@@ -325,7 +325,8 @@ def empirical_influence(plan, rowid, n):
     if plan.agg is not None:
         theta = apply_plan_aggregation(plan.agg, base_est)
     # Delta method through the hypothesis: IF(h) = H' IF.
-    composed = hypothesis_jacobian(plan.hyp, phi.T, theta)
+    # Nothing else can differentiate this stage, whatever the number of estimates.
+    composed = hypothesis_jacobian(plan.hyp, phi.T, theta, max_dim=np.inf)
     if composed is None:
         raise ValueError(
             "`vcov=vcovUnconditional()` could not differentiate the `hypothesis` "
@@ -510,18 +511,13 @@ def resolve_model_rows(origin, modeldata):
             if ids.size and ids.min() >= 0 and ids.max() < source.height:
                 common = _match_columns(data, source, origin.overwritten)
                 if _columns_agree(data, source, common, ids):
-                    # Positions identify a copy of the whole model data. Rows of
-                    # a subset must be recognized by their values.
-                    positions = np.arange(source.height)
-                    if source.height == modeldata.height:
-                        found = _model_positions(source, positions, modeldata)
-                    else:
-                        common = _match_columns(source, modeldata)
-                        found = _match_source(source, modeldata, common)
+                    found = _model_positions(
+                        source, np.arange(source.height), modeldata
+                    )
                     if found is not None:
                         return found[ids]
     else:
-        found = _model_positions(data, positions, modeldata)
+        found = _model_positions(data, positions, modeldata, origin.observed)
         if found is not None:
             return found
 
@@ -536,8 +532,22 @@ def resolve_model_rows(origin, modeldata):
     )
 
 
-def _model_positions(data, positions, modeldata):
+def _model_positions(data, positions, modeldata, observed=False):
+    """Positions of the rows of ``data`` in the model data, else ``None``.
+
+    Their own positions are trusted for the model data itself, a copy of all its
+    rows, or rows which agree on every column. The first rows of the model data
+    can otherwise share their predictors with the rows of another subset, which
+    must be recognized by their values.
+    """
     common = _match_columns(data, modeldata)
+    trusted = (
+        observed
+        or data.height == modeldata.height
+        or len(common) == len(modeldata.columns)
+    )
+    if not trusted:
+        return _match_source(data, modeldata, common)
     in_range = positions.size > 0 and positions.max() < modeldata.height
     if common and in_range and _columns_agree(data, modeldata, common, positions):
         return positions

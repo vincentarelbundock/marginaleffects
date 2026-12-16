@@ -27,6 +27,45 @@ CHANGED = (
 )
 
 
+def _differentiate(g, estimate, base, eps):
+    """Derivative of an elementwise ``g``, and the step used at each estimate.
+
+    The default step has an absolute floor, so with tiny estimates it can leave
+    the domain of a logarithm or cross the pole of a reciprocal. As in
+    ``stage_jacobian_dense()``, a derivative is accepted once it agrees with the
+    one from a step ten times smaller, up to roundoff. One-sided differences
+    apply only where no central difference does, at the edge of a domain. ``eps`` is
+    the precision of the values returned by ``g``.
+    """
+    derivative = np.full(estimate.size, np.nan)
+    start = _STEP * np.maximum(np.abs(estimate), 1.0)
+    steps = start.copy()
+    pending = np.isfinite(estimate)
+
+    def difference(h, up, down):
+        hi, lo = estimate + up * h, estimate - down * h
+        g_hi = g(hi) if up else base
+        g_lo = g(lo) if down else base
+        with np.errstate(all="ignore"):
+            magnitude = np.maximum(np.abs(g_hi), np.abs(g_lo))
+            return (g_hi - g_lo) / (hi - lo), 20 * eps * magnitude / (hi - lo)
+
+    for up, down in ((1, 1), (1, 0), (0, 1)):
+        h = start
+        current, _ = difference(h, up, down)
+        for _ in range(16):
+            if not pending.any():
+                return derivative, steps
+            smaller, roundoff = difference(h / 10, up, down)
+            with np.errstate(invalid="ignore"):
+                scale = np.maximum(np.abs(current), np.abs(smaller))
+                ok = pending & (np.abs(current - smaller) <= 1e-6 * scale + roundoff)
+            derivative[ok], steps[ok] = current[ok], h[ok]
+            pending &= ~ok
+            h, current = h / 10, smaller
+    return derivative, steps
+
+
 @dataclass(frozen=True)
 class TransformStep:
     """A transformation, the estimates which it received, and its result."""
@@ -34,6 +73,12 @@ class TransformStep:
     transform: Callable
     estimate: np.ndarray
     value: np.ndarray
+
+
+def _precision(step) -> float:
+    """Relative precision of the transformed values, which can be float32."""
+    dtype = np.asarray(step.transform(np.asarray(step.estimate, dtype=float))).dtype
+    return float(np.finfo(dtype if dtype.kind == "f" else float).eps)
 
 
 def transform_jacobian(step: TransformStep):
@@ -61,13 +106,7 @@ def transform_jacobian(step: TransformStep):
     if not np.allclose(base, step.value, rtol=1e-8, atol=1e-8, equal_nan=True):
         return None, CHANGED
 
-    h = _STEP * np.maximum(np.abs(estimate), 1.0)
-    h = (estimate + h) - estimate
-    with np.errstate(invalid="ignore"):
-        derivative = (g(estimate + h) - g(estimate - h)) / (2 * h)
-        # the central step can leave the domain (e.g., log near zero)
-        forward = (g(estimate + h) - base) / h
-    derivative = np.where(np.isfinite(derivative), derivative, forward)
+    derivative, h = _differentiate(g, estimate, base, _precision(step))
 
     positions = np.arange(n)
     shift = h * (1 + np.abs(np.sin(positions + 1)))

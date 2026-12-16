@@ -56,7 +56,8 @@ The estimation engine is now aligned with the R package (#1803, #1806, #1817):
   comparisons of categorical variables `6, 4` instead of `custom`.
 * `"revreference"` reverses the contrasts of `"reference"` (`4 - 6`, `4 - 8`),
   and `"revsequential"` lists them in the same order as `"sequential"`.
-* Entries of `variables` which do not apply to binary variables raise an error.
+* Entries of `variables` which do not apply to binary variables raise an error,
+  including pairs other than 0 and 1 (e.g. `[0, 2]`), as in R.
 * `by` data frames must identify each group once, and can only use columns
   available in the estimates. `by` cannot use the reserved names `predicted`,
   `predicted_lo`, and `predicted_hi`.
@@ -117,6 +118,16 @@ Bug fixes:
   (e.g. `"lift"`, `"ratio"`) are computed first and then averaged, as in R.
   Issue #1804.
 * Standard errors of `"eyex"` and `"eydx"` use exact derivatives.
+* A pandas data frame supplied to `by` also matched rows on its index, which
+  excluded most observations from the averages. Unnamed indices are ignored.
+* `vcov=vcovUnconditional()`: subsets in `newdata` are matched to the model data
+  by value. Previously, the first rows of the model data were used when they had
+  the same predictors. An ambiguous subset raises an error; supply full rows,
+  including the response.
+* The result of `predictions()` can be reused as `newdata` when the model has a
+  predictor called `rowid`.
+* A clearer error is raised when the model formula cannot be evaluated for some
+  rows, such as the square root of a negative number.
 * `vcov=vcovUnconditional()`: fixes from a code review (#1803). Average slopes
   and elasticities with unequal `wts` use their exact influence function; the
   delete-one approximation used before was wrong with unequal weights. A

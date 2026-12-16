@@ -17,6 +17,7 @@ from ..by import aggregate_rows, attach_by_labels, group_rows, sort_groups
 from ..comparison_registry import COMPARISONS, check_comparison_domain
 from ..hypothesis_compile import hypothesis_compile
 from ..sanitize.by import by_frame_keys, by_is_frame, by_maps_predictors
+from ..sanitize.reserved import rowid_display_name
 from .core import (
     CompGroup,
     EstimationPlan,
@@ -64,11 +65,21 @@ class EvaluationGrid:
 _DISPLAY = {"hi": "predicted_hi", "lo": "predicted_lo", "or": "predicted"}
 
 
-def _predict_grids(model, inputs):
+def _predict_grids(model, inputs, height):
     """Predict on every grid, and check that they share one row layout."""
     coefs = np.asarray(model.get_coef())
     layout, values = None, {}
     for name, design in inputs.items():
+        # Formula engines drop rows which they cannot evaluate. The remaining
+        # predictions would be attributed to the wrong rows of the data.
+        if design.shape[0] != height:
+            raise ValueError(
+                f"The model could evaluate only {design.shape[0]} of the {height} "
+                "rows of data needed to compute the estimates. This can happen when a "
+                "variable is outside the domain of a function in the model formula, "
+                "such as the square root of a negative number. Please remove these "
+                "rows from `newdata`, or change the values of `variables`."
+            )
         out = model.get_predict(params=coefs, newdata=design)
         if layout is None:
             layout = prediction_layout(out, design.shape[0])
@@ -226,11 +237,7 @@ def _display_rowid(table, rows):
     another name, and never identifies a row.
     """
     if "rowid" in table.columns:
-        name, i = "rowid_predictor", 1
-        while name in table.columns:
-            i += 1
-            name = f"rowid_predictor_{i}"
-        table = table.rename({"rowid": name})
+        table = table.rename({"rowid": rowid_display_name(table.columns)})
     return table.insert_column(0, pl.Series("rowid", rows, dtype=pl.Int32))
 
 
@@ -241,7 +248,7 @@ def build_plan(model, grid: EvaluationGrid, *, by, wts, hypothesis, newdata=None
     columns which label the groups.
     """
     comparing = "hi" in grid.inputs
-    layout, values = _predict_grids(model, grid.inputs)
+    layout, values = _predict_grids(model, grid.inputs, grid.data.height)
     table = _prediction_table(grid, layout, values)
     rows = layout.rows
     blocks = None

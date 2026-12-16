@@ -74,7 +74,7 @@ def _boolean_pair(variable, value):
 
 def _binary_pair(variable, value):
     pair = _pair(value)
-    if pair is not None:
+    if pair is not None and all(x in (0, 1) for x in pair):
         return pair
     if value is None or (isinstance(value, str) and value == "reference"):
         return 0, 1
@@ -82,7 +82,7 @@ def _binary_pair(variable, value):
         return 0, 1
     raise ValueError(
         f"The `{variable}` variable is binary. The corresponding entry in the "
-        "`variables` argument must be 0, 1, or a list of the two values to compare."
+        "`variables` argument must be 0, 1, or a list of these two values."
     )
 
 

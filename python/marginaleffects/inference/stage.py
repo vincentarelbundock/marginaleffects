@@ -40,7 +40,7 @@ def _central_difference(f, x, j, h, base, exact_spacing):
     return (fhi - flo) / spacing, 20 * _EPS * magnitude / spacing
 
 
-def stage_jacobian_dense(f, x):
+def stage_jacobian_dense(f, x, max_dim=STAGE_PROBE_MAX_DIM):
     """Numerical Jacobian of a cheap map, or ``None`` when it is unreliable.
 
     The default step has an absolute floor, so with tiny estimates it can reach
@@ -52,7 +52,7 @@ def stage_jacobian_dense(f, x):
     """
     x = np.asarray(x, dtype=float).reshape(-1)
     # Probing one column at a time is quadratic for a linear-cost hypothesis.
-    if x.size == 0 or x.size > STAGE_PROBE_MAX_DIM or not np.isfinite(x).all():
+    if x.size == 0 or x.size > max_dim or not np.isfinite(x).all():
         return None
     base = _try_stage(f, x)
     if base is None:
@@ -83,7 +83,7 @@ def stage_jacobian_dense(f, x):
     return out
 
 
-def hypothesis_jacobian(hyp, J, estimate_pre):
+def hypothesis_jacobian(hyp, J, estimate_pre, max_dim=STAGE_PROBE_MAX_DIM):
     """Chain the derivative of a hypothesis onto Jacobian rows ``J``.
 
     Returns the Jacobian and whether the stage was differentiated numerically,
@@ -96,7 +96,7 @@ def hypothesis_jacobian(hyp, J, estimate_pre):
     if hyp.exact:
         out = hyp.pullback(J)
         return None if out is None or not np.isfinite(out).all() else (out, False)
-    G = stage_jacobian_dense(hyp.apply, estimate_pre)
+    G = stage_jacobian_dense(hyp.apply, estimate_pre, max_dim)
     if G is None or G.shape[1] != J.shape[0]:
         return None
     return G @ J, True

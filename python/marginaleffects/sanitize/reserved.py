@@ -24,6 +24,23 @@ OUTPUT_NAMES = INFERENCE_NAMES | {"estimate", "term", "contrast", "group"}
 BY_RESERVED_NAMES = frozenset({"predicted", "predicted_lo", "predicted_hi"})
 
 
+def rowid_display_name(columns) -> str:
+    """Name under which results display an input column called `rowid`."""
+    name, i = "rowid_predictor", 1
+    while name in columns:
+        i += 1
+        name = f"rowid_predictor_{i}"
+    return name
+
+
+def restore_rowid(newdata, modeldata):
+    """Undo the renaming of `rowid` in a result which is reused as `newdata`."""
+    name = rowid_display_name(modeldata.columns)
+    if "rowid" not in modeldata.columns or name not in newdata.columns:
+        return newdata
+    return newdata.drop("rowid", strict=False).rename({name: "rowid"})
+
+
 def drop_stale_outputs(newdata, modeldata):
     """Remove output columns of an earlier result which is reused as `newdata`.
 

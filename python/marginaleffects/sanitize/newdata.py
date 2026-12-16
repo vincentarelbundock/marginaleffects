@@ -6,7 +6,7 @@ import numpy as np
 import polars as pl
 
 from ..formula import listwise_deletion
-from .reserved import drop_stale_outputs
+from .reserved import drop_stale_outputs, restore_rowid
 
 _POSITION = "marginaleffects__position"
 
@@ -20,7 +20,8 @@ class RowOrigin:
     original ``newdata``. ``rows`` is the row of ``data`` behind each row of the
     grid, which repeats them when `predictions(variables=...)` assigns values.
     A counterfactual grid also records the data which it copies, and the columns
-    which it overwrites.
+    which it overwrites. ``observed`` marks the model data itself, whose
+    positions need no verification.
     """
 
     data: pl.DataFrame
@@ -28,6 +29,7 @@ class RowOrigin:
     rows: np.ndarray
     overwritten: tuple[str, ...] = ()
     counterfactual_source: pl.DataFrame | None = None
+    observed: bool = False
 
 
 def sanitize_newdata(model, newdata, wts, by=None):
@@ -40,6 +42,9 @@ def sanitize_newdata(model, newdata, wts, by=None):
 
     if isinstance(newdata, MarginaleffectsResult):
         newdata = newdata.to_polars()
+    if isinstance(newdata, pl.DataFrame):
+        newdata = restore_rowid(newdata, modeldata)
+    observed = newdata is None
     if newdata is None:
         out = modeldata
         newdata = modeldata
@@ -128,5 +133,6 @@ def sanitize_newdata(model, newdata, wts, by=None):
         rows=np.arange(out.height),
         overwritten=tuple(explicit or ()),
         counterfactual_source=getattr(newdata, "counterfactual_source", None),
+        observed=observed,
     )
     return out

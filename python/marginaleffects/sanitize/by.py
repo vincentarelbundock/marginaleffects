@@ -30,6 +30,15 @@ def by_maps_predictors(by, columns) -> bool:
     return not labels and keys != ["term"]
 
 
+def _drop_unnamed_index(by):
+    """Row numbers of a pandas table are not a key to match on."""
+    import pandas as pd
+
+    if isinstance(by, pd.DataFrame) and all(x is None for x in by.index.names):
+        return pl.from_pandas(by)
+    return by
+
+
 def sanitize_by(by):
     if by is True:
         by = ["group"]
@@ -46,7 +55,7 @@ def sanitize_by(by):
         from ..utils import ingest
 
         try:
-            frame = ingest(by)
+            frame = ingest(_drop_unnamed_index(by))
         except Exception as exc:
             raise ValueError(
                 "The `by` argument must be True, False, a string, a list of "
