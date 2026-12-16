@@ -71,7 +71,7 @@ finalize_estimates <- function(
     # Only the public result needs a generated observation identifier.
     if (!is.null(.source)) {
         if ("rowid" %in% names(out)) {
-            rowid_name <- rowid_display_name(names(out))
+            rowid_name <- utils::tail(make.unique(c(names(out), "rowid_predictor")), 1L)
             data.table::setnames(out, "rowid", rowid_name)
         }
         out[["rowid"]] <- .source

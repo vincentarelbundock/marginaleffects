@@ -90,94 +90,49 @@ resolve_jacobian_transform <- function(mfx) {
 }
 
 
-# Derivative of an elementwise `g`, and the step used at each estimate.
-#
-# The default step is local. It shrinks until two successive derivatives agree,
-# because it can otherwise leave the domain of a logarithm, or cross a pole or a
-# kink. It grows only when roundoff hides the derivative (e.g., next to a large
-# constant), and only while each derivative is within the roundoff error of the
-# previous one. A distant step therefore never overrides a local result.
-#
-# One-sided differences apply only where no central difference does, at the edge
-# of a domain. The derivative is missing when it cannot be established.
+# Start with a relative step so that small positive estimates stay in the
+# domain of log and sqrt. Compare successive central differences to detect
+# steps crossing a boundary. Increase the step only for cancellation.
 differentiate_elementwise <- function(g, estimate) {
     eps <- .Machine$double.eps
-    tolerance <- 1e-3
-    n <- length(estimate)
+    h <- initial <- eps^(1 / 3) * ifelse(estimate == 0, 1, abs(estimate))
     base <- g(estimate)
-    derivative <- rep(NA_real_, n)
-    default <- eps^(1 / 3) * pmax(abs(estimate), 1)
-    steps <- default
-    pending <- is.finite(estimate) & is.finite(base)
-    # An unknown comparison (e.g., outside of a domain) does not hold.
-    holds <- function(x) !is.na(x) & x
-
-    difference <- function(h, up, down) {
-        hi <- if (up) estimate + h else estimate
-        lo <- if (down) estimate - h else estimate
-        g_hi <- if (up) g(hi) else base
-        g_lo <- if (down) g(lo) else base
-        list(
-            d = (g_hi - g_lo) / (hi - lo),
-            error = 20 * eps * pmax(abs(g_hi), abs(g_lo)) / (hi - lo)
-        )
+    d <- rep(NA_real_, length(estimate))
+    pending <- is.finite(base) & is.finite(estimate)
+    slope <- function(step) {
+        hi <- estimate + step
+        lo <- estimate - step
+        upper <- g(hi)
+        lower <- g(lo)
+        # At a domain boundary the one-sided slope must also converge.
+        right <- !is.finite(lower)
+        left <- !is.finite(upper)
+        lower[right] <- base[right]
+        lo[right] <- estimate[right]
+        upper[left] <- base[left]
+        hi[left] <- estimate[left]
+        (upper - lower) / (hi - lo)
     }
 
-    for (side in list(c(TRUE, TRUE), c(TRUE, FALSE), c(FALSE, TRUE))) {
+    for (i in seq_len(12)) {
         if (!any(pending)) break
-        center <- bound <- rep(NA_real_, n)
-        used <- steps
-        local <- vanishing <- rep(FALSE, n)
-        # The second sequence of steps is for estimates smaller than the first.
-        ladders <- list(
-            list(h = default, size = 17),
-            list(h = 0.1 * abs(estimate), size = 8)
-        )
-        for (ladder in ladders) {
-            h <- ladder$h
-            a <- difference(h, side[1], side[2])
-            for (i in seq_len(ladder$size)) {
-                if (!any(pending & !local)) break
-                b <- difference(h / 10, side[1], side[2])
-                gap <- abs(a$d - b$d)
-                agree <- pending & !local & is.finite(gap) &
-                    holds(gap <= 1e-6 * pmax(abs(a$d), abs(b$d)) + b$error) &
-                    # Near a pole, values explode and roundoff hides everything.
-                    holds(b$error <= 20 * a$error)
-                # At a stationary point, differences vanish with the step.
-                vanishing <- vanishing | holds(abs(b$d) <= gap & gap + a$error <= 1e-8)
-                # The smaller step is better unless roundoff dominates it.
-                finer <- agree & holds(b$error < gap)
-                center <- ifelse(finer, b$d, ifelse(agree, a$d, center))
-                bound <- ifelse(finer, b$error, ifelse(agree, a$error, bound))
-                used <- ifelse(finer, h / 10, ifelse(agree, h, used))
-                local <- local | agree
-                h <- h / 10
-                a <- b
-            }
-        }
-
-        growing <- local & holds(bound > tolerance * abs(center))
-        for (i in seq_len(9)) {
-            if (!any(growing)) break
-            h <- ifelse(growing, 10 * used, 0)
-            new <- difference(h, side[1], side[2])
-            growing <- growing & holds(abs(new$d - center) <= bound & new$error < bound)
-            center[growing] <- new$d[growing]
-            bound[growing] <- new$error[growing]
-            used[growing] <- h[growing]
-            growing <- growing & holds(bound > tolerance * abs(center))
-        }
-
-        flat <- holds(center == 0 & bound <= 1e-3)
-        known <- local & (holds(bound <= tolerance * abs(center)) | flat)
-        derivative[known] <- center[known]
-        steps[known] <- used[known]
-        vanishing <- vanishing & pending & !local
-        derivative[vanishing] <- 0
-        pending <- pending & !(known | vanishing)
+        coarse <- slope(h)
+        fine <- slope(h / 10)
+        # Approximate rounding error in the coarser difference.
+        error <- eps * abs(base) / h
+        stable <- is.finite(coarse) & is.finite(fine) &
+            abs(coarse - fine) <= 1e-6 * abs(coarse) + 20 * error + 1e-10
+        flat <- coarse == 0 & fine == 0 & (h < initial | error <= 1e-3)
+        precise <- error <= 1e-4 * abs(coarse) | flat
+        done <- which(pending & stable & precise)
+        d[done] <- coarse[done]
+        pending[done] <- FALSE
+        grow <- which(pending & stable & !precise)
+        shrink <- which(pending & !stable)
+        h[grow] <- pmax(10 * h[grow], eps^(1 / 3))
+        h[shrink] <- h[shrink] / 10
     }
-    list(derivative = derivative, step = steps)
+    list(derivative = d, step = h)
 }
 
 
@@ -213,6 +168,10 @@ elementwise_derivative <- function(estimate, transform, elementwise = FALSE) {
     g <- function(x) {
         out <- tryCatch(suppressWarnings(as.numeric(transform(x))), error = function(e) NULL)
         if (length(out) != length(x)) rep(NA_real_, length(x)) else out
+    }
+    # The upper tail of plogis rounds to one even when its slope is nonzero.
+    if (identical(transform, stats::plogis)) {
+        return(list(derivative = stats::dlogis(estimate), diagonal = TRUE))
     }
     found <- differentiate_elementwise(g, estimate)
     d <- found$derivative

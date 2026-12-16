@@ -321,12 +321,11 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
         }
 
         est[g$out_idx] <- con
-        # A completed average of a single row has no influence of its own, but a
-        # unit-level comparison belongs to its row.
-        key <- g$fun_key %||% NA_character_
-        unit <- !is.na(key) && identical(comparison_registry[[key]]$reduction, "unit")
-        completed <- g$scalar && (length(g$idx) > 1L || (!unit && !is.null(plan$agg)))
-        if (!completed) {
+        if (!g$scalar || length(g$idx) == 1L) {
+            # A singleton average has no within-group variation. Its row
+            # affects the pooled weight only for weighted aggregation.
+            entry <- comparison_registry[[g$fun_key %||% NA_character_]]
+            if (g$scalar && !is.null(plan$agg) && !reweighted && !identical(entry$reduction, "unit")) next
             check_unconditional_row_local(g)
             est_rowid[g$out_idx] <- rowid[g$idx]
         } else {
@@ -342,9 +341,9 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
             )
             # In a weighted aggregation, a scalar counts for the total weight of
             # its rows. Record the share of each observation in that total.
-            if (reweighted && !is.null(g$wts) && sum(g$wts) != 0) {
-                if (is.null(shares)) shares <- matrix(0, nrow = n, ncol = plan$n_comp)
-                shares[, g$out_idx] <- rowsum_unconditional(g$wts / sum(g$wts), rowid[g$idx], n)
+            if (reweighted && !is.null(g$wts)) {
+                if (is.null(shares)) shares <- vector("list", plan$n_comp)
+                shares[[g$out_idx]] <- list(row = rowid[g$idx], weight = g$wts)
             }
         }
     }
@@ -355,7 +354,7 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
         est <- est[keep]
         est_rowid <- est_rowid[keep]
         if (!is.null(phi)) phi <- phi[, keep, drop = FALSE]
-        if (!is.null(shares)) shares <- shares[, keep, drop = FALSE]
+        if (!is.null(shares)) shares <- shares[keep]
     }
     list(estimate = est, rowid = est_rowid, phi = phi, shares = shares)
 }
@@ -543,17 +542,21 @@ get_unconditional_aggregate_phi <- function(
             if (!is.null(base_phi)) {
                 out[, col] <- as.vector(base_phi[, idx, drop = FALSE] %*% (w / total))
             }
-            if (!is.null(shares)) {
-                gap <- w / total * (base_est[idx] - sum(base_est[idx] * w) / total)
-                out[, col] <- out[, col] + n * as.vector(shares[, idx, drop = FALSE] %*% gap)
-            }
 
-            # Direct empirical-distribution contribution of this average.
+            # Expand each pooled weight into its original case weights.
+            # A unit-level estimate already has a single source row.
             rid <- rowid[idx]
+            e <- base_est[idx]
+            theta <- sum(e * w) / total
+            if (!is.null(shares)) {
+                groups <- shares[idx]
+                rows <- lapply(groups, `[[`, "row")
+                rid <- c(rid, unlist(rows))
+                w <- c(w, unlist(lapply(groups, `[[`, "weight")))
+                e <- c(e, rep(e, lengths(rows)))
+            }
             direct <- !is.na(rid)
             if (any(direct)) {
-                e <- base_est[idx]
-                theta <- sum(e * w) / total
                 contrib <- n * w[direct] / total * (e[direct] - theta)
                 out[, col] <- out[, col] + rowsum_unconditional(contrib, rid[direct], n)
             }

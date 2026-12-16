@@ -90,3 +90,11 @@ pole <- .Machine$double.eps^(1 / 3) / 10
 expect_equal(derivative(function(x) 1 / x, pole) * pole^2, -1, tolerance = 1e-6)
 expect_equal(derivative(function(x) pmin(pmax(x, 0), 1), c(-3, 0.5, 4)), c(0, 1, 0))
 expect_equal(suppressWarnings(derivative(sqrt, c(0, 1))), c(NA, 0.5), tolerance = 1e-6)
+
+# A saturated logistic prediction must not disable inference for other rows.
+d <- data.frame(x = 1:10, y = 1:10 + sin(1:10))
+m <- lm(y ~ x, d)
+nd <- data.frame(x = c(1, 30))
+p <- predictions(m, newdata = nd)
+q <- predictions(m, newdata = nd, transform = plogis)
+expect_equivalent(sqrt(diag(vcov(q))) / dlogis(p$estimate), p$std.error)

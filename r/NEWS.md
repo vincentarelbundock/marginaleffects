@@ -28,7 +28,7 @@ Performance:
 
 Bug fixes:
 
-* Reusing the result of `predictions()` as `newdata` returned wrong estimates when the model had a predictor called `rowid`: the generated identifier replaced the predictor. A converted result which lost its attributes (e.g., with `data.frame()`) now raises an error in that case.
+* Reusing the result of `predictions()` as `newdata` returned wrong estimates when the model had a predictor called `rowid`: the generated identifier replaced the predictor. Pass the result directly or use `as.data.frame()`. After `data.frame()` strips the alias record, column names are taken literally.
 * `vcov()` and post-hoc `hypotheses()` were wrong after a `transform` such as `log` when the estimates were very small (about 1e-5 or less), or next to a very large constant. The step of the numerical derivative now adapts to each estimate, also with `vcov = "unconditional"`.
 * `vcov = "unconditional"` accounts for the sampling variation of group weights when a `by` data frame pools weighted averages, such as `"liftavg"` with `wts`. The contribution of averages over a single observation was also wrong.
 * Standalone counterfactual grids retain the original rows for unconditional standard errors, including when a subset of predictors uniquely identifies those rows. Issue #1804.

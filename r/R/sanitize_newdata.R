@@ -177,10 +177,17 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     # setDT() below must not modify the caller's object.
     newdata <- data.table::copy(newdata)
 
-    newdata <- restore_rowid(
-        newdata,
-        used = "rowid" %in% c(mfx@variable_names_predictors, by_vars, if (is.character(wts)) wts)
-    )
+    # Restore the predictor displaced by the generated observation ID.
+    alias <- attr(newdata, "marginaleffects_rowid_name")
+    if (!is.null(alias)) {
+        attr(newdata, "marginaleffects_rowid_name") <- NULL
+        if (alias %in% names(newdata)) {
+            newdata[["rowid"]] <- newdata[[alias]]
+            newdata[[alias]] <- NULL
+        } else if ("rowid" %in% c(mfx@variable_names_predictors, by_vars, if (is.character(wts)) wts)) {
+            stop_sprintf("The original `rowid` column (`%s`) is missing from `newdata`.", alias)
+        }
+    }
 
     # Add weights column if needed
     newdata <- add_wts_column(wts, newdata, model)
@@ -216,37 +223,6 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     }
 
     return(newdata)
-}
-
-
-# Name under which results display an input column called `rowid`.
-rowid_display_name <- function(columns) {
-    utils::tail(make.unique(c(columns, "rowid_predictor")), 1L)
-}
-
-
-# Undo the renaming of `rowid` in a result which is reused as `newdata`. The
-# result records the new name. Without a record, the generated `rowid` of a
-# converted result cannot be told apart from an ordinary column, which matters
-# if `rowid` is used in the computation.
-restore_rowid <- function(newdata, used) {
-    alias <- attr(newdata, "marginaleffects_rowid_name")
-    attr(newdata, "marginaleffects_rowid_name") <- NULL
-    cols <- colnames(newdata)
-    if (isTRUE(alias %in% cols)) {
-        newdata[["rowid"]] <- newdata[[alias]]
-        newdata[[alias]] <- NULL
-    } else if (
-        used && all(c("rowid", "estimate") %in% cols) &&
-            any(grepl("^rowid_predictor(\\.[0-9]+)?$", cols))
-    ) {
-        stop_sprintf(paste(
-            "`newdata` looks like a converted `marginaleffects` result, whose `rowid`",
-            "column may hold row numbers instead of the original variable. Supply the",
-            "result itself, or remove the `estimate` column if `rowid` is correct."
-        ))
-    }
-    newdata
 }
 
 

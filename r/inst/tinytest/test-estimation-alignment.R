@@ -194,9 +194,14 @@ for (nd in list(p, as.data.frame(p))) {
 
 expect_equal(predictions(m, newdata = p[5:9, ])$estimate, p$estimate[5:9])
 
-# Without the record, a converted result is ambiguous if the model uses `rowid`.
-lost <- data.frame(p)
-expect_error(predictions(m, newdata = lost), pattern = "looks like a converted")
+# Never substitute generated identifiers for a missing predictor.
+partial <- as.data.frame(p)
+partial$rowid_predictor <- NULL
+expect_error(predictions(m, newdata = partial), pattern = "original .*rowid.* missing")
+
+# Plain data frames carry no alias record. Respect their literal column names.
+plain <- transform(d, estimate = 1, rowid_predictor = 999)
+expect_equal(predictions(m, newdata = plain)$estimate, p$estimate)
 k <- lm(y ~ z, data = d)
 expect_equal(
     predictions(k, newdata = data.frame(predictions(k, newdata = d)))$estimate,

@@ -82,3 +82,7 @@ for (vcov in list(TRUE, vcovUnconditional())) {
     v <- vcov(avg_predictions(k, vcov = vcov))[1]
     expect_equivalent(vcov(p)[1] / 1e300, v * 1e20, tolerance = 1e-6)
 }
+
+# Finite one-sided slopes at domain boundaries.
+expect_equal(derivative(function(x) ifelse(x < 0, NA_real_, x), 0), 1)
+expect_equal(derivative(function(x) ifelse(x > 0, NA_real_, 2 * x), 0), 2)
