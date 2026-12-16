@@ -48,12 +48,12 @@ model_has_effective_offset <- function(model) {
 }
 
 
-# Keep the dense adapter for subclasses, aliased fits and transformations
-# which can depend on the whole grid (so a row probe would be invalid).
+# Keep the dense adapter for subclasses and aliased fits. Transformed terms
+# are allowed: one which depends on the whole grid, such as I(x - mean(x)),
+# fails the row probe in try_xtx_design() and also uses the dense adapter.
 xtx_supported <- function(model) {
     (identical(class(model), "lm") || identical(class(model), c("glm", "lm"))) &&
         !anyNA(model$coefficients) &&
-        all(vapply(as.list(attr(stats::terms(model), "variables"))[-1L], is.symbol, logical(1))) &&
         requireNamespace("XtX", quietly = TRUE) &&
         all(c("design_matrix", "design_finite", "design_statistic", "quadratic_diagonal") %in% getNamespaceExports("XtX"))
 }
@@ -72,6 +72,24 @@ try_xtx_design <- function(model, nd) {
         probe <- as.matrix(X[rows, , drop = FALSE])
         if (identical(colnames(ref), colnames(X)) &&
             identical(dim(ref), dim(probe)) && isTRUE(all(ref == probe))) X
+    }, error = function(e) NULL)
+}
+
+
+# Counterfactual design: share every variable of `base` except `column`.
+# Only for models whose terms are plain variables. NULL requests the dense adapter.
+replace_xtx_variable <- function(base, column, value) {
+    if (!column %in% all.vars(stats::terms(base))) return(base)
+    tryCatch({
+        old <- eval(bquote(with(base, .(as.name(column)))))
+        if (is.factor(old)) {
+            value <- factor(as.character(value), levels = levels(old), ordered = is.ordered(old))
+            if (anyNA(value)) return(NULL)
+        } else if (!is.numeric(old) || !(is.numeric(value) || is.logical(value)) || !all(is.finite(value))) {
+            return(NULL)
+        }
+        # Splice the values: a predictor can have the name of a local variable.
+        eval(bquote(within(base, .(as.name(column)) <- .(value))))
     }, error = function(e) NULL)
 }
 

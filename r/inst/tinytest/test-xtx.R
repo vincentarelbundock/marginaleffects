@@ -43,8 +43,17 @@ compare_xtx(slopes(g, variables = "hp"))
 compare_xtx(avg_slopes(g, by = "cyl"))
 compare_xtx(predictions(fit, newdata = d[1:10, ]))
 
-transformed <- lm(mpg ~ poly(hp, 2) + cyl, d)
-expect_false(marginaleffects:::xtx_supported(transformed))
+# Transformed terms match the dense path. Terms which depend on the whole
+# grid fail the row probe and are not structured.
+transformed <- lm(mpg ~ poly(hp, 2) * cyl + log(wt) + I(drat^2) + factor(gear), d)
+p <- compare_xtx(predictions(transformed))
+expect_true(inherits(attr(p, "marginaleffects")@jacobian, "xtx_matrix"))
+compare_xtx(avg_comparisons(transformed))
+compare_xtx(avg_slopes(transformed, variables = "hp", by = "cyl"))
+centered <- lm(mpg ~ I(hp - mean(hp)) + cyl, d)
+p <- compare_xtx(predictions(centered, newdata = d[1:25, ]))
+expect_true(is.matrix(attr(p, "marginaleffects")@jacobian))
+compare_xtx(avg_comparisons(centered))
 aliased <- lm(mpg ~ hp + wt + copy, transform(d, copy = hp))
 expect_false(marginaleffects:::xtx_supported(aliased))
 
@@ -67,3 +76,51 @@ for (rows in list(c(4L, 2L, 7L), c(4L, 4L, 7L))) {
         design, list(n = 12L), rows, cols, vals)
     expect_equal(actual, expected)
 }
+
+# Average comparisons must use the structured design: the dense adapter only
+# builds the small probe which validates it, never a matrix for all the data.
+set.seed(48103)
+n <- 300
+big <- data.frame(
+    x = rnorm(n), value = rnorm(n), trt = rbinom(n, 1, 0.5), lgl = rnorm(n) > 0,
+    chr = sample(c("a", "b", "c"), n, TRUE), w = runif(n, 1, 2),
+    ord = factor(sample(1:3, n, TRUE), ordered = TRUE),
+    fac = factor(sample(letters[1:4], n, TRUE)))
+big$y <- rbinom(n, 1, plogis(big$x / 2 + big$trt / 3))
+mod <- glm(y ~ trt * fac + x + value + lgl + chr + ord, data = big, family = binomial())
+
+dense_rows <- function(expr) {
+    old <- options(marginaleffects_xtx = TRUE)
+    rows <- new.env()
+    rows$n <- integer()
+    options(marginaleffects_test_rows = rows)
+    ns <- asNamespace("marginaleffects")
+    suppressMessages(trace("get_model_matrix", where = ns, print = FALSE, tracer = quote({
+        rows <- getOption("marginaleffects_test_rows")
+        rows$n <- c(rows$n, nrow(newdata))
+    })))
+    on.exit({
+        suppressMessages(untrace("get_model_matrix", where = ns))
+        options(marginaleffects_test_rows = NULL)
+        options(old)
+    })
+    force(expr)
+    rows$n
+}
+for (rows in list(
+    dense_rows(avg_comparisons(mod)),
+    dense_rows(avg_comparisons(mod, variables = "trt", by = "fac")),
+    dense_rows(avg_slopes(mod, variables = "x")))) {
+    expect_true(length(rows) > 0)
+    expect_true(all(rows <= 20))
+}
+
+# Every predictor type, including a predictor named `value`, grouped
+# contractions, weights, ratios and subsets.
+compare_xtx(avg_comparisons(mod))
+compare_xtx(avg_comparisons(mod, variables = "value"))
+compare_xtx(avg_comparisons(mod, variables = list(fac = "pairwise", ord = "sequential")))
+compare_xtx(avg_comparisons(mod, variables = "trt", by = "fac", wts = "w"))
+compare_xtx(avg_comparisons(mod, variables = "trt", by = "chr", comparison = "lnratioavg"))
+compare_xtx(avg_slopes(mod, by = "fac"))
+compare_xtx(avg_comparisons(mod, variables = "trt", newdata = subset(big, fac %in% c("a", "b")), by = "fac"))
