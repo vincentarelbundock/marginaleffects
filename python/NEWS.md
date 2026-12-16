@@ -2,6 +2,8 @@
 
 Breaking changes:
 
+* `avg_predictions(variables=...)` now returns an average for each combination of focal values by default. An explicit grouping variable in `by` overrides this default. Issue #1804.
+
 The `hypothesis` argument now behaves like the R package, as checked by a new
 R-reference test covering each kind of hypothesis. The one deliberate
 difference is that positional indices stay 0-based in Python (`b0` is the
@@ -44,6 +46,8 @@ New features:
 
 Bug fixes:
 
+* Counterfactual grids retain the observed rows used for unconditional standard errors. Subset the data before calling `datagrid()` and pass its result directly, since Polars operations can discard this information. Issue #1804.
+* A `by` data frame can pool several contrasts under one label. Lift labels now identify both values, for example `lift(6, 4)`. Issue #1804.
 * `vcov=vcovUnconditional()`: fixes from a code review (#1803). Average slopes
   and elasticities with unequal `wts` use their exact influence function; the
   delete-one approximation used before was wrong with unequal weights. A

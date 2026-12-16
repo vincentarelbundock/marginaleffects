@@ -588,6 +588,12 @@ hypothesis_compile_formula <- function(hypothesis, cmp_skeleton, by = NULL, newd
             template <- cbind(hl, template[, "estimate"])
         }
     }
+    # A grouping key named df must not supply inferential degrees of freedom.
+    if ("df" %in% group) {
+        alias <- utils::tail(make.unique(c(names(template), "df_group")), 1L)
+        data.table::setnames(template, "df", alias)
+        group[group == "df"] <- alias
+    }
     attr(template, "hypothesis_function_by") <- group
 
     apply_closure <- function(est) {

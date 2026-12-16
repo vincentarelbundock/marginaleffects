@@ -237,6 +237,13 @@ microbenchmark(
 options(marginaleffects_analytic_jacobian = TRUE)
 ```
 
+For `lm()`, `glm()`, `MASS::glm.nb()`, and `survey::svyglm()` models,
+`avg_comparisons()` and `avg_slopes()` also process one contrast at a time,
+which reduces memory use in large datasets with many contrasts. This applies to
+formulas without transformed predictors or offsets. The results are the same as
+those of the standard evaluator, which you can request for validation or
+debugging with `options(marginaleffects_aggregate = FALSE)`.
+
 ### Solution C: Parallel processing
 
 For models and calls which are not eligible for the analytic path, another option is to compute standard errors in parallel. 

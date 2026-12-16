@@ -142,7 +142,7 @@ comparison_metadata <- function(out, original, newdata, by, grid_vars, setup, ro
     available <- setdiff(names(original), names(out))
     labels <- if (isTRUE(setup$cross)) paste0("contrast_", names(setup$variables)) else "contrast"
     working_cols <- intersect(c(
-        "rowidcf", "term", "group", "type", "comparison_idx",
+        "rowidcf", "term", "group",
         labels,
         row_metadata_columns(by, original, grid_vars)
     ), available)
@@ -165,11 +165,14 @@ comparison_metadata <- function(out, original, newdata, by, grid_vars, setup, ro
 record_contrast_rows <- function(out, plan, newdata, by, grid_vars, draws, rows) {
     variables <- plan$setup$variables
     original <- plan$predict_args$original
+    # Only adapter output can supply implicit strata named type or
+    # comparison_idx. Predictors with these names follow the requested by.
+    strata <- intersect(names(out), c("type", "comparison_idx"))
     metadata <- comparison_metadata(out, original, newdata, by, grid_vars, plan$setup, rows)
     out <- metadata$out
 
-    idx <- intersect(names(out), c(metadata$labels, "group", "term", "type", "comparison_idx"))
-    implicit_by <- setdiff(idx, c("type", "comparison_idx"))
+    idx <- intersect(names(out), c(metadata$labels, "group", "term", strata))
+    implicit_by <- setdiff(idx, strata)
     if (is.data.frame(by)) {
         keys <- map_by_rows(out, by)
         # Mapped predictors replace their source keys before averaging inputs.
