@@ -177,7 +177,10 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     # setDT() below must not modify the caller's object.
     newdata <- data.table::copy(newdata)
 
-    newdata <- restore_rowid(newdata, modeldata)
+    newdata <- restore_rowid(
+        newdata,
+        used = "rowid" %in% c(mfx@variable_names_predictors, by_vars, if (is.character(wts)) wts)
+    )
 
     # Add weights column if needed
     newdata <- add_wts_column(wts, newdata, model)
@@ -222,24 +225,27 @@ rowid_display_name <- function(columns) {
 }
 
 
-# Undo the renaming of `rowid` in a result which is reused as `newdata`. Only a
-# result has an `estimate` column next to the generated `rowid`. In other data,
-# columns called `rowid` and `rowid_predictor` are what they seem.
-restore_rowid <- function(newdata, modeldata) {
+# Undo the renaming of `rowid` in a result which is reused as `newdata`. The
+# result records the new name. Without a record, the generated `rowid` of a
+# converted result cannot be told apart from an ordinary column, which matters
+# if `rowid` is used in the computation.
+restore_rowid <- function(newdata, used) {
+    alias <- attr(newdata, "marginaleffects_rowid_name")
+    attr(newdata, "marginaleffects_rowid_name") <- NULL
     cols <- colnames(newdata)
-    if (!"rowid" %in% colnames(modeldata) || "estimate" %in% colnames(modeldata) ||
-        !all(c("rowid", "estimate", "rowid_predictor") %in% cols)) {
-        return(newdata)
+    if (isTRUE(alias %in% cols)) {
+        newdata[["rowid"]] <- newdata[[alias]]
+        newdata[[alias]] <- NULL
+    } else if (
+        used && all(c("rowid", "estimate") %in% cols) &&
+            any(grepl("^rowid_predictor(\\.[0-9]+)?$", cols))
+    ) {
+        stop_sprintf(paste(
+            "`newdata` looks like a converted `marginaleffects` result, whose `rowid`",
+            "column may hold row numbers instead of the original variable. Supply the",
+            "result itself, or remove the `estimate` column if `rowid` is correct."
+        ))
     }
-    # The renamed column is the last of the series: the others were inputs.
-    alias <- "rowid_predictor"
-    i <- 1
-    while (sprintf("rowid_predictor.%s", i) %in% cols) {
-        alias <- sprintf("rowid_predictor.%s", i)
-        i <- i + 1
-    }
-    newdata[["rowid"]] <- newdata[[alias]]
-    newdata[[alias]] <- NULL
     newdata
 }
 

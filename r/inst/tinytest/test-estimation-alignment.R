@@ -185,12 +185,22 @@ d <- data.frame(rowid = sample(40) * 3 + 100, z = rnorm(40))
 d$y <- d$rowid * 0.1 + d$z + rnorm(40)
 m <- lm(y ~ rowid + z, data = d)
 p <- predictions(m)
-for (nd in list(p, data.frame(p))) {
+for (nd in list(p, as.data.frame(p))) {
     q <- predictions(m, newdata = nd)
     expect_equal(q$estimate, p$estimate)
     expect_equal(q$rowid_predictor, d$rowid)
     expect_equivalent(vcov(q), vcov(p))
 }
+
+expect_equal(predictions(m, newdata = p[5:9, ])$estimate, p$estimate[5:9])
+
+# Without the record, a converted result is ambiguous if the model uses `rowid`.
+lost <- data.frame(p)
+expect_error(predictions(m, newdata = lost), pattern = "looks like a converted")
+k <- lm(y ~ z, data = d)
+expect_equal(
+    predictions(k, newdata = data.frame(predictions(k, newdata = d)))$estimate,
+    predictions(k)$estimate)
 
 # Weights called `rowid` are restored too.
 expect_equal(
@@ -201,6 +211,13 @@ expect_equal(
 p <- predictions(m, newdata = transform(d, rowid_predictor = 1))
 expect_equal(p$rowid_predictor.1, d$rowid)
 expect_equal(predictions(m, newdata = p)$estimate, p$estimate)
+
+# The new name fills a gap, so it is not the last of the series.
+p <- predictions(m, newdata = transform(d, rowid_predictor.1 = 1))
+expect_equal(p$rowid_predictor, d$rowid)
+q <- predictions(m, newdata = p)
+expect_equal(q$estimate, p$estimate)
+expect_equal(q$rowid_predictor.1, rep(1, 40))
 
 # In ordinary data, both columns are what they seem.
 nd <- data.frame(rowid = 10, z = 0)

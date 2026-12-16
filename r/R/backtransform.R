@@ -92,21 +92,25 @@ resolve_jacobian_transform <- function(mfx) {
 
 # Derivative of an elementwise `g`, and the step used at each estimate.
 #
-# No single step suits every function: a large one leaves the domain of a
-# logarithm or crosses the pole of a reciprocal when estimates are tiny, and a
-# small one is lost to roundoff next to a large constant. Steps on two ladders,
-# one absolute and one proportional to the estimate, are therefore compared to
-# the next smaller step. The derivative with the smallest relative error is
-# kept, if that error is small. One-sided differences apply only where no
-# central difference does, at the edge of a domain.
+# The default step is local. It shrinks until two successive derivatives agree,
+# because it can otherwise leave the domain of a logarithm, or cross a pole or a
+# kink. It grows only when roundoff hides the derivative (e.g., next to a large
+# constant), and only while each derivative is within the roundoff error of the
+# previous one. A distant step therefore never overrides a local result.
+#
+# One-sided differences apply only where no central difference does, at the edge
+# of a domain. The derivative is missing when it cannot be established.
 differentiate_elementwise <- function(g, estimate) {
     eps <- .Machine$double.eps
+    tolerance <- 1e-3
     n <- length(estimate)
     base <- g(estimate)
-    magnitude <- pmax(abs(estimate), 1)
     derivative <- rep(NA_real_, n)
-    steps <- eps^(1 / 3) * magnitude
+    default <- eps^(1 / 3) * pmax(abs(estimate), 1)
+    steps <- default
     pending <- is.finite(estimate) & is.finite(base)
+    # An unknown comparison (e.g., outside of a domain) does not hold.
+    holds <- function(x) !is.na(x) & x
 
     difference <- function(h, up, down) {
         hi <- if (up) estimate + h else estimate
@@ -115,46 +119,63 @@ differentiate_elementwise <- function(g, estimate) {
         g_lo <- if (down) g(lo) else base
         list(
             d = (g_hi - g_lo) / (hi - lo),
-            round = 20 * eps * pmax(abs(g_hi), abs(g_lo)) / (hi - lo)
+            error = 20 * eps * pmax(abs(g_hi), abs(g_lo)) / (hi - lo)
         )
     }
 
-    ladders <- list(
-        list(unit = magnitude, powers = 3:-13),
-        list(unit = abs(estimate), powers = -1:-8)
-    )
     for (side in list(c(TRUE, TRUE), c(TRUE, FALSE), c(FALSE, TRUE))) {
         if (!any(pending)) break
-        best <- rep(Inf, n)
-        found <- derivative
+        center <- bound <- rep(NA_real_, n)
         used <- steps
-        zero <- rep(FALSE, n)
+        local <- vanishing <- rep(FALSE, n)
+        # The second sequence of steps is for estimates smaller than the first.
+        ladders <- list(
+            list(h = default, size = 17),
+            list(h = 0.1 * abs(estimate), size = 8)
+        )
         for (ladder in ladders) {
-            previous <- NULL
-            for (power in ladder$powers) {
-                h <- ladder$unit * 10^power
-                current <- difference(h, side[1], side[2])
-                if (!is.null(previous)) {
-                    error <- abs(previous$d - current$d) + previous$round
-                    relative <- error / abs(previous$d)
-                    better <- which(is.finite(current$d) & relative < best)
-                    best[better] <- relative[better]
-                    found[better] <- previous$d[better]
-                    used[better] <- 10 * h[better]
-                    # Differences which vanish with the step.
-                    if (power < 0) {
-                        zero[which(abs(current$d) <= error & error <= 1e-8)] <- TRUE
-                    }
-                }
-                previous <- current
+            h <- ladder$h
+            a <- difference(h, side[1], side[2])
+            for (i in seq_len(ladder$size)) {
+                if (!any(pending & !local)) break
+                b <- difference(h / 10, side[1], side[2])
+                gap <- abs(a$d - b$d)
+                agree <- pending & !local & is.finite(gap) &
+                    holds(gap <= 1e-6 * pmax(abs(a$d), abs(b$d)) + b$error) &
+                    # Near a pole, values explode and roundoff hides everything.
+                    holds(b$error <= 20 * a$error)
+                # At a stationary point, differences vanish with the step.
+                vanishing <- vanishing | holds(abs(b$d) <= gap & gap + a$error <= 1e-8)
+                # The smaller step is better unless roundoff dominates it.
+                finer <- agree & holds(b$error < gap)
+                center <- ifelse(finer, b$d, ifelse(agree, a$d, center))
+                bound <- ifelse(finer, b$error, ifelse(agree, a$error, bound))
+                used <- ifelse(finer, h / 10, ifelse(agree, h, used))
+                local <- local | agree
+                h <- h / 10
+                a <- b
             }
         }
-        ok <- pending & best <= 1e-3
-        derivative[ok] <- found[ok]
-        steps[ok] <- used[ok]
-        flat <- pending & !ok & zero
-        derivative[flat] <- 0
-        pending <- pending & !ok & !flat
+
+        growing <- local & holds(bound > tolerance * abs(center))
+        for (i in seq_len(9)) {
+            if (!any(growing)) break
+            h <- ifelse(growing, 10 * used, 0)
+            new <- difference(h, side[1], side[2])
+            growing <- growing & holds(abs(new$d - center) <= bound & new$error < bound)
+            center[growing] <- new$d[growing]
+            bound[growing] <- new$error[growing]
+            used[growing] <- h[growing]
+            growing <- growing & holds(bound > tolerance * abs(center))
+        }
+
+        flat <- holds(center == 0 & bound <= 1e-3)
+        known <- local & (holds(bound <= tolerance * abs(center)) | flat)
+        derivative[known] <- center[known]
+        steps[known] <- used[known]
+        vanishing <- vanishing & pending & !local
+        derivative[vanishing] <- 0
+        pending <- pending & !(known | vanishing)
     }
     list(derivative = derivative, step = steps)
 }

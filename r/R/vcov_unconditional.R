@@ -990,7 +990,8 @@ update_unconditional_vcov_transform <- function(mfx, estimate, transform, elemen
     found <- elementwise_derivative(estimate, transform, elementwise)
     if (found$diagonal) {
         if (is.null(found$problem)) {
-            mfx@vcov_model[] <- V * outer(found$derivative, found$derivative)
+            # One side at a time: the product of two derivatives can overflow.
+            mfx@vcov_model[] <- t(t(V * found$derivative) * found$derivative)
             mfx@jacobian <- diag(nrow(V))
         } else {
             mfx@inference_unavailable <- found$problem

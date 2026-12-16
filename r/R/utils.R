@@ -55,6 +55,7 @@ finalize_estimates <- function(
     pre_transform = NULL,
     ...,
     .source = NULL, .plan = NULL, .unconditional = FALSE) {
+    rowid_name <- NULL
     transforms <- list(pre_transform, transform)
     mfx <- simulation_replay_store(
         mfx,
@@ -70,7 +71,8 @@ finalize_estimates <- function(
     # Only the public result needs a generated observation identifier.
     if (!is.null(.source)) {
         if ("rowid" %in% names(out)) {
-            data.table::setnames(out, "rowid", rowid_display_name(names(out)))
+            rowid_name <- rowid_display_name(names(out))
+            data.table::setnames(out, "rowid", rowid_name)
         }
         out[["rowid"]] <- .source
     }
@@ -117,6 +119,7 @@ finalize_estimates <- function(
         out <- drop_trivial_group(out)
     }
     out <- set_row_keys(out, .source)
+    attr(out, "marginaleffects_rowid_name") <- rowid_name
 
     return(out)
 }
