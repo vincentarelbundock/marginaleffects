@@ -1712,22 +1712,28 @@ expect_error(avg_comparisons(m, variables = "wt", comparison = function(hi, lo) 
 m <- lm(mpg ~ cyl + I(cyl^2), mtcars)
 i <- c(18, 19, 20, 5, 7, 12)
 expect_error(avg_slopes(m, newdata = mtcars[i, c("cyl", "am")], variables = "cyl", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
-# counterfactual grids built from user data (not the model data) are never
-# matched by value
+# Standalone grids keep their original rows until the model is available.
+
 m <- lm(mpg ~ wt * am + I(wt^2), mtcars)
 nd_full <- datagrid(newdata = mtcars[28:30, ], grid_type = "counterfactual", am = 0:1)
 nd_sub <- datagrid(newdata = mtcars[28:30, c("wt", "am")], grid_type = "counterfactual", am = 0:1)
-expect_error(avg_slopes(m, variables = "wt", newdata = nd_full, by = "am", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
-expect_error(avg_slopes(m, variables = "wt", newdata = nd_sub, by = "am", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+grid_se <- function(m, nd, variable, by) {
+    avg_slopes(m, variables = variable, newdata = nd, by = by, vcov = vcovUnconditional("HC0"))$std.error
+}
+ref <- datagrid(model = m, newdata = mtcars[28:30, ], grid_type = "counterfactual", am = 0:1)
+expect_equal(grid_se(m, nd_full, "wt", "am"), grid_se(m, ref, "wt", "am"))
+expect_equal(grid_se(m, nd_sub, "wt", "am"), grid_se(m, ref, "wt", "am"))
 m <- lm(mpg ~ wt * vs + I(wt^2) + am, mtcars)
 nd <- datagrid(newdata = mtcars[28:30, c("wt", "vs", "am")], grid_type = "counterfactual", vs = 0:1)
-expect_error(avg_slopes(m, variables = "wt", newdata = nd, by = "vs", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+ref <- datagrid(model = m, newdata = mtcars[28:30, ], grid_type = "counterfactual", vs = 0:1)
+expect_equal(grid_se(m, nd, "wt", "vs"), grid_se(m, ref, "wt", "vs"))
 # duplicated focal values on a grid are not evidence of a counterfactual overwrite
 m <- lm(mpg ~ cyl * vs + I(cyl^2) + am, mtcars)
 nd <- datagrid(newdata = mtcars[28:30, c("cyl", "vs", "am")], grid_type = "counterfactual", vs = 0:1)
 expect_error(avg_slopes(m, variables = "cyl", newdata = nd, by = "vs", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
 nd <- datagrid(newdata = mtcars[28:30, ], grid_type = "counterfactual", vs = 0:1)
-expect_error(avg_slopes(m, variables = "cyl", newdata = nd, by = "vs", vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+ref <- datagrid(model = m, newdata = mtcars[28:30, ], grid_type = "counterfactual", vs = 0:1)
+expect_equal(grid_se(m, nd, "cyl", "vs"), grid_se(m, ref, "cyl", "vs"))
 # genuine counterfactual ids are not overridden by value matching
 d <- expand.grid(treat = 0:1, age = 20:29)
 set.seed(1)
@@ -1755,11 +1761,11 @@ a <- avg_predictions(m, variables = list(treat = 0), newdata = d[i, ], vcov = vc
 b <- avg_predictions(m, variables = list(treat = 0), newdata = d[i, 1:2], vcov = vcovUnconditional("HC0"))
 expect_equal(a$std.error, 0.744181, tolerance = 1e-6)
 expect_equal(b$std.error, a$std.error)
-# user-built counterfactual grids over a subset are not matched by value
+# Standalone grids resolve observed treatment before it is overwritten.
 nd <- datagrid(newdata = d[i, 1:2], treat = 0, grid_type = "counterfactual")
-expect_error(avg_predictions(m, newdata = nd, vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+expect_equal(avg_predictions(m, newdata = nd, vcov = vcovUnconditional("HC0"))$std.error, a$std.error)
 nd <- datagrid(newdata = d[i, ], treat = 0, grid_type = "counterfactual")
-expect_error(avg_predictions(m, newdata = nd, vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+expect_equal(avg_predictions(m, newdata = nd, vcov = vcovUnconditional("HC0"))$std.error, a$std.error)
 # repeated observed covariates: unresolvable rows error before expansion
 d <- expand.grid(rep = 1:2, age = 20:29, treat = 0:1)
 set.seed(1)
@@ -1809,7 +1815,8 @@ d <- expand.grid(age = 20:29, treat = 0:1)
 d$y <- c(0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1)
 m <- lm(y ~ treat * age, d)
 nd <- datagrid(newdata = d[11:20, ], treat = 0, grid_type = "counterfactual")
-expect_error(avg_predictions(m, newdata = nd, vcov = vcovUnconditional("HC0")), pattern = "original model-data rows")
+ref <- avg_predictions(m, newdata = d[11:20, ], variables = list(treat = 0), vcov = vcovUnconditional("HC0"))
+expect_equal(avg_predictions(m, newdata = nd, vcov = vcovUnconditional("HC0"))$std.error, ref$std.error)
 # counterfactual grids built from the model data are trusted
 nd <- datagrid(model = m, treat = 0:1, grid_type = "counterfactual")
 a <- avg_predictions(m, newdata = nd, by = "treat", vcov = vcovUnconditional("HC0"))
@@ -1841,7 +1848,7 @@ b <- avg_predictions(m, newdata = d[11:15, ], variables = list(site = 0, treat =
 expect_equal(a$std.error, c(0.1232052, 0.2042907), tolerance = 1e-6)
 expect_equal(b$std.error, a$std.error)
 nd <- datagrid(newdata = d[11:15, ], site = 0, grid_type = "counterfactual")
-expect_error(avg_predictions(m, newdata = nd, variables = list(treat = 0:1), by = "treat", vcov = vcovUnconditional("HC0")), pattern = "unique row")
+expect_equal(avg_predictions(m, newdata = nd, variables = list(treat = 0:1), by = "treat", vcov = vcovUnconditional("HC0"))$std.error, a$std.error)
 # grid provenance: lost metadata and a different model data order
 nd <- datagrid(model = m, site = 0, grid_type = "counterfactual")
 expect_equal(avg_predictions(m, newdata = nd[11:15, ], vcov = vcovUnconditional("HC0"))$std.error, 0.1485237, tolerance = 1e-6)
@@ -2050,9 +2057,9 @@ expect_equal(g$rowidcf, rep(1:5, 2))
 expect_equal(avg_predictions(m, newdata = g, by = "hp", vcov = v)$std.error, ref$std.error)
 ref <- avg_predictions(m, newdata = s[3:5, ], variables = list(hp = c(100, 200)), vcov = v)
 expect_equal(avg_predictions(m, newdata = g[g$rowidcf > 2, ], by = "hp", vcov = v)$std.error, ref$std.error)
-# a grid built without the model is not matched by value: the error says what to do
+# Without the stored source rows, assigned counterfactual values cannot identify observations.
 g <- datagrid(newdata = mtcars, hp = c(100, 200), grid_type = "counterfactual")
-expect_error(avg_predictions(m, newdata = g, by = "hp", vcov = v), pattern = "datagrid\\(model")
+expect_error(avg_predictions(m, newdata = g[, names(g)], by = "hp", vcov = v), pattern = "datagrid\\(model")
 if (requireNamespace("fwb", quietly = TRUE) && packageVersion("fwb") > "0.5.0") {
     set.seed(1)
     a <- inferences(

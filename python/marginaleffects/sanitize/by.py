@@ -13,6 +13,23 @@ def by_frame_keys(by) -> list[str]:
     return [x for x in by.columns if x != "by"]
 
 
+def by_maps_predictors(by, columns) -> bool:
+    """Does a `by` data frame map predictors, rather than output labels?
+
+    Comparisons of averages pool the predictions of mapped predictors. Labels
+    such as `contrast` and `group` identify separate comparisons, which are
+    averaged once completed. The same holds when `term` is the only key. As in
+    `by_maps_predictors()` of `r/R/sanitize_variables.R`.
+    """
+    keys = by_frame_keys(by)
+    labels = [
+        x
+        for x in keys
+        if (x.startswith("contrast") or x == "group") and x not in columns
+    ]
+    return not labels and keys != ["term"]
+
+
 def sanitize_by(by):
     if by is True:
         by = ["group"]

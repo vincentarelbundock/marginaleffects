@@ -16,7 +16,7 @@ import polars as pl
 from ..by import aggregate_rows, attach_by_labels, group_rows, sort_groups
 from ..comparison_registry import COMPARISONS, check_comparison_domain
 from ..hypothesis_compile import hypothesis_compile
-from ..sanitize.by import by_frame_keys, by_is_frame
+from ..sanitize.by import by_frame_keys, by_is_frame, by_maps_predictors
 from .core import (
     CompGroup,
     EstimationPlan,
@@ -190,9 +190,12 @@ def _record_comparisons(table, keys, grid, values, blocks, aggregated, wts):
     return labels, groups, np.concatenate(estimates)
 
 
-def _aggregate_comparisons(groups, estimate):
-    """Average row-level comparisons, recording which rows feed each group."""
-    if all(len(group.out_idx) == 1 for group in groups):
+def _aggregate_comparisons(groups, estimate, members):
+    """Average comparisons, recording which of them feed each output row.
+
+    ``members`` holds the positions in ``groups`` behind each output row.
+    """
+    if len(members) == len(groups) and all(len(g.out_idx) == 1 for g in groups):
         return None, estimate
     n = estimate.size
     weighted = any(group.w is not None for group in groups)
@@ -202,7 +205,10 @@ def _aggregate_comparisons(groups, estimate):
             if group.w is not None:
                 weights[group.out_idx] = group.w.sum() if group.scalar else group.w
     agg = compile_agg_blocks(
-        aggregate_rows([group.out_idx for group in groups], weights)
+        aggregate_rows(
+            [np.concatenate([groups[i].out_idx for i in idx]) for idx in members],
+            weights,
+        )
     )
     return agg, apply_plan_aggregation(agg, estimate)
 
@@ -256,14 +262,22 @@ def build_plan(model, grid: EvaluationGrid, *, by, wts, hypothesis, newdata=None
     keys = _grouping_keys(by, table, grid.labels)
     groups = agg = unit_rows = None
     if comparing:
+        # Contrasts which share a label are compared separately, then averaged.
+        cells = keys
+        if by_is_frame(by) and not by_maps_predictors(by, newdata.columns):
+            engine = [x for x in ("group", *grid.labels) if x in table.columns]
+            cells = list(dict.fromkeys([*engine, *keys]))
         labels, groups, estimate = _record_comparisons(
-            table, keys, grid, values, blocks, aggregated, wts
+            table, cells, grid, values, blocks, aggregated, wts
         )
         if not aggregated and not any(group.scalar for group in groups):
             unit_rows = np.concatenate([group.idx for group in groups])
             out = table[unit_rows].with_columns(pl.Series("estimate", estimate))
         else:
-            agg, estimate = _aggregate_comparisons(groups, estimate)
+            members = [np.array([i]) for i in range(len(groups))]
+            if cells != keys:
+                labels, members = group_rows(labels, keys)
+            agg, estimate = _aggregate_comparisons(groups, estimate, members)
             out = _label_estimates(labels, estimate)
     elif aggregated:
         labels, members = sort_groups(*group_rows(table, keys))

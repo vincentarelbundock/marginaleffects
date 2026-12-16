@@ -39,7 +39,8 @@ The estimation engine is now aligned with the R package (#1803, #1806, #1817):
   return the columns of `newdata` when the grid has a single row.
 * `avg_predictions(variables=...)` returns one average per combination of values
   of the `variables`, instead of a single average over all of them. Use
-  `predictions(variables=..., by=True)` for the previous estimate.
+  `predictions(variables=..., by=True)` for the previous estimate. An explicit
+  grouping variable in `by` overrides this default. Issue #1804.
 * `predictions(variables=...)` and `avg_predictions(variables=...)`: numeric
   variables with six or more unique values default to Tukey's five numbers
   instead of every unique value. Shortcuts are always computed on the model
@@ -62,9 +63,10 @@ The estimation engine is now aligned with the R package (#1803, #1806, #1817):
 * The `jacobian` attribute is on the scale of the displayed estimates after
   `transform`. It is `None` when the rows were subset, reordered, or modified
   after estimation, or when `transform` is not elementwise.
-* `vcov=vcovUnconditional()` accepts counterfactual grids built with
-  `datagrid(model=model, ...)`. Grids built from a data frame alone raise an
-  error, because nothing identifies their rows.
+* `vcov=vcovUnconditional()` accepts counterfactual grids built by `datagrid()`,
+  with or without a model. Subset the data before calling `datagrid()` and pass
+  its result directly: Polars operations can discard the original rows, which
+  then raises an error. Issue #1804.
 * `plot_predictions(points=...)` omits the observed responses, with a warning,
   when they are not on the scale of the predictions.
 
@@ -110,6 +112,11 @@ Bug fixes:
 * Standard errors were missing when a hypothesis included a large constant
   (e.g. `"hp + 100000000 = 0"`).
 * `hypotheses()` accepts `vcov=False`.
+* A `by` data frame can pool several contrasts under one label. When it maps
+  labels such as `contrast` or `group`, or only `term`, nonlinear comparisons
+  (e.g. `"lift"`, `"ratio"`) are computed first and then averaged, as in R.
+  Issue #1804.
+* Standard errors of `"eyex"` and `"eydx"` use exact derivatives.
 * `vcov=vcovUnconditional()`: fixes from a code review (#1803). Average slopes
   and elasticities with unequal `wts` use their exact influence function; the
   delete-one approximation used before was wrong with unequal weights. A

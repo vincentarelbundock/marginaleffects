@@ -220,6 +220,7 @@ Collate:
     'construct_call.R'
     'datagrid.R'
     'equivalence.R'
+    'estimation_aggregate.R'
     'estimation_plan.R'
     'get_ci.R'
     'get_coef.R'

@@ -9,6 +9,8 @@ from .docstrings import doc
 from .inference import attach_standard_errors, is_unconditional
 from .planning.build import Comparison, EvaluationGrid, build_plan
 from .sanitize import (
+    by_is_frame,
+    by_maps_predictors,
     handle_deprecated_hypotheses_argument,
     handle_pyfixest_vcov_limitation,
     sanitize_model,
@@ -292,13 +294,14 @@ def comparisons(
             "The `variables` argument must be specified when `cross=True`."
         )
 
+    unit_level = by_is_frame(by) and not by_maps_predictors(by, newdata.columns)
     variables = sanitize_variables(
         variables=variables,
         model=model,
         newdata=newdata,
         comparison=comparison,
         eps=eps,
-        by=by,
+        by=False if unit_level else by,
         wts=wts,
         cross=cross,
     )

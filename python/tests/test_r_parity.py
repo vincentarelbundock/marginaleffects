@@ -272,12 +272,12 @@ def test_unconditional_counterfactual_grids_match_r(fit):
     check(result, estimate, std_error)
 
 
-def test_unconditional_rejects_a_grid_of_unknown_origin(mtcars, fit):
+def test_unconditional_counterfactual_grid_without_a_model(mtcars, fit):
+    estimate, std_error = [19.35563, 21.16484], [0.991069, 1.317219]
     grid = datagrid(
         newdata=pl.from_pandas(mtcars), amf=["0", "1"], grid_type="counterfactual"
     )
-    with pytest.raises(ValueError):
-        avg_predictions(fit, newdata=grid, by="amf", vcov=HC0)
+    check(avg_predictions(fit, newdata=grid, by="amf", vcov=HC0), estimate, std_error)
 
 
 def test_unconditional_multinomial_matches_r(mtcars):

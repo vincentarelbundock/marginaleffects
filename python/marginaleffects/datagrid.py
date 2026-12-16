@@ -414,11 +414,11 @@ def _datagridcf(model, newdata, by=None, **kwargs):
         newdata = newdata.with_columns(
             pl.Series("rowidcf", range(newdata.height), dtype=pl.Int64)
         )
-    elif model is not None:
+    else:
         # The rows of a nested grid are already copies of other rows.
         source = getattr(newdata, "counterfactual_source", None)
 
-    modeldata = source if model is None else model.get_modeldata()
+    modeldata = newdata if model is None else model.get_modeldata()
 
     # Create dataframe from kwargs
     dfs = []
@@ -439,9 +439,8 @@ def _datagridcf(model, newdata, by=None, **kwargs):
 
     result = newdata.join(df_cross, how="cross")
     result.datagrid_explicit = list(dict.fromkeys(explicit))
-    if model is not None:
-        # `rowidcf` is a position in these rows, which unconditional variance
-        # maps to the model data. Without a model, nothing identifies them.
-        result.counterfactual_source = source
+    # `rowidcf` is a position in these rows, which unconditional variance maps to
+    # the model data.
+    result.counterfactual_source = source
 
     return result

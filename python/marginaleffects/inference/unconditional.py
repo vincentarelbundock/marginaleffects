@@ -498,15 +498,26 @@ def resolve_model_rows(origin, modeldata):
         # its rows are never matched by value. Only a grid which recorded the
         # data that it copies can identify them.
         source = origin.counterfactual_source
+        if source is None and "rowidcf" not in modeldata.columns:
+            raise ValueError(
+                "The counterfactual grid has lost its original rows, which "
+                "`vcov=vcovUnconditional()` requires. Pass the grid returned by "
+                "`datagrid()` directly, and subset the data before creating it."
+            )
         ids = data["rowidcf"]
         if source is not None and ids.dtype.is_integer() and ids.null_count() == 0:
             ids = ids.to_numpy().astype(int)
             if ids.size and ids.min() >= 0 and ids.max() < source.height:
                 common = _match_columns(data, source, origin.overwritten)
                 if _columns_agree(data, source, common, ids):
-                    found = _model_positions(
-                        source, np.arange(source.height), modeldata
-                    )
+                    # Positions identify a copy of the whole model data. Rows of
+                    # a subset must be recognized by their values.
+                    positions = np.arange(source.height)
+                    if source.height == modeldata.height:
+                        found = _model_positions(source, positions, modeldata)
+                    else:
+                        common = _match_columns(source, modeldata)
+                        found = _match_source(source, modeldata, common)
                     if found is not None:
                         return found[ids]
     else:
@@ -518,7 +529,7 @@ def resolve_model_rows(origin, modeldata):
         "`vcov=vcovUnconditional()` requires each row of `newdata` to identify a "
         "unique row of the original model data: use original model-data rows, a "
         "subset of them, or a counterfactual grid built from them by "
-        "`datagrid(model=model, ...)` (which carries its row IDs). Otherwise, rows "
+        "`datagrid()` (which carries its row IDs). Otherwise, rows "
         "are matched by value: supply full rows (including the response) when "
         'units share predictor values. Synthetic grids such as `newdata="mean"` '
         "are not supported."
