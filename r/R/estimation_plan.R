@@ -91,8 +91,14 @@ run_estimation_plan <- function(request, mfx) {
     # need no design matrix.
     if ((request$unconditional || is.matrix(mfx@vcov_model)) &&
         plan$setup$capabilities$matrix_cache && !model_has_effective_offset(mfx@model)) {
+        # Replay and unconditional inference have their own matrix consumers.
+        structured <- isTRUE(getOption("marginaleffects_xtx", FALSE)) &&
+            !request$unconditional &&
+            !settings_equal("marginaleffects_capture_simulation_replay", TRUE) &&
+            xtx_supported(mfx@model)
         for (key in intersect(names(evaluation$grids), plan$inputs)) {
-            evaluation$grids[[key]] <- add_model_matrix_attribute(mfx, evaluation$grids[[key]], cache = TRUE)
+            evaluation$grids[[key]] <- add_model_matrix_attribute(
+                mfx, evaluation$grids[[key]], cache = TRUE, structured = structured)
         }
     }
     # Expose only real observations, retaining their cached design matrix.

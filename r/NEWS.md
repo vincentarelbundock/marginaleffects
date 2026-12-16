@@ -25,6 +25,7 @@ Performance:
 
 * `avg_comparisons()` and `avg_slopes()` process one contrast at a time for `lm()`, `glm()`, `MASS::glm.nb()`, and `survey::svyglm()` models. This is several times faster and allocates less memory in large datasets with many contrasts, such as factors with many levels. Results are unchanged. Formulas with transformed predictors, offsets, `cross`, `hypothesis`, elasticities, custom comparisons, and `vcov = "unconditional"` use the standard evaluator, as does every call after `options(marginaleffects_aggregate = FALSE)`. PR #1826.
 * Exact analytic Jacobians for additional model classes and VCOVs: `fixest::feols()` (excl. IV models) and `fixest::feglm()` (excl. models with FEs), `WeightIt::glm_weightit()` and `WeightIt::lm_weightit()`, and `vcov = "unconditional"` (extends automatically to analytic-eligible models, e.g. `lm`, `glm`, `fixest`, etc.). Thanks to @grantmcdermott for PR #1769.
+* With XtX installed, set `options(marginaleffects_xtx = TRUE)` to use structured model matrices and Jacobians for eligible `lm` and `glm` fits, including formulas with transformed predictors. This experimental option reduces memory use, especially for interactions with many factor levels. Extracting a structured matrix from a saved result requires XtX. `components()` returns ordinary R matrices.
 
 Bug fixes:
 

@@ -29,7 +29,7 @@ functions to simplify the function signatures and reduce redundant argument pass
 jacobian, covariance and draws cannot be used for downstream inference
 (e.g., estimates pooled across imputations)}
 
-\item{\code{jacobian}}{The jacobian matrix or NULL}
+\item{\code{jacobian}}{The Jacobian matrix, structured design, or NULL}
 
 \item{\code{jacobian_method}}{String naming the differentiation path which produced
 the jacobian: "analytic", "analytic+numeric_stage", "numeric", "custom",
