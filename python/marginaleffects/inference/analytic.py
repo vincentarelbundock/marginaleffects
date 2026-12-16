@@ -106,12 +106,13 @@ def _predictions_stage(plan, model):
 
 def _comparisons_stage(plan, model):
     """Predictions at the fitted coefficients, and Jacobian rows of comparisons."""
-    for group in plan.groups:
-        spec = COMPARISONS.get(group.fun_key)
-        if spec is None or spec.family.gradient is None:
-            return None
+    if any(group.fun_key not in COMPARISONS for group in plan.groups):
+        return None
+    sides = ["hi", "lo"]
+    if any(group.uses_y for group in plan.groups):
+        sides.append("or")
     pred, design, deriv = {}, {}, {}
-    for side in ("hi", "lo"):
+    for side in sides:
         stage = _model_stage(model, plan.inputs[side], plan.n_pred)
         if stage is None:
             return None
@@ -128,12 +129,13 @@ def _comparisons_stage(plan, model):
             pred["lo"][idx],
             eps=group.eps,
             x=group.x,
+            y=pred["or"][idx] if group.uses_y else None,
             w=group.w,
         )
         if gradient is None:
             return None
         rows = 0.0
-        for side, grad in zip(("hi", "lo"), gradient):
+        for side, grad in zip(sides, gradient):
             if deriv[side] is not None:
                 grad = grad * deriv[side][idx]
             X = design[side][idx]

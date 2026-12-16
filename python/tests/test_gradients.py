@@ -30,46 +30,48 @@ from marginaleffects.estimands import estimands
         "dyex",
         "dyexavg",
         "dyexavgwts",
+        "eyex",
+        "eyexavg",
+        "eyexavgwts",
+        "eydx",
+        "eydxavg",
+        "eydxavgwts",
         "expdydx",
         "expdydxavg",
         "expdydxavgwts",
     ],
 )
 def test_exact_comparison_gradients(key):
-    hi = np.asarray([0.35, 0.55, 0.7])
-    lo = np.asarray([0.25, 0.4, 0.6])
+    inputs = [
+        np.asarray([0.35, 0.55, 0.7]),  # hi
+        np.asarray([0.25, 0.4, 0.6]),  # lo
+        np.asarray([0.3, 0.5, 0.65]),  # y
+    ]
     x = np.asarray([1.0, 2.0, 3.0])
     w = np.asarray([1.0, 2.0, 4.0]) if key.endswith("wts") else None
     eps = 0.1
-    exact = comparison_gradient(key, hi, lo, eps=eps, x=x, w=w)
-    assert exact is not None
+    hi, lo, y = inputs
+    exact = comparison_gradient(key, hi, lo, eps=eps, x=x, y=y, w=w)
+    assert len(exact) == (3 if key.startswith(("eyex", "eydx")) else 2)
 
-    def evaluate(a, b):
-        a = pl.Series(a)
-        b = pl.Series(b)
-        x_arg = pl.Series(x)
+    def evaluate(hi, lo, y):
         w_arg = None if w is None else pl.Series(w)
+        hi, lo, y = pl.Series(hi), pl.Series(lo), pl.Series(y)
         return np.asarray(
-            estimands[key](hi=a, lo=b, eps=eps, x=x_arg, y=None, w=w_arg),
+            estimands[key](hi=hi, lo=lo, eps=eps, x=pl.Series(x), y=y, w=w_arg),
             dtype=float,
         ).reshape(-1)
 
     step = 1e-6
-    base = evaluate(hi, lo)
-    numeric_hi = np.column_stack(
-        [
-            (evaluate(hi + np.eye(len(hi))[j] * step, lo) - base) / step
-            for j in range(len(hi))
-        ]
-    )
-    numeric_lo = np.column_stack(
-        [
-            (evaluate(hi, lo + np.eye(len(lo))[j] * step) - base) / step
-            for j in range(len(lo))
-        ]
-    )
-    grad_hi, grad_lo = exact
-    expected_hi = np.diag(grad_hi) if base.size > 1 else grad_hi[None, :]
-    expected_lo = np.diag(grad_lo) if base.size > 1 else grad_lo[None, :]
-    np.testing.assert_allclose(expected_hi, numeric_hi, rtol=2e-5, atol=2e-5)
-    np.testing.assert_allclose(expected_lo, numeric_lo, rtol=2e-5, atol=2e-5)
+    scalar = evaluate(*inputs).size == 1
+    for position, gradient in enumerate(exact):
+        columns = []
+        for e in np.eye(len(hi)) * step:
+            up, down = list(inputs), list(inputs)
+            up[position] = up[position] + e
+            down[position] = down[position] - e
+            columns.append((evaluate(*up) - evaluate(*down)) / (2 * step))
+        expected = gradient[None, :] if scalar else np.diag(gradient)
+        np.testing.assert_allclose(
+            expected, np.column_stack(columns), rtol=1e-6, atol=1e-6
+        )

@@ -63,22 +63,31 @@ def _elasticity_domain(hi, lo, y, w):
         return "a nonzero reference prediction"
 
 
-def _ratio_gradient(hi, lo, eps, x):
+def _ratio_gradient(hi, lo, eps, x, y):
     return 1 / lo, -hi / lo**2
+
+
+def _semielasticity_gradient(hi, lo, eps, x, y):
+    side = 1 / (eps * y)
+    return side, -side, -(hi - lo) / (eps * y**2)
+
+
+def _elasticity_gradient(hi, lo, eps, x, y):
+    return tuple(x * grad for grad in _semielasticity_gradient(hi, lo, eps, x, y))
 
 
 @dataclass(frozen=True)
 class _Family:
-    """``fun(hi, lo, eps, x, y)`` and its derivatives ``gradient(hi, lo, eps, x)``.
+    """``fun(hi, lo, eps, x, y)`` and its derivatives ``gradient(hi, lo, eps, x, y)``.
 
     ``nonlinear`` families average their inputs (a ratio of averages); others
-    average the completed comparison. A family without a gradient depends on
-    the reference prediction and is differentiated numerically.
+    average the completed comparison. The gradient holds the derivatives with
+    respect to ``hi`` and ``lo``, and to ``y`` when the family uses it.
     """
 
     fun: Callable
     label: str
-    gradient: Callable | None = None
+    gradient: Callable
     nonlinear: bool = False
     domain: Callable | None = None
     uses: frozenset = field(default_factory=frozenset)
@@ -88,30 +97,35 @@ _FAMILIES = {
     "difference": _Family(
         lambda hi, lo, eps, x, y: hi - lo,
         "{hi} - {lo}",
-        lambda hi, lo, eps, x: (np.ones_like(hi), -np.ones_like(lo)),
+        lambda hi, lo, eps, x, y: (np.ones_like(hi), -np.ones_like(lo)),
     ),
     "dydx": _Family(
         lambda hi, lo, eps, x, y: (hi - lo) / eps,
         "dY/dX",
-        lambda hi, lo, eps, x: (np.full_like(hi, 1 / eps), np.full_like(lo, -1 / eps)),
+        lambda hi, lo, eps, x, y: (
+            np.full_like(hi, 1 / eps),
+            np.full_like(lo, -1 / eps),
+        ),
         uses=frozenset({"eps"}),
     ),
     "eyex": _Family(
         lambda hi, lo, eps, x, y: (hi - lo) / eps * (x / y),
         "eY/eX",
+        _elasticity_gradient,
         domain=_elasticity_domain,
         uses=frozenset({"eps", "x", "y"}),
     ),
     "eydx": _Family(
         lambda hi, lo, eps, x, y: ((hi - lo) / eps) / y,
         "eY/dX",
+        _semielasticity_gradient,
         domain=_elasticity_domain,
         uses=frozenset({"eps", "y"}),
     ),
     "dyex": _Family(
         lambda hi, lo, eps, x, y: ((hi - lo) / eps) * x,
         "dY/eX",
-        lambda hi, lo, eps, x: (x / eps, -x / eps),
+        lambda hi, lo, eps, x, y: (x / eps, -x / eps),
         uses=frozenset({"eps", "x"}),
     ),
     "ratio": _Family(
@@ -124,14 +138,14 @@ _FAMILIES = {
     "lnratio": _Family(
         lambda hi, lo, eps, x, y: np.log(hi / lo),
         "ln({hi} / {lo})",
-        lambda hi, lo, eps, x: (1 / hi, -1 / lo),
+        lambda hi, lo, eps, x, y: (1 / hi, -1 / lo),
         nonlinear=True,
         domain=_lnratio_domain,
     ),
     "lnor": _Family(
         lambda hi, lo, eps, x, y: np.log((hi / (1 - hi)) / (lo / (1 - lo))),
         "ln(odds({hi}) / odds({lo}))",
-        lambda hi, lo, eps, x: (1 / (hi * (1 - hi)), -1 / (lo * (1 - lo))),
+        lambda hi, lo, eps, x, y: (1 / (hi * (1 - hi)), -1 / (lo * (1 - lo))),
         nonlinear=True,
         domain=_lnor_domain,
     ),
@@ -146,7 +160,7 @@ _FAMILIES = {
     "expdydx": _Family(
         lambda hi, lo, eps, x, y: (np.exp(hi) - np.exp(lo)) / eps,
         "d exp(Y)/dX",
-        lambda hi, lo, eps, x: (np.exp(hi) / eps, -np.exp(lo) / eps),
+        lambda hi, lo, eps, x, y: (np.exp(hi) / eps, -np.exp(lo) / eps),
         uses=frozenset({"eps"}),
     ),
 }
@@ -262,10 +276,13 @@ def _normalized_weights(spec, n, w):
     return w / w.sum()
 
 
-def comparison_gradient(key, hi, lo, *, eps=None, x=None, w=None):
-    """Exact derivatives with respect to each ``hi`` and ``lo``, else ``None``."""
+def comparison_gradient(key, hi, lo, *, eps=None, x=None, y=None, w=None):
+    """Exact derivatives with respect to each ``hi`` and ``lo``, else ``None``.
+
+    Comparisons which use the reference prediction ``y`` have a third derivative.
+    """
     spec = COMPARISONS.get(key)
-    if spec is None or spec.family.gradient is None or len(hi) == 0:
+    if spec is None or len(hi) == 0:
         return None
     hi, lo = np.asarray(hi, dtype=float), np.asarray(lo, dtype=float)
     eps = _scalar_step(spec, eps)
@@ -275,6 +292,10 @@ def comparison_gradient(key, hi, lo, *, eps=None, x=None, w=None):
         if x is None:
             return None
         x = np.asarray(x, dtype=float)
+    if spec.uses_y:
+        if y is None:
+            return None
+        y = np.asarray(y, dtype=float)
     a = 1.0
     if spec.averaged:
         a = _normalized_weights(spec, hi.size, w)
@@ -283,8 +304,8 @@ def comparison_gradient(key, hi, lo, *, eps=None, x=None, w=None):
     if spec.reduction == "inputs":
         hi, lo = np.asarray(a @ hi), np.asarray(a @ lo)
     with np.errstate(divide="ignore", invalid="ignore"):
-        grad_hi, grad_lo = spec.family.gradient(hi, lo, eps, x)
-    return a * grad_hi, a * grad_lo
+        gradient = spec.family.gradient(hi, lo, eps, x, y)
+    return tuple(a * grad for grad in gradient)
 
 
 def comparison_influence(key, hi, lo, *, eps=None, x=None, y=None, w=None):
@@ -312,6 +333,6 @@ def comparison_influence(key, hi, lo, *, eps=None, x=None, y=None, w=None):
     else:
         mean_hi, mean_lo = np.asarray(a @ hi), np.asarray(a @ lo)
         with np.errstate(divide="ignore", invalid="ignore"):
-            grad_hi, grad_lo = spec.family.gradient(mean_hi, mean_lo, None, None)
+            grad_hi, grad_lo = spec.family.gradient(mean_hi, mean_lo, None, None, None)
         out = a * (grad_hi * (hi - mean_hi) + grad_lo * (lo - mean_lo))
     return out if np.isfinite(out).all() else None

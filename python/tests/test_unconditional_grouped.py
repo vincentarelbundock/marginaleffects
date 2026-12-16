@@ -160,7 +160,7 @@ def test_grouped_jacobian_and_covariances(data, fits, link, target, weighted):
             assert result["g"].to_list() == [1, 2, 3]
         if eps_vcov is not None:
             assert delta_method.jacobian_method == "finite_difference"
-        elif target == "pred":
+        else:
             assert delta_method.jacobian_method == "analytic"
         np.testing.assert_allclose(
             delta_method["estimate"].to_numpy(), estimand(beta), rtol=0, atol=1e-6

@@ -80,9 +80,9 @@ def test_public_weighted_averages_use_analytic_path(comparison):
 
 
 @pytest.mark.parametrize("comparison", ["eyex", "eydx"])
-def test_y_dependent_elasticities_fall_back(comparison):
+def test_y_dependent_elasticities_are_analytic(comparison):
     out = comparisons(_model(), variables="hp", comparison=comparison)
-    assert out.jacobian_method != "analytic"
+    assert out.jacobian_method == "analytic"
 
 
 def test_result_operations_preserve_jacobian_method():
