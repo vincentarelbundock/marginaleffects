@@ -87,7 +87,7 @@ finalize_estimates <- function(
         if (is.null(step)) next
         before <- out[["estimate"]]
         out <- backtransform(out, transform = step, draws = draws)
-        if (.unconditional) mfx <- update_unconditional_vcov_transform(mfx, before, step)
+        if (.unconditional) mfx <- update_unconditional_vcov_transform(mfx, before, step, elementwise = i == 1L)
         if (!is.null(mfx@jacobian)) {
             # Defer ordinary Jacobians until requested. Unconditional
             # covariance is already on the new scale, but still needs validation.

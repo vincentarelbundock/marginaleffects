@@ -92,18 +92,21 @@ resolve_jacobian_transform <- function(mfx) {
 
 # Derivative of an elementwise `g`, and the step used at each estimate.
 #
-# The default step has an absolute floor, so with tiny estimates it can leave
-# the domain of a logarithm or cross the pole of a reciprocal. As in
-# stage_jacobian_dense(), a derivative is accepted once it agrees with the one
-# from a step ten times smaller, up to roundoff. One-sided differences apply
-# only where no central difference does, at the edge of a domain.
+# No single step suits every function: a large one leaves the domain of a
+# logarithm or crosses the pole of a reciprocal when estimates are tiny, and a
+# small one is lost to roundoff next to a large constant. Steps on two ladders,
+# one absolute and one proportional to the estimate, are therefore compared to
+# the next smaller step. The derivative with the smallest relative error is
+# kept, if that error is small. One-sided differences apply only where no
+# central difference does, at the edge of a domain.
 differentiate_elementwise <- function(g, estimate) {
     eps <- .Machine$double.eps
+    n <- length(estimate)
     base <- g(estimate)
-    start <- eps^(1 / 3) * pmax(abs(estimate), 1)
-    derivative <- rep(NA_real_, length(estimate))
-    steps <- start
-    pending <- is.finite(estimate)
+    magnitude <- pmax(abs(estimate), 1)
+    derivative <- rep(NA_real_, n)
+    steps <- eps^(1 / 3) * magnitude
+    pending <- is.finite(estimate) & is.finite(base)
 
     difference <- function(h, up, down) {
         hi <- if (up) estimate + h else estimate
@@ -116,20 +119,42 @@ differentiate_elementwise <- function(g, estimate) {
         )
     }
 
+    ladders <- list(
+        list(unit = magnitude, powers = 3:-13),
+        list(unit = abs(estimate), powers = -1:-8)
+    )
     for (side in list(c(TRUE, TRUE), c(TRUE, FALSE), c(FALSE, TRUE))) {
-        h <- start
-        current <- difference(h, side[1], side[2])
-        for (k in seq_len(16L)) {
-            if (!any(pending)) break
-            smaller <- difference(h / 10, side[1], side[2])
-            gap <- 1e-6 * pmax(abs(current$d), abs(smaller$d)) + smaller$round
-            ok <- which(pending & abs(current$d - smaller$d) <= gap)
-            derivative[ok] <- current$d[ok]
-            steps[ok] <- h[ok]
-            pending[ok] <- FALSE
-            h <- h / 10
-            current <- smaller
+        if (!any(pending)) break
+        best <- rep(Inf, n)
+        found <- derivative
+        used <- steps
+        zero <- rep(FALSE, n)
+        for (ladder in ladders) {
+            previous <- NULL
+            for (power in ladder$powers) {
+                h <- ladder$unit * 10^power
+                current <- difference(h, side[1], side[2])
+                if (!is.null(previous)) {
+                    error <- abs(previous$d - current$d) + previous$round
+                    relative <- error / abs(previous$d)
+                    better <- which(is.finite(current$d) & relative < best)
+                    best[better] <- relative[better]
+                    found[better] <- previous$d[better]
+                    used[better] <- 10 * h[better]
+                    # Differences which vanish with the step.
+                    if (power < 0) {
+                        zero[which(abs(current$d) <= error & error <= 1e-8)] <- TRUE
+                    }
+                }
+                previous <- current
+            }
         }
+        ok <- pending & best <= 1e-3
+        derivative[ok] <- found[ok]
+        steps[ok] <- used[ok]
+        flat <- pending & !ok & zero
+        derivative[flat] <- 0
+        pending <- pending & !ok & !flat
     }
     list(derivative = derivative, step = steps)
 }
@@ -149,11 +174,21 @@ differentiate_elementwise <- function(g, estimate) {
 # 4 * log2(n) times on all n estimates.
 update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FALSE) {
     J <- mfx@jacobian
-    estimate <- as.numeric(estimate)
     if (!isTRUE(nrow(J) == length(estimate))) {
         return(mfx)
     }
+    found <- elementwise_derivative(estimate, transform, elementwise)
+    mfx@jacobian <- if (is.null(found$problem)) J * found$derivative
+    mfx@inference_unavailable <- found$problem
+    mfx
+}
 
+
+# List with the `derivative` of the transform at each estimate, or a `problem`
+# which explains why there is none. `diagonal` is FALSE if the transform is not
+# elementwise.
+elementwise_derivative <- function(estimate, transform, elementwise = FALSE) {
+    estimate <- as.numeric(estimate)
     g <- function(x) {
         out <- tryCatch(suppressWarnings(as.numeric(transform(x))), error = function(e) NULL)
         if (length(out) != length(x)) rep(NA_real_, length(x)) else out
@@ -193,14 +228,13 @@ update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FA
         expected_up[moved] <- all_up[moved]
         expected_down[moved] <- all_down[moved]
         if (!identical(g(up), expected_up) || !identical(g(down), expected_down)) {
-            mfx@jacobian <- NULL
-            mfx@inference_unavailable <- paste(
+            problem <- paste(
                 "Covariance-based inference is unavailable because the `transform`",
                 "function is not elementwise: each transformed estimate must depend",
                 "on its own estimate only. Specify `hypothesis` in the original call",
                 "instead of transforming the estimates."
             )
-            return(mfx)
+            return(list(problem = problem, diagonal = FALSE))
         }
     }
 
@@ -208,15 +242,13 @@ update_jacobian_transform <- function(mfx, estimate, transform, elementwise = FA
     missing <- is.na(estimate)
     if (all(is.finite(d[!missing]))) {
         d[missing] <- NA_real_
-        mfx@jacobian <- J * d
-    } else {
-        mfx@jacobian <- NULL
-        mfx@inference_unavailable <- paste(
-            "Covariance-based inference is unavailable because the `transform`",
-            "function could not be differentiated at every estimate. Specify",
-            "`hypothesis` in the original call, or use `type = \"response\"`",
-            "instead of transforming the estimates."
-        )
+        return(list(derivative = d, diagonal = TRUE))
     }
-    mfx
+    problem <- paste(
+        "Covariance-based inference is unavailable because the `transform`",
+        "function could not be differentiated at every estimate. Specify",
+        "`hypothesis` in the original call, or use `type = \"response\"`",
+        "instead of transforming the estimates."
+    )
+    list(problem = problem, diagonal = TRUE)
 }

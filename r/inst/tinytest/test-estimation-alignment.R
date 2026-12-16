@@ -191,3 +191,19 @@ for (nd in list(p, data.frame(p))) {
     expect_equal(q$rowid_predictor, d$rowid)
     expect_equivalent(vcov(q), vcov(p))
 }
+
+# Weights called `rowid` are restored too.
+expect_equal(
+    avg_predictions(m, newdata = p, wts = "rowid")$estimate,
+    avg_predictions(m, wts = "rowid")$estimate)
+
+# A result which had to use another name.
+p <- predictions(m, newdata = transform(d, rowid_predictor = 1))
+expect_equal(p$rowid_predictor.1, d$rowid)
+expect_equal(predictions(m, newdata = p)$estimate, p$estimate)
+
+# In ordinary data, both columns are what they seem.
+nd <- data.frame(rowid = 10, z = 0)
+expect_equal(
+    predictions(m, newdata = transform(nd, rowid_predictor = 999))$estimate,
+    predictions(m, newdata = nd)$estimate)

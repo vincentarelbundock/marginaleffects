@@ -160,3 +160,13 @@ U <- t(sapply(seq_len(nrow(d)), function(i) {
 }))
 expect_equal(a$estimate, estimand(coef(m), d$hp))
 expect_equivalent(vcov(a), crossprod(U), tolerance = 1e-5)
+
+# One of the pooled averages holds a single car. Reference from a perturbation
+# of the case weights.
+d <- transform(mtcars, cyl = factor(cyl), s = as.integer(seq_len(32) == 4))
+m <- lm(mpg ~ cyl * wt, data = d)
+by <- data.frame(contrast = c("lift(6, 4)", "lift(8, 4)"), s = 1:0, by = "a")
+a <- avg_comparisons(m, variables = "cyl", comparison = "liftavg", by = by,
+    vcov = vcovUnconditional())
+expect_equal(a$estimate, -0.1526115966, tolerance = 1e-6)
+expect_equal(a$std.error, 0.0600804762, tolerance = 1e-6)

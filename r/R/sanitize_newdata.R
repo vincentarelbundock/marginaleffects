@@ -177,6 +177,8 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     # setDT() below must not modify the caller's object.
     newdata <- data.table::copy(newdata)
 
+    newdata <- restore_rowid(newdata, modeldata)
+
     # Add weights column if needed
     newdata <- add_wts_column(wts, newdata, model)
 
@@ -201,14 +203,6 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
         data.table::set(newdata, j = stale, value = NULL)
     }
 
-    # It also displays a `rowid` variable under another name, next to a generated
-    # `rowid` which must not replace the variable.
-    alias <- rowid_display_name(colnames(modeldata))
-    if ("rowid" %in% colnames(modeldata) && alias %in% colnames(newdata)) {
-        data.table::set(newdata, j = intersect("rowid", colnames(newdata)), value = NULL)
-        data.table::setnames(newdata, alias, "rowid")
-    }
-
     safe <- isTRUE(getOption("marginaleffects_safe", default = TRUE))
     nc <- ncol(newdata) - length(modeldata_rowid_col(newdata))
     if (safe && isTRUE(nc > 100)) {
@@ -225,6 +219,28 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
 # Name under which results display an input column called `rowid`.
 rowid_display_name <- function(columns) {
     utils::tail(make.unique(c(columns, "rowid_predictor")), 1L)
+}
+
+
+# Undo the renaming of `rowid` in a result which is reused as `newdata`. Only a
+# result has an `estimate` column next to the generated `rowid`. In other data,
+# columns called `rowid` and `rowid_predictor` are what they seem.
+restore_rowid <- function(newdata, modeldata) {
+    cols <- colnames(newdata)
+    if (!"rowid" %in% colnames(modeldata) || "estimate" %in% colnames(modeldata) ||
+        !all(c("rowid", "estimate", "rowid_predictor") %in% cols)) {
+        return(newdata)
+    }
+    # The renamed column is the last of the series: the others were inputs.
+    alias <- "rowid_predictor"
+    i <- 1
+    while (sprintf("rowid_predictor.%s", i) %in% cols) {
+        alias <- sprintf("rowid_predictor.%s", i)
+        i <- i + 1
+    }
+    newdata[["rowid"]] <- newdata[[alias]]
+    newdata[[alias]] <- NULL
+    newdata
 }
 
 

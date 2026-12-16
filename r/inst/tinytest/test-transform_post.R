@@ -62,3 +62,31 @@ expect_equal(se(log), p$std.error / p$estimate, tolerance = 1e-5)
 expect_equal(se(sqrt), p$std.error / (2 * sqrt(p$estimate)), tolerance = 1e-5)
 expect_equal(se(function(x) 1 / x), p$std.error / p$estimate^2, tolerance = 1e-5)
 expect_equal(se(function(x) x + 1e8), p$std.error, tolerance = 1e-2)
+
+# Unconditional covariance uses the same derivative.
+for (scale in c(1, 1e-8, 1e-12)) {
+    d$y <- scale * (1 + d$x + rnorm(50) / 100)
+    m <- lm(y ~ x, data = d)
+    for (vcov in list(TRUE, vcovUnconditional())) {
+        p <- avg_predictions(m, vcov = vcov)
+        q <- avg_predictions(m, vcov = vcov, transform = log)
+        expect_equal(sqrt(vcov(q)[1]), p$std.error / p$estimate, tolerance = 1e-5)
+    }
+}
+# A transform which is not elementwise keeps its full Jacobian.
+m <- lm(mpg ~ hp + factor(cyl), data = mtcars)
+p <- avg_predictions(m, by = "cyl", vcov = vcovUnconditional())
+q <- avg_predictions(m, by = "cyl", vcov = vcovUnconditional(), transform = function(x) x - mean(x))
+H <- diag(3) - 1 / 3
+expect_equivalent(vcov(q), H %*% vcov(p) %*% t(H), tolerance = 1e-5)
+
+# Derivatives in extreme cases: a large constant, a stationary point, values
+# near zero or next to a pole, and the edge of a domain.
+derivative <- function(f, x) marginaleffects:::differentiate_elementwise(f, x)$derivative
+expect_equal(derivative(function(x) x + 1e12, c(1, 20)), c(1, 1), tolerance = 1e-4)
+expect_equal(derivative(function(x) x^3, c(0, 1)), c(0, 3), tolerance = 1e-6)
+expect_equal(derivative(log, c(1e-18, 1e-30)) * c(1e-18, 1e-30), c(1, 1), tolerance = 1e-6)
+pole <- .Machine$double.eps^(1 / 3) / 10
+expect_equal(derivative(function(x) 1 / x, pole) * pole^2, -1, tolerance = 1e-6)
+expect_equal(derivative(function(x) pmin(pmax(x, 0), 1), c(-3, 0.5, 4)), c(0, 1, 0))
+expect_equal(suppressWarnings(derivative(sqrt, c(0, 1))), c(NA, 0.5), tolerance = 1e-6)

@@ -321,7 +321,12 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
         }
 
         est[g$out_idx] <- con
-        if (!g$scalar || length(g$idx) == 1L) {
+        # A completed average of a single row has no influence of its own, but a
+        # unit-level comparison belongs to its row.
+        key <- g$fun_key %||% NA_character_
+        unit <- !is.na(key) && identical(comparison_registry[[key]]$reduction, "unit")
+        completed <- g$scalar && (length(g$idx) > 1L || (!unit && !is.null(plan$agg)))
+        if (!completed) {
             check_unconditional_row_local(g)
             est_rowid[g$out_idx] <- rowid[g$idx]
         } else {
@@ -948,7 +953,11 @@ is_unconditional_result <- function(mfx) {
 # this replaces V with H V H'. The saved unconditional covariance must be
 # transformed here because finalize_estimates() otherwise transforms only the
 # displayed estimates and standard errors.
-update_unconditional_vcov_transform <- function(mfx, estimate, transform) {
+#
+# Elementwise transforms use the same derivative as the ordinary covariance.
+# Others, such as centering, need the full Jacobian.
+update_unconditional_vcov_transform <- function(mfx, estimate, transform, elementwise = FALSE) {
+    if (!is.null(mfx@inference_unavailable)) return(mfx)
     V <- mfx@vcov_model
     if (nrow(V) != ncol(V) || length(estimate) != nrow(V)) {
         stop_sprintf(
@@ -975,6 +984,19 @@ update_unconditional_vcov_transform <- function(mfx, estimate, transform) {
             )
         }
         as.numeric(out)
+    }
+
+    transform_checked(estimate)
+    found <- elementwise_derivative(estimate, transform, elementwise)
+    if (found$diagonal) {
+        if (is.null(found$problem)) {
+            mfx@vcov_model[] <- V * outer(found$derivative, found$derivative)
+            mfx@jacobian <- diag(nrow(V))
+        } else {
+            mfx@inference_unavailable <- found$problem
+            mfx@jacobian <- NULL
+        }
+        return(mfx)
     }
 
     H <- tryCatch(
