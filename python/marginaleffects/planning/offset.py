@@ -41,15 +41,24 @@ def grid_offsets(model, frames: dict, origin, request: dict, rows=None):
     frames (``None`` when they coincide). Without a supplied ``newdata``,
     ``origin`` maps those rows to the rows of the model data.
     """
-    if not hasattr(model, "get_offsets"):
-        return None
-    model_rows = None
-    if origin.observed:
-        model_rows = origin.positions[origin.rows]
-        if rows is not None:
-            model_rows = model_rows[rows]
-    out = model.get_offsets(frames, model_rows, request)
+    get_offsets = getattr(model, "get_offsets", None)
+    out = None
+    if get_offsets is not None:
+        model_rows = None
+        if origin.observed:
+            model_rows = origin.positions[origin.rows]
+            if rows is not None:
+                model_rows = model_rows[rows]
+        out = get_offsets(frames, model_rows, request)
     if out is None:
+        if request:
+            # An adapter which names keywords that it does not resolve.
+            raise TypeError(
+                f"This model accepts {', '.join(f'`{k}`' for k in request)}, "
+                "but its adapter returned no offsets for them. Adapters which "
+                "implement `get_offset_keywords()` must also implement "
+                "`get_offsets()`."
+            )
         return None
     return {k: np.asarray(v, dtype=float) for k, v in out.items()}
 
