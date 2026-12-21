@@ -1,0 +1,342 @@
+"""statsmodels models with an offset or exposure, against R's
+`glm(... + offset(log(t)))`. statsmodels formulas have no `offset()`, so the
+models pass log(t) as `offset=`, or t as `exposure=`."""
+
+import warnings
+
+import numpy as np
+import pandas as pd
+import polars as pl
+import pytest
+import statsmodels.api as sm
+import statsmodels.formula.api as smf
+from polars.testing import assert_series_equal
+from statsmodels.discrete.discrete_model import GeneralizedPoisson
+from statsmodels.discrete.truncated_model import TruncatedLFPoisson
+from statsmodels.miscmodels.ordinal_model import OrderedModel
+
+from marginaleffects import (
+    avg_comparisons,
+    avg_predictions,
+    avg_slopes,
+    comparisons,
+    datagrid,
+    predictions,
+    slopes,
+)
+
+dat = pd.read_csv("tests/data/offset.csv")
+poisson = sm.families.Poisson()
+offset = {"offset": np.log(dat["t"])}
+exposure = {"exposure": dat["t"]}
+
+exposure_fits = {
+    "glm exposure": lambda: smf.glm(
+        "y ~ x + trt", dat, family=poisson, **exposure
+    ).fit(),
+    "poisson exposure": lambda: smf.poisson("y ~ x + trt", dat, **exposure).fit(disp=0),
+}
+offset_fits = {
+    "glm offset": lambda: smf.glm("y ~ x + trt", dat, family=poisson, **offset).fit(),
+    "poisson offset": lambda: smf.poisson("y ~ x + trt", dat, **offset).fit(disp=0),
+}
+count_fits = {**offset_fits, **exposure_fits}
+binary_fits = {
+    "glm binomial": lambda: smf.glm(
+        "z ~ x", dat, family=sm.families.Binomial(), offset=dat["off"]
+    ).fit(),
+    "logit": lambda: smf.logit("z ~ x", dat, offset=dat["off"]).fit(disp=0),
+}
+
+
+def compare(unknown, fixture):
+    known = pl.read_csv(f"tests/r/test_statsmodels_offset_{fixture}.csv")
+    assert_series_equal(known["estimate"], unknown["estimate"], check_names=False)
+    assert_series_equal(
+        known["std.error"], unknown["std_error"], check_names=False, rel_tol=1e-4
+    )
+
+
+def no_warning(f, *args, **kwargs):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        return f(*args, **kwargs)
+
+
+@pytest.mark.parametrize("model", count_fits.values(), ids=count_fits.keys())
+def test_count_observed(model):
+    mod = model()
+    compare(no_warning(predictions, mod), "predictions_01")
+    compare(no_warning(avg_slopes, mod, variables="x"), "slopes_01")
+    compare(no_warning(avg_comparisons, mod, variables="trt"), "comparisons_01")
+
+
+# R holds t of `offset(log(t))` at its mean in a grid
+def test_count_grid_exposure_column():
+    for model in exposure_fits.values():
+        mod = model()
+        grid = datagrid(model=mod, x=[-1, 1], t=dat["t"].mean())
+        compare(
+            no_warning(predictions, mod, newdata=grid, exposure="t"), "predictions_02"
+        )
+        compare(
+            no_warning(predictions, mod, newdata=grid, exposure=1), "predictions_03"
+        )
+
+
+def test_count_grid_offset_column():
+    for model in offset_fits.values():
+        mod = model()
+        grid = datagrid(model=mod, x=[-1, 1], log_t=np.log(dat["t"].mean()))
+        compare(
+            no_warning(predictions, mod, newdata=grid, offset="log_t"), "predictions_02"
+        )
+        compare(no_warning(predictions, mod, newdata=grid, offset=0), "predictions_03")
+        # The exposure is independent of the offset, which defaults to 0.
+        out = no_warning(predictions, mod, newdata=grid, offset=0, exposure=1)
+        compare(out, "predictions_03")
+
+
+# A column follows the values of its variable in the grid
+@pytest.mark.parametrize("model", count_fits.values(), ids=count_fits.keys())
+def test_exposure_follows_its_variable(model):
+    mod = model()
+    grid = datagrid(model=mod, x=0.0, t=[1.0, 5.0])
+    out = no_warning(predictions, mod, newdata=grid, offset=0, exposure="t")
+    np.testing.assert_allclose(out["estimate"][1], 5 * out["estimate"][0])
+
+
+@pytest.mark.parametrize("model", binary_fits.values(), ids=binary_fits.keys())
+def test_binary(model):
+    mod = model()
+    compare(predictions(mod), "logit_predictions_01")
+    compare(avg_slopes(mod, variables="x"), "logit_slopes_01")
+
+
+@pytest.mark.parametrize("model", count_fits.values(), ids=count_fits.keys())
+def test_supplied_newdata_follows_statsmodels(model):
+    mod = model()
+    with pytest.warns(UserWarning, match="With a supplied `newdata`"):
+        out = predictions(mod, newdata=dat)
+    np.testing.assert_allclose(out["estimate"], mod.predict(dat))
+    # string grids count as supplied data
+    with pytest.warns(UserWarning, match="With a supplied `newdata`"):
+        predictions(mod, newdata="mean")
+    with pytest.warns(UserWarning, match="With a supplied `newdata`"):
+        avg_comparisons(mod, variables="trt", newdata="balanced")
+
+
+def test_warning_names_only_defaulted_keywords():
+    mod = smf.glm(
+        "y ~ x + trt", dat, family=poisson, offset=dat["off"], exposure=dat["t"]
+    ).fit()
+    with pytest.warns(UserWarning, match=r"fitted with `offset`\. With"):
+        predictions(mod, newdata=dat, exposure="t")
+    no_warning(predictions, mod, newdata=dat, offset="off", exposure="t")
+
+
+def test_override_with_observed_data():
+    mod = count_fits["glm exposure"]()
+    per_unit = mod.predict(dat, exposure=np.ones(len(dat)))
+    out = no_warning(avg_predictions, mod, exposure=1)
+    np.testing.assert_allclose(out["estimate"], per_unit.mean())
+    out = no_warning(predictions, mod, exposure=2.0)
+    np.testing.assert_allclose(out["estimate"], 2 * per_unit)
+    # SEs match those on the data with a unit exposure
+    known = avg_slopes(mod, newdata=dat, exposure=1)
+    unknown = avg_slopes(mod, exposure=1)
+    np.testing.assert_allclose(unknown["std_error"], known["std_error"])
+
+
+def test_offset_and_exposure_are_independent():
+    mod = smf.glm(
+        "y ~ x + trt", dat, family=poisson, offset=dat["off"], exposure=dat["t"]
+    ).fit()
+    np.testing.assert_allclose(predictions(mod)["estimate"], mod.fittedvalues)
+    # Overriding one keeps the fitted values of the other.
+    out = predictions(mod, exposure=1)
+    np.testing.assert_allclose(out["estimate"], mod.fittedvalues / dat["t"])
+    out = predictions(mod, offset=0)
+    np.testing.assert_allclose(out["estimate"], mod.fittedvalues / np.exp(dat["off"]))
+
+
+def test_fitted_zero_offset_is_an_offset():
+    mod = smf.glm("y ~ x + trt", dat, family=poisson, offset=np.zeros(len(dat))).fit()
+    out = predictions(mod, offset=1)
+    np.testing.assert_allclose(out["estimate"], np.e * mod.fittedvalues)
+    with pytest.warns(UserWarning, match="With a supplied `newdata`"):
+        predictions(mod, newdata=dat)
+
+
+def test_model_without_offset():
+    mod = smf.glm("y ~ x + trt", dat, family=poisson).fit()
+    base = no_warning(predictions, mod, newdata=dat)
+    out = no_warning(predictions, mod, newdata=dat, exposure="t")
+    np.testing.assert_allclose(
+        out["estimate"], base["estimate"].to_numpy() * dat["t"].to_numpy()
+    )
+
+
+def test_unit_level_and_hypothesis():
+    mod = count_fits["glm exposure"]()
+    out = comparisons(mod, variables="trt", by="trt")
+    known = avg_comparisons(mod, variables="trt", by="trt")
+    np.testing.assert_allclose(out["estimate"], known["estimate"])
+    out = slopes(mod, variables="x")
+    assert out.height == len(dat)
+    out = avg_predictions(mod, by="trt", hypothesis="b1 - b0 = 0")
+    assert np.isfinite(out["std_error"].to_numpy()).all()
+
+
+def test_column_name_requires_newdata():
+    mod = count_fits["glm exposure"]()
+    with pytest.raises(ValueError, match="`newdata` was not supplied"):
+        predictions(mod, exposure="t")
+
+
+def test_invalid_values_raise():
+    mod = count_fits["glm exposure"]()
+    grid = datagrid(model=mod, x=[0.0, 1.0], t=[1.0, -1.0])
+    with pytest.raises(ValueError, match="must be positive"):
+        predictions(mod, newdata=grid, exposure="t")
+    with pytest.raises(ValueError, match="must be positive"):
+        predictions(mod, exposure=0)
+    with pytest.raises(ValueError, match='no column named "time"'):
+        predictions(mod, newdata=dat, exposure="time")
+    with pytest.raises(TypeError, match="a number or the name"):
+        predictions(mod, exposure=[1, 2])
+    with pytest.raises(TypeError, match="a number or the name"):
+        predictions(mod, exposure=True)
+    with pytest.raises(ValueError, match="must be finite"):
+        predictions(mod, offset=np.inf)
+    for missing in [None, np.nan]:
+        grid = pd.DataFrame({"x": [0.0, 0.0], "trt": [0, 1], "t": [1.0, missing]})
+        with pytest.raises(ValueError, match="no missing value|must be positive"):
+            predictions(mod, newdata=grid, exposure="t")
+
+
+def test_unsupported_models_raise():
+    ols = smf.ols("y ~ x", dat).fit()
+    logit = smf.logit("z ~ x", dat).fit(disp=0)
+    d = dat.assign(g=np.arange(len(dat)) // 10, k=np.digitize(dat["x"], [-0.5, 0.5]))
+    ogee = smf.ordinal_gee("k ~ trt", groups="g", data=d).fit()
+    identity = smf.glm("y ~ x", dat).fit()
+    cases = [
+        (ols, {"offset": 0}),
+        (logit, {"exposure": 1}),
+        (ogee, {"offset": 0}),
+        (identity, {"exposure": 1}),
+    ]
+    for mod, kwargs in cases:
+        with pytest.raises(TypeError, match="unexpected keyword argument"):
+            predictions(mod, **kwargs)
+        with pytest.raises(TypeError, match="unexpected keyword argument"):
+            avg_comparisons(mod, variables="x" if mod is not ogee else "trt", **kwargs)
+    # Offsets are accepted by the models whose `predict()` takes them.
+    logit_out = predictions(logit, offset=1.0)
+    np.testing.assert_allclose(
+        logit_out["estimate"], logit.predict(dat, offset=np.ones(len(dat)))
+    )
+
+
+def test_missing_rows_keep_their_offset():
+    d = dat.head(30).copy()
+    d.loc[[2, 7], "x"] = np.nan
+    d.index = [0, 0, *range(1, 29)]  # repeated index labels
+    mod = smf.glm("y ~ x + trt", d, family=poisson, offset=np.log(d["t"])).fit()
+    np.testing.assert_allclose(predictions(mod)["estimate"], mod.fittedvalues)
+
+
+def test_sorted_and_repeated_rows_keep_their_offset():
+    mod = count_fits["glm exposure"]()
+    fitted = pl.Series(mod.fittedvalues.to_numpy())
+    out = predictions(mod, by="trt")
+    known = pl.DataFrame({"trt": dat["trt"], "f": fitted}).group_by("trt").mean()
+    np.testing.assert_allclose(
+        out.sort("trt")["estimate"], known.sort("trt")["f"], rtol=1e-10
+    )
+    # `variables` repeats each row with new values of `trt`
+    out = predictions(mod, variables={"trt": [0, 1]})
+    for value in (0, 1):
+        expected = mod.predict(dat.assign(trt=value), exposure=dat["t"])
+        np.testing.assert_allclose(
+            out.filter(pl.col("trt") == value).sort("rowid")["estimate"], expected
+        )
+
+
+def test_missing_exposure_drops_the_row():
+    d = dat.head(30).copy()
+    d.loc[[2, 7], "t"] = np.nan
+    mod = smf.glm("y ~ x + trt", d, family=poisson, exposure=d["t"]).fit()
+    np.testing.assert_allclose(predictions(mod)["estimate"], mod.fittedvalues)
+
+
+def test_scalar_offset_ordered_model():
+    d = dat.assign(k=pd.Categorical(np.digitize(dat["x"], [-0.5, 0.5]), ordered=True))
+    mod = OrderedModel.from_formula("k ~ trt", d, distr="logit", offset=1.5)
+    mod = mod.fit(disp=0, method="bfgs")
+    out = predictions(mod).sort("group", "rowid")
+    np.testing.assert_allclose(out["estimate"], np.asarray(mod.predict()).T.ravel())
+
+
+def test_generalized_poisson_exposure():
+    gp = GeneralizedPoisson.from_formula("y ~ x + trt", dat, p=1, **exposure)
+    gp = gp.fit(disp=0)
+    np.testing.assert_allclose(predictions(gp)["estimate"], gp.predict())
+
+
+def test_offset_ignored_by_the_model():
+    # statsmodels ignores these when fitting, and predict() does not take them
+    mod = smf.ols("y ~ x", dat, offset=dat["off"]).fit()
+    np.testing.assert_allclose(predictions(mod)["estimate"], mod.predict())
+    mod = smf.logit("z ~ x", dat, exposure=dat["t"]).fit(disp=0)
+    np.testing.assert_allclose(predictions(mod)["estimate"], mod.predict())
+
+
+def test_gee_missing_rows():
+    d = dat.assign(g=np.arange(len(dat)) // 10)
+    d.loc[[2, 7], "x"] = np.nan
+    mod = smf.gee(
+        "y ~ x + trt", groups="g", data=d, family=poisson, offset=np.log(d["t"])
+    ).fit()
+    np.testing.assert_allclose(predictions(mod)["estimate"], mod.fittedvalues)
+
+
+@pytest.mark.parametrize("column", ["t", "g"])
+def test_gee_missing_rows_after_formula_rows(column):
+    # GEE drops row 3 (formula) without recording it, then records row 150
+    # (exposure or groups) by its position among the remaining rows.
+    d = dat.assign(g=(np.arange(len(dat)) // 10).astype(float))
+    d.loc[[3], "x"] = np.nan
+    d.loc[[150], column] = np.nan
+    mod = smf.gee(
+        "y ~ x + trt", groups="g", data=d, family=poisson, exposure=d["t"]
+    ).fit()
+    np.testing.assert_allclose(predictions(mod)["estimate"], mod.fittedvalues)
+
+
+def test_ordinal_gee_without_offset():
+    # statsmodels stores an offset of zeros for OrdinalGEE, which is ignored.
+    d = dat.assign(g=np.arange(len(dat)) // 10, k=np.digitize(dat["x"], [-0.5, 0.5]))
+    mod = smf.ordinal_gee("k ~ trt", groups="g", data=d).fit()
+    assert no_warning(datagrid, model=mod).height == 1
+
+
+def test_truncated_rows_keep_their_offset():
+    # TruncatedLFPoisson drops the rows of y = 0 without recording them
+    d = dat.assign(x=dat["x"].mask(dat.index % 17 == 0))
+    assert (d["y"] == 0).any() and d["x"].isna().any()
+    mod = TruncatedLFPoisson.from_formula(
+        "y ~ x", d, truncation=0, offset=np.log(d["t"])
+    ).fit(disp=0)
+    p = predictions(mod)
+    assert p.height == mod.model.endog.shape[0]
+    np.testing.assert_allclose(p["estimate"], mod.predict(), rtol=1e-12)
+
+
+def test_unmatched_offset_rows_raise():
+    mod = count_fits["glm offset"]()
+    # A dropped row that the data does not lack
+    mod.model.data.missing_row_idx = [0]
+    with pytest.raises(ValueError, match="could not match"):
+        predictions(mod)

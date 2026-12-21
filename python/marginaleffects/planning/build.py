@@ -26,6 +26,7 @@ from .core import (
     evaluate_comparison,
     prediction_layout,
 )
+from .offset import offset_kwargs
 
 __all__ = ["Comparison", "EvaluationGrid", "build_plan"]
 
@@ -52,7 +53,8 @@ class EvaluationGrid:
     each of them in the evaluated ``newdata`` (``None`` when they coincide).
     ``labels`` names the columns which identify interventions, such as ``term``
     and ``contrast``, and ``comparisons`` the comparison of each intervention,
-    in blocks of equal size.
+    in blocks of equal size. ``offsets`` holds the offset of each row of each
+    design, for models which take one when predicting.
     """
 
     inputs: dict[str, Any]
@@ -60,12 +62,13 @@ class EvaluationGrid:
     rows: np.ndarray | None = None
     labels: tuple[str, ...] = ()
     comparisons: tuple[Comparison, ...] = ()
+    offsets: dict[str, np.ndarray] | None = None
 
 
 _DISPLAY = {"hi": "predicted_hi", "lo": "predicted_lo", "or": "predicted"}
 
 
-def _predict_grids(model, inputs, height):
+def _predict_grids(model, inputs, height, offsets=None):
     """Predict on every grid, and check that they share one row layout."""
     coefs = np.asarray(model.get_coef())
     layout, values = None, {}
@@ -80,7 +83,9 @@ def _predict_grids(model, inputs, height):
                 "such as the square root of a negative number. Please remove these "
                 "rows from `newdata`, or change the values of `variables`."
             )
-        out = model.get_predict(params=coefs, newdata=design)
+        out = model.get_predict(
+            params=coefs, newdata=design, **offset_kwargs(offsets, name)
+        )
         if layout is None:
             layout = prediction_layout(out, design.shape[0])
         else:
@@ -256,7 +261,7 @@ def build_plan(model, grid: EvaluationGrid, *, by, wts, hypothesis, newdata=None
     columns which label the groups.
     """
     comparing = "hi" in grid.inputs
-    layout, values = _predict_grids(model, grid.inputs, grid.data.height)
+    layout, values = _predict_grids(model, grid.inputs, grid.data.height, grid.offsets)
     table = _prediction_table(grid, layout, values)
     rows = layout.rows
     blocks = None
@@ -316,9 +321,12 @@ def build_plan(model, grid: EvaluationGrid, *, by, wts, hypothesis, newdata=None
         tested = _display_rowid(tested, evaluated[unit_rows], rowid_name)
 
     inputs = dict(grid.inputs)
+    offsets = None if grid.offsets is None else dict(grid.offsets)
     if comparing and not any(group.uses_y for group in groups):
         # Only displayed: no comparison reads the reference prediction.
         inputs.pop("or")
+        if offsets is not None:
+            offsets.pop("or")
     plan = EstimationPlan(
         inputs=inputs,
         n_pred=layout.n_pred,
@@ -331,5 +339,6 @@ def build_plan(model, grid: EvaluationGrid, *, by, wts, hypothesis, newdata=None
         baseline={k: np.asarray(v, dtype=float) for k, v in values.items()},
         source_rows=rows if grid.rows is None else grid.rows[rows],
         rowid_name=rowid_name,
+        offsets=offsets,
     )
     return tested, plan, by

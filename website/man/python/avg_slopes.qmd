@@ -118,6 +118,13 @@ Step size to use when calculating numerical derivatives: (f(x+eps)-f(x))/eps. De
 
 Optional custom value for the finite difference approximation of the jacobian matrix. By default, the function uses the square root of the machine epsilon.
 
+#### `offset`, `exposure`: (float or str, optional) {.unnumbered}
+
+statsmodels models whose `predict()` takes them, such as `GLM`, `Poisson` or `Logit` (`offset` only). A number, or the name of a column of `newdata`. The exposure is on its own scale, not its log, and `offset` and `exposure` are set separately.
+
+- `newdata=None`: each row of the model data keeps its fitted offset and exposure, unless a number is supplied here. Ex: `avg_predictions(model, exposure=1)` for predictions per unit of exposure.
+- `newdata` supplied, including `datagrid()`, `"mean"` and `"balanced"`: as in statsmodels, the offset is 0 and the exposure 1, with a warning, unless supplied here. Ex: `predictions(model, newdata=datagrid(model=model, t=[1, 5]), exposure="t")`.
+
 ## Returns {.unnumbered}
 
 A Polars DataFrame with (some of) the following columns:

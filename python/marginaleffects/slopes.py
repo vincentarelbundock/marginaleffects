@@ -45,6 +45,8 @@ See the package website and vignette for examples:
 
 {param_eps_vcov}
 
+{param_offset}
+
 {returns}
 
 ## Examples

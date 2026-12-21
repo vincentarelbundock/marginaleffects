@@ -135,6 +135,14 @@ PARAM_EPS_VCOV = """\
 
 Optional custom value for the finite difference approximation of the jacobian matrix. By default, the function uses the square root of the machine epsilon."""
 
+PARAM_OFFSET = """\
+#### `offset`, `exposure`: (float or str, optional)
+
+statsmodels models whose `predict()` takes them, such as `GLM`, `Poisson` or `Logit` (`offset` only). A number, or the name of a column of `newdata`. The exposure is on its own scale, not its log, and `offset` and `exposure` are set separately.
+
+- `newdata=None`: each row of the model data keeps its fitted offset and exposure, unless a number is supplied here. Ex: `avg_predictions(model, exposure=1)` for predictions per unit of exposure.
+- `newdata` supplied, including `datagrid()`, `"mean"` and `"balanced"`: as in statsmodels, the offset is 0 and the exposure 1, with a warning, unless supplied here. Ex: `predictions(model, newdata=datagrid(model=model, t=[1, 5]), exposure="t")`."""
+
 PARAM_EPS = """\
 #### `eps`: (float, optional)
 
@@ -411,7 +419,9 @@ The fitted model includes additional attributes:
 - data: The processed data after listwise deletion.
 - formula: The original formula string.
 - formula_engine: Set to "statsmodels".
-- model: The fitted statsmodels model object."""
+- model: The fitted statsmodels model object.
+
+For a model fitted with `offset=` or `exposure=`, estimates on the model data (`newdata=None`) use each row's fitted offset and exposure. With a supplied `newdata`, they are 0 and 1, as in statsmodels' `predict()`. The `offset` and `exposure` arguments of `predictions()`, `comparisons()` and `slopes()` set them, to a number or to a column of `newdata`."""
 
 MODELS_NOTES_SKLEARN = """\
 ## Notes
@@ -471,6 +481,7 @@ SHARED_PARAMS = {
     "param_transform": PARAM_TRANSFORM,
     "param_model": PARAM_MODEL,
     "param_eps_vcov": PARAM_EPS_VCOV,
+    "param_offset": PARAM_OFFSET,
     "param_eps": PARAM_EPS,
     "param_variables_prediction": PARAM_VARIABLES_PREDICTION,
     "param_variables_comparison": PARAM_VARIABLES_COMPARISON,

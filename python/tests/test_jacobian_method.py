@@ -90,7 +90,8 @@ def test_result_operations_preserve_jacobian_method():
     assert out.filter(pl.col("rowid") < 2).jacobian_method == "analytic"
 
 
-def test_glm_offset_falls_back():
+def test_glm_offset_uses_analytic_path():
+    # The offsets of the plan enter the linear predictor.
     data = get_dataset("mtcars").to_pandas()
     model = smf.glm(
         "am ~ hp + wt",
@@ -98,4 +99,13 @@ def test_glm_offset_falls_back():
         family=sm.families.Binomial(),
         offset=np.linspace(0.1, 0.2, len(data)),
     ).fit()
-    assert predictions(model).jacobian_method != "analytic"
+    for kwargs in [{}, {"offset": 0.5}]:
+        out = predictions(model, **kwargs)
+        assert out.jacobian_method == "analytic"
+        numeric = predictions(model, eps_vcov=1e-6, **kwargs)
+        assert numeric.jacobian_method == "finite_difference"
+        np.testing.assert_allclose(out.jacobian, numeric.jacobian, rtol=1e-3)
+        out = avg_comparisons(model, variables="hp", **kwargs)
+        assert out.jacobian_method == "analytic"
+        numeric = avg_comparisons(model, variables="hp", eps_vcov=1e-6, **kwargs)
+        np.testing.assert_allclose(out.jacobian, numeric.jacobian, rtol=1e-3)

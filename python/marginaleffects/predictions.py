@@ -7,6 +7,7 @@ from .classes import MarginaleffectsResult
 from .docstrings import doc
 from .inference import attach_standard_errors
 from .planning.build import EvaluationGrid, build_plan
+from .planning.offset import check_offset_request, grid_offsets, pop_offset_request
 from .sanitize import handle_deprecated_hypotheses_argument
 from .sanitize.utils import get_type_dictionary
 from .utils import call_avg, finalize_result, prepare_base_inputs
@@ -166,6 +167,8 @@ See the package website and vignette for examples:
 
 {param_eps_vcov}
 
+{param_offset}
+
 {returns}
 
 ## Examples
@@ -214,6 +217,7 @@ def predictions(
     **kwargs,
 ) -> MarginaleffectsResult:
     hypothesis = handle_deprecated_hypotheses_argument(hypothesis, kwargs, stacklevel=2)
+    request = pop_offset_request(kwargs)
     if kwargs:
         unexpected = ", ".join(sorted(kwargs.keys()))
         raise TypeError(
@@ -235,10 +239,14 @@ def predictions(
         hypothesis=hypothesis,
     )
 
+    check_offset_request(model, request, "predictions")
     newdata = _prepare_newdata(model, newdata, modeldata, variables)
+    offsets = grid_offsets(model, {"pred": newdata}, newdata.origin, request)
     out, plan, by = build_plan(
         model,
-        EvaluationGrid(inputs={"pred": model.get_exog(newdata)}, data=newdata),
+        EvaluationGrid(
+            inputs={"pred": model.get_exog(newdata)}, data=newdata, offsets=offsets
+        ),
         by=by,
         wts=wts,
         hypothesis=hypothesis,

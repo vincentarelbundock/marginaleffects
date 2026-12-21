@@ -106,6 +106,18 @@ Performance:
 
 Bug fixes:
 
+* statsmodels models fitted with `offset=` or `exposure=` returned every
+  estimate at offset 0 and exposure 1. Issue #1831. Now:
+  - With `newdata=None`, each row of the model data keeps its fitted offset
+    and exposure.
+  - With a supplied `newdata`, including `datagrid()`, `"mean"` and
+    `"balanced"`, the offset is 0 and the exposure 1, as in statsmodels, with
+    a warning.
+  - New `offset` and `exposure` arguments of `predictions()`, `comparisons()`,
+    `slopes()` and their `avg_` versions take a number or a column of
+    `newdata`. Ex: `avg_predictions(model, exposure=1)` for predictions per
+    unit of exposure, or
+    `predictions(model, newdata=datagrid(model=model, t=[1, 5]), exposure="t")`.
 * `"lift"` and custom comparisons of a factor with more than two levels
   averaged its contrasts together, because they shared one label.
 * Boolean variables ignored requests for reversed contrasts, such as

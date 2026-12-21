@@ -1,0 +1,53 @@
+"""Offsets and exposures passed to the model with each design.
+
+Models such as statsmodels' GLM and count models take an offset at prediction
+time, which is not a column of the data. They are resolved once per call, by
+row of each grid, and stored in the plan next to the designs, so that point
+estimates and every evaluation for standard errors use the same values.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+OFFSET_KEYWORDS = ("offset", "exposure")
+
+
+def pop_offset_request(kwargs: dict) -> dict:
+    """Remove ``offset`` and ``exposure`` from ``kwargs``, unless ``None``."""
+    request = {k: kwargs.pop(k) for k in OFFSET_KEYWORDS if k in kwargs}
+    return {k: v for k, v in request.items() if v is not None}
+
+
+def check_offset_request(model, request: dict, caller: str) -> None:
+    supported = model.get_offset_keywords()
+    unsupported = [k for k in request if k not in supported]
+    if unsupported:
+        raise TypeError(
+            f"{caller}() got unexpected keyword argument(s): "
+            f"{', '.join(unsupported)}. `offset` and `exposure` are supported "
+            "only for statsmodels models whose `predict()` accepts them."
+        )
+
+
+def grid_offsets(model, frames: dict, origin, request: dict, rows=None):
+    """The offset of each row of each frame, or ``None``.
+
+    ``rows`` is the row of the evaluated ``newdata`` behind each row of the
+    frames (``None`` when they coincide). Without a supplied ``newdata``,
+    ``origin`` maps those rows to the rows of the model data.
+    """
+    model_rows = None
+    if origin.observed:
+        model_rows = origin.positions[origin.rows]
+        if rows is not None:
+            model_rows = model_rows[rows]
+    out = model.get_offsets(frames, model_rows, request)
+    if out is None:
+        return None
+    return {k: np.asarray(v, dtype=float) for k, v in out.items()}
+
+
+def offset_kwargs(offsets, name) -> dict:
+    """Keyword arguments of ``get_predict()`` for the grid ``name``."""
+    return {} if offsets is None else {"offset": offsets[name]}

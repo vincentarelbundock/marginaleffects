@@ -188,6 +188,21 @@ class ModelAbstract(ModelValidation, ABC):
     def get_df(self) -> float:
         return np.inf
 
+    def get_offset_keywords(self) -> tuple[str, ...]:
+        """Which of ``offset`` and ``exposure`` the model accepts as arguments."""
+        return ()
+
+    def get_offsets(self, frames, model_rows, request) -> dict | None:
+        """The offset of each row of each frame, or ``None`` when there is none.
+
+        ``frames`` maps grid names to data frames. ``model_rows`` is the row of
+        the model data behind each of their rows when ``newdata`` was not
+        supplied, else ``None``. ``request`` holds the ``offset`` and
+        ``exposure`` arguments. ``get_predict()`` receives the result of each
+        grid as ``offset``.
+        """
+        return None
+
     def get_fitted_model(self) -> Any:
         """Return the wrapped engine object for adapter-specific integrations."""
         return self.model

@@ -1,3 +1,7 @@
+import inspect
+import os
+import warnings
+
 import numpy as np
 import patsy
 import polars as pl
@@ -47,6 +51,117 @@ def _fitted_design_spec(model):
     return None
 
 
+# Warnings point at the user's call, outside the package.
+_PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Models whose offset is not one value per row of the data: GEE for ordinal and
+# nominal outcomes expand each row, and fill the offset with zeros when none is
+# given. Hurdle models cannot be fit with one.
+_NO_OFFSET = ("OrdinalGEE", "NominalGEE", "HurdleCountModel")
+
+
+def _offset_keywords(model):
+    """The keywords among ``offset`` and ``exposure`` that the model supports.
+
+    A keyword is supported when the model's ``predict()`` takes it. statsmodels
+    allows an exposure only with a log link, where it is ``exp`` of an offset.
+    Models whose ``predict()`` lacks the keyword also ignore it when fitting
+    (OLS, MNLogit, Logit's exposure).
+    """
+    inner = model.model
+    if type(inner).__name__ in _NO_OFFSET:
+        return ()
+    accepted = inspect.signature(inner.predict).parameters
+    out = tuple(k for k in ("offset", "exposure") if k in accepted)
+    link = getattr(getattr(inner, "family", None), "link", None)
+    if link is not None and type(link).__name__ != "Log":
+        out = tuple(k for k in out if k != "exposure")
+    return out
+
+
+def _fitted_offsets(model, keywords):
+    """The fitted offset and log exposure, one value per fitted row.
+
+    A model fit with an offset of zeros keeps it, so that the warning about new
+    data and the defaults of ``newdata=None`` treat it as given.
+    """
+    nobs = np.shape(model.model.endog)[0]
+    out = {}
+    for keyword in keywords:
+        value = getattr(model.model, keyword, None)
+        if value is None:
+            continue
+        # OrderedModel accepts a scalar offset. statsmodels stores the log of
+        # the exposure.
+        out[keyword] = np.broadcast_to(np.asarray(value, dtype=float), (nobs,))
+    return out
+
+
+def _fitted_rows(model, modeldata, formula, nobs):
+    """The rows of ``modeldata`` that statsmodels fit, in order."""
+    # statsmodels drops rows with missing values, in the offset too.
+    dropped = getattr(model.model.data, "missing_row_idx", None) or []
+    # Truncated count models then drop the rows at or below the truncation
+    # point, without recording them. ``data.endog`` still has these rows.
+    truncation = getattr(model.model, "truncation", None)
+    fitted = None
+    if truncation is not None:
+        fitted = np.asarray(model.model.data.endog).ravel() > truncation
+    if modeldata.height - len(dropped) != (nobs if fitted is None else len(fitted)):
+        # GEE drops the rows missing in its formula without recording them,
+        # and records the others among the rows that remain.
+        modeldata = fml.listwise_deletion(formula, modeldata)
+    modeldata = modeldata[np.delete(np.arange(modeldata.height), dropped)]
+    if fitted is not None and len(fitted) == modeldata.height:
+        modeldata = modeldata.filter(pl.Series(fitted))
+    if modeldata.height != nobs:
+        raise ValueError(
+            f"The offset or exposure of this {type(model.model).__name__} model "
+            f"has {nobs} rows, and marginaleffects could not match them to the "
+            f"{modeldata.height} rows of its data."
+        )
+    return modeldata
+
+
+def _requested_offset(keyword, value, frame, observed):
+    """The values of an ``offset`` or ``exposure`` argument, on the scale of
+    the linear predictor."""
+    if isinstance(value, str):
+        if observed:
+            raise ValueError(
+                f'`{keyword}="{value}"` names a column of `newdata`, but '
+                "`newdata` was not supplied. Without `newdata`, each row of the "
+                f"model data keeps its fitted {keyword}. Pass `newdata` with a "
+                f"`{value}` column, or `{keyword}=` a number."
+            )
+        if value not in frame.columns:
+            raise ValueError(
+                f'`newdata` has no column named "{value}" for `{keyword}`.'
+            )
+        values = frame[value]
+        if not values.dtype.is_numeric() or values.null_count():
+            raise ValueError(
+                f"The `{value}` column of `newdata` passed to `{keyword}` must be "
+                "numeric, with no missing value."
+            )
+        values = values.cast(pl.Float64).to_numpy()
+    elif isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
+        value, (bool, np.bool_)
+    ):
+        values = np.full(frame.height, float(value))
+    else:
+        raise TypeError(
+            f"`{keyword}` must be a number or the name of a column of `newdata`."
+        )
+    if keyword == "exposure":
+        if not (values > 0).all():
+            raise ValueError("`exposure` must be positive.")
+        values = np.log(values)
+    if not np.isfinite(values).all():
+        raise ValueError(f"`{keyword}` must be finite.")
+    return values
+
+
 class ModelStatsmodels(ModelAbstract):
     def __init__(self, model, vault=None):
         if vault is None:
@@ -68,6 +183,13 @@ class ModelStatsmodels(ModelAbstract):
         vault.coefnames = np.array(model.params.index.to_numpy())
         vault.formula = model.model.formula
         vault.modeldata = ingest(model.model.data.frame)
+        # statsmodels uses offset 0 and exposure 1 for new data, so the fitted
+        # values are kept here, by row of the model data, for `newdata=None`.
+        self.offset_keywords = _offset_keywords(model)
+        self.fitted_offsets = _fitted_offsets(model, self.offset_keywords)
+        if self.fitted_offsets:
+            nobs = np.shape(model.model.endog)[0]
+            vault.modeldata = _fitted_rows(model, vault.modeldata, vault.formula, nobs)
         vault.pandas_categorical_orders = pandas_categorical_orders
         vault.variable_names = [
             model.model.endog_names
@@ -83,6 +205,46 @@ class ModelStatsmodels(ModelAbstract):
         elif vault.model_spec is None:
             vault.formula_engine = "patsy"
         super().__init__(model, vault)
+
+    def get_offset_keywords(self):
+        return self.offset_keywords
+
+    def get_offsets(self, frames, model_rows, request):
+        """The offset of each row of each frame, with the exposure in it.
+
+        ``model_rows`` holds the row of the model data behind each row of the
+        frames when ``newdata`` was not supplied, and is ``None`` otherwise.
+        ``offset`` and ``exposure`` are resolved separately: each takes the
+        value in ``request``, else its fitted value for ``newdata=None``, else
+        statsmodels' default (offset 0, exposure 1).
+        """
+        if not request and not self.fitted_offsets:
+            return None
+        observed = model_rows is not None
+        defaulted = [k for k in self.fitted_offsets if k not in request]
+        if defaulted and not observed:
+            values = {"offset": "an offset of 0", "exposure": "an exposure of 1"}
+            warnings.warn(
+                f"The model was fitted with {' and '.join(f'`{k}`' for k in defaulted)}. "
+                f"With a supplied `newdata`, marginaleffects uses "
+                f"{' and '.join(values[k] for k in defaulted)}, as statsmodels "
+                f"does. Pass {' or '.join(f'`{k}=`' for k in defaulted)} a number "
+                "or the name of a column of `newdata` to change this.",
+                UserWarning,
+                skip_file_prefixes=(_PACKAGE_DIR,),
+            )
+        out = {}
+        for name, frame in frames.items():
+            total = np.zeros(frame.height)
+            for keyword in self.offset_keywords:
+                if keyword in request:
+                    total += _requested_offset(
+                        keyword, request[keyword], frame, observed
+                    )
+                elif observed and keyword in self.fitted_offsets:
+                    total += self.fitted_offsets[keyword][model_rows]
+            out[name] = total
+        return out
 
     def get_exog(self, newdata: pl.DataFrame):
         """Build a prediction matrix with the fitted model's encoding."""
@@ -203,15 +365,24 @@ class ModelStatsmodels(ModelAbstract):
     def _is_ordered_model(self):
         return "OrderedModel" in type(self.model.model).__name__
 
-    def get_predict(self, params, newdata: pl.DataFrame):
-        # ``newdata`` is a design matrix built by ``get_exog``.
+    def get_predict(self, params, newdata: pl.DataFrame, offset=None):
+        # ``newdata`` is a design matrix built by ``get_exog``. ``offset``
+        # holds the offset of each row, with the log exposure in it.
         exog = newdata if isinstance(newdata, np.ndarray) else newdata.to_numpy()
         # OrderedModel uses thresholds instead of an intercept. Designs aligned
         # to ``exog_names`` already lack it; an unaligned formula fallback in
         # ``get_exog`` may still include an intercept column.
         if self._is_ordered_model() and exog.shape[1] == self.model.model.k_vars + 1:
             exog = exog[:, 1:]
-        p = self.model.model.predict(params, exog)
+        kwargs = {}
+        if offset is not None:
+            kwargs["offset"] = offset
+            if "exposure" in self.offset_keywords:
+                # The exposure is in the offset. Passing None would make some
+                # models use the fitted exposure (GeneralizedPoisson in
+                # statsmodels 0.15), and they fail on an array.
+                kwargs["exposure"] = 1
+        p = self.model.model.predict(params, exog, **kwargs)
         return predictions_to_frame(p, sort_groups=True)  # sort: very important for SEs
 
     def get_df(self):
@@ -224,12 +395,9 @@ class ModelStatsmodels(ModelAbstract):
 
     def get_link_functions(self):
         inner_model = self.model.model
+        # The analytic path adds the offsets of the plan to the linear predictor.
         if type(inner_model).__name__ != "GLM":
             return None
-        for name in ("offset", "exposure"):
-            value = getattr(inner_model, name, None)
-            if value is not None and not np.allclose(value, 0):
-                return None
         link = getattr(getattr(inner_model, "family", None), "link", None)
         linkinv = getattr(link, "inverse", None)
         mu_eta = getattr(link, "inverse_deriv", None)
