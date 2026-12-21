@@ -20,9 +20,11 @@ def pop_offset_request(kwargs: dict) -> dict:
 
 
 def check_offset_request(model, request: dict, caller: str) -> None:
-    # An optional capability of adapters: see `ModelAdapter`.
-    get_keywords = getattr(model, "get_offset_keywords", None)
-    supported = () if get_keywords is None else get_keywords()
+    # An optional capability of adapters, which needs both methods: see
+    # `ModelAdapter`.
+    supported = ()
+    if hasattr(model, "get_offset_keywords") and hasattr(model, "get_offsets"):
+        supported = model.get_offset_keywords()
     unsupported = [k for k in request if k not in supported]
     if unsupported:
         raise TypeError(

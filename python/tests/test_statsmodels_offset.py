@@ -11,8 +11,11 @@ import pytest
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
 from polars.testing import assert_series_equal
-from statsmodels.discrete.count_model import ZeroInflatedPoisson
-from statsmodels.discrete.discrete_model import GeneralizedPoisson
+from statsmodels.discrete.count_model import (
+    ZeroInflatedNegativeBinomialP,
+    ZeroInflatedPoisson,
+)
+from statsmodels.discrete.discrete_model import GeneralizedPoisson, NegativeBinomialP
 from statsmodels.discrete.truncated_model import TruncatedLFPoisson
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 
@@ -357,14 +360,47 @@ def test_log_link_subclass_keeps_exposure(link):
     np.testing.assert_allclose(out["estimate"], mod.fittedvalues / dat["t"])
 
 
-@pytest.mark.parametrize("kwargs", [offset, exposure], ids=["offset", "exposure"])
-def test_zero_inflated(kwargs):
-    mod = ZeroInflatedPoisson.from_formula("y ~ x + trt", dat, **kwargs)
-    mod = mod.fit(disp=0, maxiter=500)
-    np.testing.assert_allclose(predictions(mod)["estimate"], mod.predict(), rtol=1e-10)
-    per_unit = mod.predict(dat, exposure=np.ones(len(dat)), offset=np.zeros(len(dat)))
-    out = no_warning(predictions, mod, newdata=dat, offset=0, exposure=1)
-    np.testing.assert_allclose(out["estimate"], per_unit, rtol=1e-10)
+# Overdispersed counts with excess zeros, so the negative binomial fits have
+# a covariance.
+_rng = np.random.default_rng(48)
+_mu = np.exp(0.2 + 0.3 * dat["x"] + 0.5 * dat["trt"]) * dat["t"]
+ynb = _rng.negative_binomial(2, 2 / (2 + _mu)) * (_rng.random(len(dat)) > 0.2)
+dat_nb = dat.assign(y=ynb)
+
+other_count_fits = {
+    "zip": ZeroInflatedPoisson,
+    "zinb": ZeroInflatedNegativeBinomialP,
+    # falls back to the fitted exposure when predict() gets none
+    "nbp": NegativeBinomialP,
+}
+
+
+@pytest.mark.parametrize("kwargs", ["offset", "exposure"], ids=["offset", "exposure"])
+@pytest.mark.parametrize(
+    "model", other_count_fits.values(), ids=other_count_fits.keys()
+)
+def test_other_count_models(model, kwargs):
+    value = np.log(dat_nb["t"]) if kwargs == "offset" else dat_nb["t"]
+    mod = model.from_formula("y ~ x + trt", dat_nb, **{kwargs: value})
+    mod = mod.fit(disp=0, maxiter=1000, method="bfgs")
+    np.testing.assert_allclose(predictions(mod)["estimate"], mod.predict(), rtol=1e-8)
+    # NegativeBinomialP.predict() fails on an array exposure
+    known = mod.predict(dat_nb, offset=np.full(len(dat_nb), 0.5), exposure=2.0)
+    out = no_warning(predictions, mod, newdata=dat_nb, offset=0.5, exposure=2)
+    np.testing.assert_allclose(out["estimate"], known, rtol=1e-8)
+    assert np.isfinite(out["std_error"].to_numpy()).all()
+
+
+def test_comparison_grids_take_their_own_offset():
+    # The focal variable is also the offset: its high and low grids differ.
+    mod = count_fits["glm exposure"]()
+    out = no_warning(
+        avg_comparisons, mod, variables="x", newdata=dat, offset="x", exposure=1
+    )
+    ones = np.ones(len(dat))
+    hi = mod.predict(dat.assign(x=dat["x"] + 1), offset=dat["x"] + 1, exposure=ones)
+    lo = mod.predict(dat, offset=dat["x"], exposure=ones)
+    np.testing.assert_allclose(out["estimate"], np.mean(hi - lo))
 
 
 def test_by_frame_and_weights():
@@ -373,13 +409,21 @@ def test_by_frame_and_weights():
     w = dat["t"].to_numpy()
     out = avg_predictions(mod, wts="t")
     np.testing.assert_allclose(out["estimate"], np.average(fitted, weights=w))
-    by = pd.DataFrame({"trt": [0, 1], "by": ["pooled", "pooled"]})
-    out = avg_predictions(mod, by=by)
-    np.testing.assert_allclose(out["estimate"], fitted.mean())
-    # standard errors from the analytic path match finite differences
-    numeric = avg_predictions(mod, by=by, eps_vcov=1e-6)
-    np.testing.assert_allclose(out["std_error"], numeric["std_error"], rtol=1e-4)
+    # the analytic path matches finite differences
+    pooled = pd.DataFrame({"trt": [0, 1], "by": ["pooled", "pooled"]})
+    treated = pd.DataFrame({"trt": [1], "by": ["treated"]})  # drops the other rows
+    for by, known in [
+        (pooled, fitted.mean()),
+        (treated, fitted[dat["trt"] == 1].mean()),
+    ]:
+        out = avg_predictions(mod, by=by)
+        np.testing.assert_allclose(out["estimate"], known)
+        assert out.jacobian_method == "analytic"
+        numeric = avg_predictions(mod, by=by, eps_vcov=1e-6)
+        assert numeric.jacobian_method == "finite_difference"
+        np.testing.assert_allclose(out["std_error"], numeric["std_error"], rtol=1e-4)
     out = avg_comparisons(mod, variables="trt", wts="t")
+    assert out.jacobian_method == "analytic"
     numeric = avg_comparisons(mod, variables="trt", wts="t", eps_vcov=1e-6)
     np.testing.assert_allclose(out["estimate"], numeric["estimate"])
     np.testing.assert_allclose(out["std_error"], numeric["std_error"], rtol=1e-4)

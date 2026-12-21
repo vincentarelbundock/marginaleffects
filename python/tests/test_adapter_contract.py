@@ -50,3 +50,19 @@ def test_offsets_are_an_optional_capability():
         assert "unexpected keyword argument" in str(e)
     else:
         raise AssertionError("offset= must be rejected")
+
+
+def test_offsets_need_both_methods():
+    # An adapter that names keywords but cannot resolve them rejects them.
+    from marginaleffects.planning.offset import check_offset_request
+
+    class HalfAdapter(CompleteAdapter):
+        def get_offset_keywords(self):
+            return ("offset",)
+
+    try:
+        check_offset_request(HalfAdapter(), {"offset": 0}, "predictions")
+    except TypeError as e:
+        assert "unexpected keyword argument" in str(e)
+    else:
+        raise AssertionError("offset= must be rejected")
