@@ -63,7 +63,12 @@ def predictions_to_frame(p, group_names=None, sort_groups=False) -> pl.DataFrame
 
 @runtime_checkable
 class ModelAdapter(Protocol):
-    """Explicit contract consumed by marginaleffects estimation code."""
+    """Explicit contract consumed by marginaleffects estimation code.
+
+    Optional capabilities, with defaults in ``ModelAbstract``: models which take
+    an offset when predicting implement ``get_offset_keywords()`` and
+    ``get_offsets()``, and ``get_predict()`` then accepts ``offset=``.
+    """
 
     def get_modeldata(self) -> pl.DataFrame: ...
     def get_vcov(self, vcov=True) -> np.ndarray | None: ...

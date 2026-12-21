@@ -36,3 +36,17 @@ def test_model_adapter_protocol_is_structural():
 
 def test_model_adapter_protocol_rejects_missing_capabilities():
     assert not isinstance(object(), ModelAdapter)
+
+
+def test_offsets_are_an_optional_capability():
+    from marginaleffects.planning.offset import check_offset_request, grid_offsets
+
+    adapter = CompleteAdapter()
+    check_offset_request(adapter, {}, "predictions")
+    assert grid_offsets(adapter, {}, origin=None, request={}) is None
+    try:
+        check_offset_request(adapter, {"offset": 0}, "predictions")
+    except TypeError as e:
+        assert "unexpected keyword argument" in str(e)
+    else:
+        raise AssertionError("offset= must be rejected")

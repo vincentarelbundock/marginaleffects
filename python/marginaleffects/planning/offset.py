@@ -20,7 +20,9 @@ def pop_offset_request(kwargs: dict) -> dict:
 
 
 def check_offset_request(model, request: dict, caller: str) -> None:
-    supported = model.get_offset_keywords()
+    # An optional capability of adapters: see `ModelAdapter`.
+    get_keywords = getattr(model, "get_offset_keywords", None)
+    supported = () if get_keywords is None else get_keywords()
     unsupported = [k for k in request if k not in supported]
     if unsupported:
         raise TypeError(
@@ -37,6 +39,8 @@ def grid_offsets(model, frames: dict, origin, request: dict, rows=None):
     frames (``None`` when they coincide). Without a supplied ``newdata``,
     ``origin`` maps those rows to the rows of the model data.
     """
+    if not hasattr(model, "get_offsets"):
+        return None
     model_rows = None
     if origin.observed:
         model_rows = origin.positions[origin.rows]

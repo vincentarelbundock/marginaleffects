@@ -73,8 +73,11 @@ def _offset_keywords(model):
         return ()
     accepted = inspect.signature(inner.predict).parameters
     out = tuple(k for k in ("offset", "exposure") if k in accepted)
+    from statsmodels.genmod.families.links import Log
+
     link = getattr(getattr(inner, "family", None), "link", None)
-    if link is not None and type(link).__name__ != "Log":
+    # As statsmodels checks it: `links.log` and other subclasses are logs.
+    if link is not None and not isinstance(link, Log):
         out = tuple(k for k in out if k != "exposure")
     return out
 
@@ -378,9 +381,9 @@ class ModelStatsmodels(ModelAbstract):
         if offset is not None:
             kwargs["offset"] = offset
             if "exposure" in self.offset_keywords:
-                # The exposure is in the offset. Passing None would make some
-                # models use the fitted exposure (GeneralizedPoisson in
-                # statsmodels 0.15), and they fail on an array.
+                # The exposure is in the offset. Passing None would make
+                # GeneralizedPoisson and NegativeBinomialP use the fitted
+                # exposure, even with a new `exog`.
                 kwargs["exposure"] = 1
         p = self.model.model.predict(params, exog, **kwargs)
         return predictions_to_frame(p, sort_groups=True)  # sort: very important for SEs

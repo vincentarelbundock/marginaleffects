@@ -11,6 +11,7 @@ import pytest
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
 from polars.testing import assert_series_equal
+from statsmodels.discrete.count_model import ZeroInflatedPoisson
 from statsmodels.discrete.discrete_model import GeneralizedPoisson
 from statsmodels.discrete.truncated_model import TruncatedLFPoisson
 from statsmodels.miscmodels.ordinal_model import OrderedModel
@@ -340,3 +341,60 @@ def test_unmatched_offset_rows_raise():
     mod.model.data.missing_row_idx = [0]
     with pytest.raises(ValueError, match="could not match"):
         predictions(mod)
+
+
+@pytest.mark.parametrize("link", [sm.families.links.Log, sm.families.links.log])
+def test_log_link_subclass_keeps_exposure(link):
+    # statsmodels accepts any `Log` subclass with an exposure
+    class CustomLog(link):
+        pass
+
+    mod = smf.glm(
+        "y ~ x + trt", dat, family=sm.families.Poisson(CustomLog()), **exposure
+    ).fit()
+    np.testing.assert_allclose(predictions(mod)["estimate"], mod.fittedvalues)
+    out = predictions(mod, exposure=1)
+    np.testing.assert_allclose(out["estimate"], mod.fittedvalues / dat["t"])
+
+
+@pytest.mark.parametrize("kwargs", [offset, exposure], ids=["offset", "exposure"])
+def test_zero_inflated(kwargs):
+    mod = ZeroInflatedPoisson.from_formula("y ~ x + trt", dat, **kwargs)
+    mod = mod.fit(disp=0, maxiter=500)
+    np.testing.assert_allclose(predictions(mod)["estimate"], mod.predict(), rtol=1e-10)
+    per_unit = mod.predict(dat, exposure=np.ones(len(dat)), offset=np.zeros(len(dat)))
+    out = no_warning(predictions, mod, newdata=dat, offset=0, exposure=1)
+    np.testing.assert_allclose(out["estimate"], per_unit, rtol=1e-10)
+
+
+def test_by_frame_and_weights():
+    mod = count_fits["glm exposure"]()
+    fitted = mod.fittedvalues.to_numpy()
+    w = dat["t"].to_numpy()
+    out = avg_predictions(mod, wts="t")
+    np.testing.assert_allclose(out["estimate"], np.average(fitted, weights=w))
+    by = pd.DataFrame({"trt": [0, 1], "by": ["pooled", "pooled"]})
+    out = avg_predictions(mod, by=by)
+    np.testing.assert_allclose(out["estimate"], fitted.mean())
+    # standard errors from the analytic path match finite differences
+    numeric = avg_predictions(mod, by=by, eps_vcov=1e-6)
+    np.testing.assert_allclose(out["std_error"], numeric["std_error"], rtol=1e-4)
+    out = avg_comparisons(mod, variables="trt", wts="t")
+    numeric = avg_comparisons(mod, variables="trt", wts="t", eps_vcov=1e-6)
+    np.testing.assert_allclose(out["estimate"], numeric["estimate"])
+    np.testing.assert_allclose(out["std_error"], numeric["std_error"], rtol=1e-4)
+
+
+@pytest.mark.parametrize(
+    "f",
+    [predictions, avg_predictions, comparisons, avg_comparisons, slopes, avg_slopes],
+)
+def test_one_warning_per_call(f):
+    mod = count_fits["glm exposure"]()
+    kwargs = {} if f in (predictions, avg_predictions) else {"variables": "x"}
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        f(mod, newdata=dat, **kwargs)
+    offsets = [w for w in caught if "With a supplied `newdata`" in str(w.message)]
+    assert len(offsets) == 1
+    assert offsets[0].filename == __file__
