@@ -118,6 +118,12 @@ Bug fixes:
     `newdata`. Ex: `avg_predictions(model, exposure=1)` for predictions per
     unit of exposure, or
     `predictions(model, newdata=datagrid(model=model, t=[1, 5]), exposure="t")`.
+    The `plot_*()` functions take them too, and `plot_predictions()` omits the
+    `points` when they are not on the scale of the predictions.
+  - Comparisons and slopes over the variable behind an offset or exposure:
+    `avg_comparisons(model, variables="t", newdata=dat, exposure="t")`.
+* `comparisons()` and `slopes()` over a variable which is not in the model raise
+  an informative error.
 * `"lift"` and custom comparisons of a factor with more than two levels
   averaged its contrasts together, because they shared one label.
 * Boolean variables ignored requests for reversed contrasts, such as

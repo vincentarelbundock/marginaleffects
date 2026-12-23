@@ -258,12 +258,44 @@ def _get_one_variable_hi_lo(
     raise ValueError(msg)
 
 
+def _check_focal_variables(variables, model, newdata, modeldata, offset_columns):
+    """Focal variables must enter the predictions: in the formula or the offset."""
+    if isinstance(variables, str):
+        variables = [variables]
+    known = model.get_variable_type()
+    for v in variables or ():
+        if v not in newdata.columns or v in known:
+            continue
+        if v in offset_columns and v in modeldata.columns:
+            continue
+        msg = (
+            f"`{v}` is not a variable of the model, so predictions do not depend on it."
+        )
+        keywords = getattr(model, "get_offset_keywords", tuple)()
+        if keywords:
+            args = " or ".join(f'`{k}="{v}"`' for k in keywords)
+            msg += (
+                " If the offset or exposure was computed from it, supply `newdata` "
+                f"and {args}."
+            )
+        raise ValueError(msg)
+
+
 def sanitize_variables(
-    variables, model, newdata, comparison, eps, by, wts=None, cross=False
+    variables,
+    model,
+    newdata,
+    comparison,
+    eps,
+    by,
+    wts=None,
+    cross=False,
+    offset_columns=(),
 ):
     out = []
 
     modeldata = model.get_modeldata()
+    _check_focal_variables(variables, model, newdata, modeldata, offset_columns)
 
     if cross and is_slope_comparison(comparison):
         raise ValueError(

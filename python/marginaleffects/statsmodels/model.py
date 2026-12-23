@@ -57,6 +57,9 @@ _PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Models whose offset is not one value per row of the data: GEE for ordinal and
 # nominal outcomes expand each row, and fill the offset with zeros when none is
 # given. Hurdle models cannot be fit with one.
+# Limitation: the fitted offset of OrdinalGEE and NominalGEE is ignored. With
+# statsmodels 0.15, their predict() does not take one row per observation, so
+# they fail anyway. Revisit when a release of statsmodels changes this.
 _NO_OFFSET = ("OrdinalGEE", "NominalGEE", "HurdleCountModel")
 
 

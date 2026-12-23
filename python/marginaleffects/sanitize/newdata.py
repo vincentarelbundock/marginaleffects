@@ -53,7 +53,7 @@ def _uses_rowid(model, by, wts) -> bool:
     return predictors is not None and "rowid" in predictors
 
 
-def sanitize_newdata(model, newdata, wts, by=None):
+def sanitize_newdata(model, newdata, wts, by=None, offset_columns=()):
     # Local imports keep data construction out of the sanitization module graph.
     from ..classes import MarginaleffectsResult
     from ..datagrid import datagrid
@@ -101,7 +101,9 @@ def sanitize_newdata(model, newdata, wts, by=None):
         args["FUN_other"] = lambda x: np.unique(x)
         args["grid_type"] = "balanced"
         newdata_columns = model.find_variables()
-        newdata_columns = np.unique(newdata_columns)
+        # Columns named by `offset` and `exposure` are often not in the formula.
+        extra = [x for x in offset_columns if x in modeldata.columns]
+        newdata_columns = np.unique([*newdata_columns, *extra])
         args["newdata"] = modeldata.select(newdata_columns)
         out = datagrid(**args)
 

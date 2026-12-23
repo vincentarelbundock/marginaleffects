@@ -7,7 +7,12 @@ from .classes import MarginaleffectsResult
 from .docstrings import doc
 from .inference import attach_standard_errors
 from .planning.build import EvaluationGrid, build_plan
-from .planning.offset import check_offset_request, grid_offsets, pop_offset_request
+from .planning.offset import (
+    check_offset_request,
+    grid_offsets,
+    offset_columns,
+    pop_offset_request,
+)
 from .sanitize import handle_deprecated_hypotheses_argument
 from .sanitize.utils import get_type_dictionary
 from .utils import call_avg, finalize_result, prepare_base_inputs
@@ -237,6 +242,7 @@ def predictions(
         newdata=newdata,
         wts=wts,
         hypothesis=hypothesis,
+        offset_columns=offset_columns(request),
     )
 
     check_offset_request(model, request, "predictions")

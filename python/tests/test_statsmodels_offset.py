@@ -25,6 +25,9 @@ from marginaleffects import (
     avg_slopes,
     comparisons,
     datagrid,
+    plot_comparisons,
+    plot_predictions,
+    plot_slopes,
     predictions,
     slopes,
 )
@@ -442,3 +445,115 @@ def test_one_warning_per_call(f):
     offsets = [w for w in caught if "With a supplied `newdata`" in str(w.message)]
     assert len(offsets) == 1
     assert offsets[0].filename == __file__
+
+
+def test_comparisons_over_the_exposure():
+    # t is not in the formula, only in the exposure
+    mod = count_fits["glm exposure"]()
+    rate = mod.predict(dat, exposure=np.ones(len(dat)))
+    out = no_warning(
+        avg_comparisons, mod, variables={"t": [1, 5]}, newdata=dat, exposure="t"
+    )
+    np.testing.assert_allclose(out["estimate"], 4 * rate.mean())
+    out = no_warning(avg_slopes, mod, variables="t", newdata=dat, exposure="t")
+    np.testing.assert_allclose(out["estimate"], rate.mean(), rtol=1e-6)
+
+
+@pytest.mark.parametrize("variables", ["t", ["t"], {"t": [1, 5]}])
+def test_focal_variable_outside_the_model_raises(variables):
+    mod = count_fits["glm exposure"]()
+    with pytest.raises(ValueError, match='not a variable of the model.*exposure="t"'):
+        avg_comparisons(mod, variables=variables)
+    # the exposure column is another one
+    with pytest.raises(ValueError, match="not a variable of the model"):
+        avg_comparisons(mod, variables=variables, newdata=dat, exposure="off")
+    ols = smf.ols("y ~ x", dat).fit()
+    with pytest.raises(ValueError, match="predictions do not depend on it.$"):
+        avg_comparisons(ols, variables=variables)
+
+
+def test_balanced_grid_keeps_the_exposure_column():
+    mod = count_fits["glm exposure"]()
+    out = no_warning(predictions, mod, newdata="balanced", exposure="t")
+    grid = pd.DataFrame({"x": dat["x"].mean(), "trt": [0, 1]})
+    known = mod.predict(grid, exposure=np.full(2, dat["t"].mean()))
+    np.testing.assert_allclose(out.sort("trt")["estimate"], known)
+    with pytest.raises(ValueError, match='no column named "time"'):
+        predictions(mod, newdata="balanced", exposure="time")
+
+
+def test_plots_take_an_exposure():
+    mod = count_fits["glm exposure"]()
+    mean = dat["t"].mean()
+    for f, kwargs in [
+        (plot_predictions, {"condition": "x"}),
+        (plot_comparisons, {"condition": "x", "variables": "trt"}),
+        (plot_slopes, {"condition": "trt", "variables": "x"}),
+    ]:
+        unit = no_warning(f, mod, **kwargs, exposure=1, draw=False)
+        column = no_warning(f, mod, **kwargs, exposure="t", draw=False)
+        np.testing.assert_allclose(
+            column["estimate"], unit["estimate"].to_numpy() * mean, rtol=1e-6
+        )
+        with pytest.warns(UserWarning, match="Pass `exposure=`"):
+            f(mod, **kwargs, draw=False)
+    # the fitted exposures, and one exposure for every row
+    out = no_warning(plot_predictions, mod, by="trt", draw=False)
+    np.testing.assert_allclose(
+        out.sort("trt")["estimate"], mod.fittedvalues.groupby(dat["trt"]).mean()
+    )
+    out = no_warning(plot_predictions, mod, by="trt", exposure=1, draw=False)
+    rate = mod.fittedvalues / dat["t"]
+    np.testing.assert_allclose(
+        out.sort("trt")["estimate"], rate.groupby(dat["trt"]).mean()
+    )
+
+
+def test_plot_over_the_exposure():
+    mod = count_fits["glm exposure"]()
+    out = plot_predictions(mod, condition="t", exposure="t", draw=False)
+    ratio = out["estimate"].to_numpy() / out["t"].to_numpy()
+    assert out.height == 100
+    np.testing.assert_allclose(ratio, ratio[0])
+    p = plot_predictions(mod, condition=["t", "trt"], exposure="t")
+    assert any(type(x.geom).__name__ == "geom_line" for x in p.layers)
+
+
+def _has_points(p):
+    return any(type(x.geom).__name__ == "geom_point" for x in p.layers)
+
+
+# Raw responses were observed at the fitted exposures
+@pytest.mark.parametrize(
+    "fit, kwargs, shown",
+    [
+        ("glm exposure", {"condition": "x", "exposure": "t"}, True),
+        ("glm exposure", {"by": "trt"}, True),
+        ("glm exposure", {"condition": "x"}, False),
+        ("glm exposure", {"condition": "x", "exposure": 1}, False),
+        ("glm exposure", {"by": "trt", "exposure": 1}, False),
+        ("glm exposure", {"by": "trt", "newdata": dat}, False),
+        ("glm offset", {"condition": "x", "offset": "log_t"}, True),
+        ("glm offset", {"condition": "x", "offset": 0}, False),
+        ("no offset", {"condition": "x"}, True),
+        ("no offset", {"condition": "x", "offset": 0, "exposure": 1}, True),
+        ("no offset", {"condition": "x", "exposure": 2}, False),
+        ("zero offset", {"condition": "x"}, True),
+    ],
+)
+def test_points_need_the_scale_of_the_responses(fit, kwargs, shown):
+    d = dat.assign(log_t=np.log(dat["t"]))
+    offsets = {
+        "glm exposure": {"exposure": d["t"]},
+        "glm offset": {"offset": d["log_t"]},
+        "no offset": {},
+        "zero offset": {"offset": np.zeros(len(d))},
+    }
+    mod = smf.glm("y ~ x + trt", d, family=poisson, **offsets[fit]).fit()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        p = plot_predictions(mod, points=0.5, **kwargs)
+    omitted = [w for w in caught if "`points` argument is ignored" in str(w.message)]
+    assert _has_points(p) is shown
+    assert len(omitted) == (0 if shown else 1)
+    assert all(w.filename == __file__ for w in omitted)

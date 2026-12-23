@@ -6,6 +6,7 @@ import numpy as np
 import polars as pl
 
 from .. import formula as fml
+from ..sanitize.utils import get_type_dictionary
 from ..sanitize.validation import ModelValidation
 
 
@@ -112,10 +113,15 @@ class ModelAbstract(ModelValidation, ABC):
 
     def get_variable_type(self, name=None) -> dict[str, str]:
         variables = self.vault.variables_type
-        if isinstance(name, str) and name in variables:
-            return variables[name]
-        else:
+        if not isinstance(name, str):
             return variables
+        if name in variables:
+            return variables[name]
+        modeldata = self.get_modeldata()
+        if modeldata is not None and name in modeldata.columns:
+            # A column outside the formula, such as the source of an exposure.
+            return get_type_dictionary(None, modeldata.select(name))[name]
+        return variables
 
     def set_variable_type(self, name, value):
         self.vault.variables_type[name] = value

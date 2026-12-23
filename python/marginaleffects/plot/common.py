@@ -219,7 +219,7 @@ def plot_common(model, dt, y_label, var_list, gray=False, points=0):
         scale_linetype_manual,
     )
 
-    discrete = model.get_variable_type()[var_list[0]] not in ["numeric", "integer"]
+    discrete = model.get_variable_type(var_list[0]) not in ["numeric", "integer"]
     interval = "conf_low" in dt.columns
     # Keep a plain Polars view around for dtype checks when dt is a MarginaleffectsResult.
     dt_data = dt.data if hasattr(dt, "data") else dt

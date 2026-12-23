@@ -298,6 +298,7 @@ def prepare_base_inputs(
     hypothesis,
     *,
     enforce_pyfixest_warning: bool = True,
+    offset_columns=(),
 ):
     """
     Shared helper to sanitize model, newdata, by, and hypothesis inputs.
@@ -350,7 +351,9 @@ def prepare_base_inputs(
     # understand column names get the columns it matches on instead.
     by_names = by_frame_keys(by) if by_is_frame(by) else by
     V = sanitize_vcov(vcov, model)
-    newdata = sanitize_newdata(model, newdata, wts=wts, by=by_names)
+    newdata = sanitize_newdata(
+        model, newdata, wts=wts, by=by_names, offset_columns=offset_columns
+    )
     hypothesis_null = sanitize_hypothesis_null(hypothesis)
 
     modeldata = model.get_modeldata()

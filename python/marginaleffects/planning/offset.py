@@ -19,6 +19,11 @@ def pop_offset_request(kwargs: dict) -> dict:
     return {k: v for k, v in request.items() if v is not None}
 
 
+def offset_columns(request: dict) -> tuple[str, ...]:
+    """The columns of ``newdata`` named by the ``offset`` and ``exposure``."""
+    return tuple(v for v in request.values() if isinstance(v, str))
+
+
 def check_offset_request(model, request: dict, caller: str) -> None:
     # An optional capability of adapters, which needs both methods: see
     # `ModelAdapter`.

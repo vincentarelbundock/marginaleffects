@@ -8,7 +8,12 @@ from .classes import MarginaleffectsResult
 from .docstrings import doc
 from .inference import attach_standard_errors, is_unconditional
 from .planning.build import Comparison, EvaluationGrid, build_plan
-from .planning.offset import check_offset_request, grid_offsets, pop_offset_request
+from .planning.offset import (
+    check_offset_request,
+    grid_offsets,
+    offset_columns,
+    pop_offset_request,
+)
 from .sanitize import (
     by_is_frame,
     by_maps_predictors,
@@ -296,6 +301,7 @@ def comparisons(
         wts=wts,
         hypothesis=hypothesis,
         enforce_pyfixest_warning=False,
+        offset_columns=offset_columns(request),
     )
 
     # Validate that columns used in by and variables are not String type
@@ -317,6 +323,7 @@ def comparisons(
         by=False if unit_level else by,
         wts=wts,
         cross=cross,
+        offset_columns=offset_columns(request),
     )
 
     out, plan, by = build_plan(

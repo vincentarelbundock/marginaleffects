@@ -26,7 +26,9 @@ from .common import plot_estimates
 
 {param_vcov}
 
-{param_gray}""")
+{param_gray}
+
+{param_offset_plot}""")
 def plot_slopes(
     model,
     condition=None,
@@ -41,6 +43,8 @@ def plot_slopes(
     eps=None,
     eps_vcov=None,
     gray=False,
+    offset=None,
+    exposure=None,
 ):
     model = sanitize_model(model)
 
@@ -58,6 +62,8 @@ def plot_slopes(
             wts=wts,
             eps=eps,
             eps_vcov=eps_vcov,
+            offset=offset,
+            exposure=exposure,
         )
 
     return plot_estimates(
