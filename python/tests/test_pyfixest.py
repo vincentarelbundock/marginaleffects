@@ -243,3 +243,63 @@ def test_pyfixest_standard_errors_across_models():
             "PyFixest does not yet support prediction with newdata for Poisson regression."
         )
     assert "std_error" not in comp_pois_fe.columns
+
+
+def _offset_data():
+    return pl.read_csv("tests/data/offset.csv").with_columns(log_t=pl.col("t").log())
+
+
+def test_fepois_response_scale():
+    # Same model as R's `glm(y ~ x + trt + offset(log(t)), family = poisson)`
+    fit = fepois(
+        "y ~ x + trt",
+        data=_offset_data(),
+        offset="log_t",
+        vcov="iid",
+        ssc=ssc(k_adj=False, G_adj=False),
+    )
+    for f, kwargs, fixture in [
+        (avg_comparisons, {"variables": "trt"}, "comparisons_01"),
+        (avg_slopes, {"variables": "x"}, "slopes_01"),
+        (predictions, {"vcov": False}, "predictions_01"),
+    ]:
+        known = pl.read_csv(f"tests/r/test_statsmodels_offset_{fixture}.csv")
+        out = f(fit, **kwargs)
+        assert_series_equal(
+            out["estimate"], known["estimate"], check_names=False, rel_tol=1e-5
+        )
+        if "vcov" not in kwargs:
+            assert_series_equal(
+                out["std_error"], known["std.error"], check_names=False, rel_tol=1e-4
+            )
+
+
+def test_fepois_fixed_effects_response_scale():
+    data = _offset_data().with_columns(g=pl.int_range(200) % 8)
+    fit = fepois("y ~ x + trt | g", data=data, offset="log_t")
+    out = predictions(fit, vcov=False)
+    np.testing.assert_allclose(out["estimate"], fit.predict(type="response"), rtol=1e-5)
+
+
+def test_feglm_response_scale():
+    from pyfixest.estimation import feglm
+
+    fit = feglm("z ~ x", data=_offset_data(), family="logit")
+    out = predictions(fit, vcov=False)
+    np.testing.assert_allclose(out["estimate"], fit.predict(type="response"), rtol=1e-5)
+
+
+def test_fepois_offset_column():
+    # `predict()` reads the offset from the data, so estimates depend on it
+    data = _offset_data()
+    fit = fepois("y ~ x + trt", data=data, offset="log_t")
+    hi, lo = (
+        fit.predict(newdata=data.with_columns(log_t=pl.lit(x)), type="response")
+        for x in (1.0, 0.0)
+    )
+    out = avg_comparisons(fit, variables={"log_t": [0, 1]})
+    np.testing.assert_allclose(out["estimate"], np.mean(hi - lo))
+    out = predictions(fit, newdata="balanced", vcov=False)
+    assert out.height == 2
+    with pytest.raises(ValueError, match="not a variable of the model"):
+        avg_comparisons(fit, variables="t")

@@ -39,6 +39,11 @@ class ModelPyfixest(ModelAbstract):
         # Fallback: assume linear if no method attribute
         return True
 
+    def get_offset_columns(self):
+        """The column named by ``fepois(offset=)``, which ``predict()`` reads."""
+        name = getattr(self.model, "_offset_name", None)
+        return () if name is None else (name,)
+
     def get_coef(self):
         return np.array(self.model._beta_hat)
 
@@ -98,9 +103,16 @@ class ModelPyfixest(ModelAbstract):
         except:  #  noqa
             pass
 
+        # GLMs predict on the link scale by default. As in R, estimates are on the
+        # scale of the response.
+        method = getattr(m, "_method", "feols")
+        kwargs = {}
+        if method == "fepois" or method.startswith("feglm"):
+            kwargs["type"] = "response"
+
         try:
             m._beta_hat = params
-            p = m.predict(newdata=newdata)
+            p = m.predict(newdata=newdata, **kwargs)
         finally:
             m._beta_hat = original_params
         return predictions_to_frame(p)
