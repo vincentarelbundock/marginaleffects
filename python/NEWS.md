@@ -23,6 +23,10 @@ first estimate; R starts at `b1`).
 * Bare strings such as `hypothesis="pairwise"` raise R's deprecation error;
   use the formula interface (`hypothesis="~pairwise"`).
 
+Generalized linear models from `pyfixest` (`fepois()` and `feglm()`) return
+estimates on the scale of the response, as in R. Previously, predictions,
+comparisons, and slopes were on the link scale.
+
 The estimation engine is now aligned with the R package (#1803, #1806, #1817):
 
 * Unit-level results generate `rowid` from row positions in the evaluated
@@ -125,6 +129,11 @@ Bug fixes:
   - Without `newdata`, fitted offsets do not follow the variable they were
     computed from. When that variable is in `variables`, there is a warning if
     it is also in the formula, and an error otherwise.
+  - The data frame must not be sorted or modified after fitting. If the fitted
+    offsets cannot be matched to its rows, there is an error, unless `newdata`
+    is supplied.
+* Comparisons and slopes over the `offset` column of `pyfixest.fepois()` models,
+  and `newdata="balanced"` for these models, raised errors.
 * `comparisons()` and `slopes()` over a variable which is not in the model raise
   an informative error.
 * `"lift"` and custom comparisons of a factor with more than two levels

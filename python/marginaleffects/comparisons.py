@@ -324,7 +324,7 @@ def comparisons(
         by=False if unit_level else by,
         wts=wts,
         cross=cross,
-        offset_columns=offset_columns(request),
+        offset=request,
     )
     warn_fixed_offset(model, [x.variable for x in variables], newdata.origin, request)
 

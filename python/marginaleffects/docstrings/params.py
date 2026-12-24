@@ -140,8 +140,8 @@ PARAM_OFFSET = """\
 
 statsmodels models whose `predict()` takes them, such as `GLM`, `Poisson` or `Logit` (`offset` only). A number, or the name of a column of `newdata`. The exposure is on its own scale, not its log, and `offset` and `exposure` are set separately.
 
-- `newdata=None`: each row of the model data keeps its fitted offset and exposure, unless a number is supplied here. Ex: `avg_predictions(model, exposure=1)` for predictions per unit of exposure. The fitted values are numbers, so they do not follow the variable they were computed from: to change `t`, supply `newdata` and `exposure="t"`.
-- `newdata` supplied, including `datagrid()`, `"mean"` and `"balanced"`: as in statsmodels, the offset is 0 and the exposure 1, with a warning, unless supplied here. Ex: `predictions(model, newdata=datagrid(model=model, t=[1, 5]), exposure="t")`."""
+- `newdata=None`: each row of the model data keeps its fitted offset and exposure, unless a number is supplied here. Ex: `avg_predictions(model, exposure=1)` for predictions per unit of exposure, if the model was fitted with `exposure=`. If it was fitted with `offset=np.log(t)`, use `offset=0`. The fitted values are numbers, so they do not follow the variable they were computed from: to change `t`, supply `newdata` and `exposure="t"`.
+- `newdata` supplied, including `datagrid()`, `"mean"` and `"balanced"`: as in statsmodels, the offset is 0 and the exposure 1, with a warning if the fitted values differ, unless supplied here. Ex: `predictions(model, newdata=datagrid(model=model, t=[1, 5]), exposure="t")`."""
 
 PARAM_OFFSET_PLOT = """\
 #### `offset`, `exposure`: (float or str, optional)

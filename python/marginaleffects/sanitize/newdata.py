@@ -102,7 +102,8 @@ def sanitize_newdata(model, newdata, wts, by=None, offset_columns=()):
         args["grid_type"] = "balanced"
         newdata_columns = model.find_variables()
         # Columns named by `offset` and `exposure` are often not in the formula.
-        extra = [x for x in offset_columns if x in modeldata.columns]
+        extra = [*offset_columns, *getattr(model, "get_offset_columns", tuple)()]
+        extra = [x for x in extra if x in modeldata.columns]
         newdata_columns = np.unique([*newdata_columns, *extra])
         args["newdata"] = modeldata.select(newdata_columns)
         out = datagrid(**args)

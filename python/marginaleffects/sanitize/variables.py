@@ -5,7 +5,9 @@ import numpy as np
 import polars as pl
 
 from ..comparison_registry import COMPARISONS
+from ..planning.offset import offset_columns
 from .comparison import is_slope_comparison, sanitize_comparison
+from .utils import get_type_dictionary
 
 HiLo = namedtuple(
     "HiLo",
@@ -95,9 +97,17 @@ def _get_one_variable_hi_lo(
     wts=None,
     modeldata=None,
     cross=False,
+    exposure=None,
 ):
     msg = "`value` must be a numeric, a list of length two, or 'sd'"
-    vartype = model.get_variable_type(variable)
+    if modeldata is None:
+        modeldata = model.get_modeldata()
+    if variable in modeldata.columns:
+        vartype = model.get_variable_type(variable)
+    else:
+        # Only in `newdata`: a column named by `offset` or `exposure`.
+        modeldata = newdata
+        vartype = get_type_dictionary(None, newdata.select(variable))[variable]
 
     def clean(k):
         return _clean_global(k, newdata.shape[0])
@@ -107,8 +117,12 @@ def _get_one_variable_hi_lo(
     # data. Non-numeric variables carry no eps.
     eps_value = None
     if vartype in ["integer", "numeric"]:
-        source = modeldata if modeldata is not None else model.get_modeldata()
-        eps_value = eps if eps is not None else _default_eps(source[variable])
+        eps_value = eps if eps is not None else _default_eps(modeldata[variable])
+        if eps is None and variable == exposure:
+            # The centered step must keep the smallest exposure positive.
+            smallest = newdata[variable].min()
+            if smallest is not None and smallest > 0:
+                eps_value = min(eps_value, smallest)
 
     # default
     if value is None:
@@ -258,17 +272,20 @@ def _get_one_variable_hi_lo(
     raise ValueError(msg)
 
 
-def check_focal_variables(variables, model, newdata, modeldata, offset_columns):
+def check_focal_variables(variables, model, newdata, offset_columns):
     """Focal variables must enter the predictions: in the formula or the offset."""
     if isinstance(variables, str):
         variables = [variables]
     # `find_predictors()` also finds the arguments of stateful transforms, such as
     # `standardize(x)`, which have no recorded type.
-    known = {*model.get_variable_type(), *(model.find_predictors() or ())}
+    known = {
+        *model.get_variable_type(),
+        *(model.find_predictors() or ()),
+        *offset_columns,
+        *getattr(model, "get_offset_columns", tuple)(),
+    }
     for v in variables or ():
         if v not in newdata.columns or v in known:
-            continue
-        if v in offset_columns and v in modeldata.columns:
             continue
         msg = (
             f"`{v}` is not a variable of the model, so predictions do not depend on it."
@@ -299,12 +316,18 @@ def sanitize_variables(
     by,
     wts=None,
     cross=False,
-    offset_columns=(),
+    offset=None,
 ):
+    """Contrasts of the focal variables.
+
+    ``offset`` holds the ``offset`` and ``exposure`` arguments, which can name
+    columns outside the model.
+    """
     out = []
 
     modeldata = model.get_modeldata()
-    check_focal_variables(variables, model, newdata, modeldata, offset_columns)
+    offset = offset or {}
+    check_focal_variables(variables, model, newdata, offset_columns(offset))
 
     if cross and is_slope_comparison(comparison):
         raise ValueError(
@@ -333,6 +356,7 @@ def sanitize_variables(
                     wts,
                     modeldata=modeldata,
                     cross=cross,
+                    exposure=offset.get("exposure"),
                 )
             )
 
@@ -353,6 +377,7 @@ def sanitize_variables(
                         wts,
                         modeldata=modeldata,
                         cross=cross,
+                        exposure=offset.get("exposure"),
                     )
                 )
 
@@ -371,6 +396,7 @@ def sanitize_variables(
                 wts,
                 modeldata=modeldata,
                 cross=cross,
+                exposure=offset.get("exposure"),
             )
         )
 
@@ -391,6 +417,7 @@ def sanitize_variables(
                         wts,
                         modeldata=modeldata,
                         cross=cross,
+                        exposure=offset.get("exposure"),
                     )
                 )
 

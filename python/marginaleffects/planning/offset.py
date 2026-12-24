@@ -59,6 +59,9 @@ def _source_arguments(model, variable, request) -> dict:
         # The log of the exposure is stored: zeros are the default of both.
         if fitted_as in request or not np.any(fitted):
             continue
+        if fitted.shape != values.shape:
+            # Rows which cannot be matched: `get_offsets()` raises.
+            continue
         with np.errstate(over="ignore"):
             scales = {"offset": fitted, "exposure": np.exp(fitted)}
         for keyword, scale in scales.items():

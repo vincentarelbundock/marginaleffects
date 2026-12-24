@@ -2,6 +2,7 @@
 `glm(... + offset(log(t)))`. statsmodels formulas have no `offset()`, so the
 models pass log(t) as `offset=`, or t as `exposure=`."""
 
+import re
 import warnings
 
 import numpy as np
@@ -560,6 +561,131 @@ def test_focal_variable_behind_a_logit_offset_has_no_exposure_advice():
     mod = smf.logit("z ~ x + t", dat, offset=np.log(dat["t"])).fit(disp=0)
     with pytest.warns(UserWarning, match="held fixed when `t` changes.$"):
         avg_slopes(mod, variables="t")
+
+
+def test_models_stripped_of_their_data():
+    # `remove_data()` drops the response and the design
+    mod = smf.glm("y ~ x + trt", dat, family=poisson).fit()
+    known = avg_predictions(mod, newdata=dat)
+    mod.remove_data()
+    out = avg_predictions(mod, newdata=dat)
+    np.testing.assert_allclose(out["estimate"], known["estimate"])
+    mod = count_fits["glm exposure"]()
+    known = avg_predictions(mod)
+    mod.remove_data()
+    for kwargs in ({}, {"newdata": dat, "exposure": "t"}):
+        out = no_warning(avg_predictions, mod, **kwargs)
+        np.testing.assert_allclose(out["estimate"], known["estimate"])
+
+
+def test_formula_which_fills_missing_values():
+    # statsmodels fits every row, and marginaleffects drops those missing x
+    d = dat.assign(x=dat["x"].mask(dat.index.isin([0, 50])))
+    mod = smf.glm("y ~ trt + x.fillna(0)", d, family=poisson, exposure=d["t"]).fit()
+    out = predictions(mod)
+    np.testing.assert_allclose(out["estimate"], mod.fittedvalues[d["x"].notna()])
+
+
+@pytest.mark.parametrize("by", ["x", "y", ["trt", "t"]], ids=str)
+def test_data_sorted_after_fitting_raises(by):
+    d = dat.copy()
+    mod = smf.glm("y ~ x + trt", d, family=poisson, exposure=d["t"]).fit()
+    known = avg_predictions(mod)
+    d.sort_values(by, inplace=True)
+    with pytest.raises(ValueError, match="could not match"):
+        avg_predictions(mod)
+    with pytest.raises(ValueError, match="could not match"):
+        avg_slopes(mod)
+    # the fitted exposures are not needed
+    out = no_warning(avg_predictions, mod, newdata=d, exposure="t")
+    np.testing.assert_allclose(out["estimate"], known["estimate"])
+    assert no_warning(avg_predictions, mod, exposure=1).height == 1
+
+
+def test_tied_responses_sorted_after_fitting_raise():
+    d = dat.sort_values("y", kind="stable").reset_index(drop=True)
+    mod = smf.glm("y ~ x", d, family=poisson, exposure=d["t"]).fit()
+    d.sort_values(["y", "t"], inplace=True)
+    with pytest.raises(ValueError, match="could not match"):
+        avg_predictions(mod)
+
+
+def test_transform_evaluated_without_the_dropped_rows():
+    # The mean of x changes slightly, but the rows are the same
+    d = dat.assign(off=dat["off"].mask(dat.index == 30))
+    mod = smf.glm("y ~ I(x - x.mean()) + off", d, family=poisson, exposure=d["t"]).fit()
+    out = no_warning(predictions, mod)
+    np.testing.assert_allclose(out["estimate"], mod.fittedvalues, rtol=0.01)
+
+
+def test_rows_dropped_by_a_transform():
+    # GEE does not record the rows where the log is missing
+    d = dat.assign(g=np.arange(len(dat)) // 10)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mod = smf.gee(
+            "y ~ np.log(x + 2.0) + trt",
+            groups="g",
+            data=d,
+            family=poisson,
+            exposure=d["t"],
+        ).fit()
+        with pytest.raises(ValueError, match="could not match"):
+            predictions(mod)
+    grid = d[d["x"] > -1.5]
+    out = no_warning(predictions, mod, newdata=grid, exposure="t")
+    known = mod.predict(grid, exposure=grid["t"])
+    np.testing.assert_allclose(out["estimate"], known)
+
+
+def test_slopes_over_an_exposure_with_a_wide_range():
+    pop = np.exp(np.linspace(np.log(200), np.log(5e6), len(dat)))
+    d = dat.assign(pop=pop)
+    mod = smf.glm("y ~ x", d, family=poisson, exposure=d["pop"]).fit()
+    rate = mod.predict(d, exposure=np.ones(len(d))).mean()
+    out = no_warning(avg_slopes, mod, variables="pop", newdata=d, exposure="pop")
+    np.testing.assert_allclose(out["estimate"], rate, rtol=1e-6)
+    # an explicit step, and other comparisons, are used as requested
+    for f, kwargs in [
+        (avg_slopes, {"variables": "pop", "eps": 1000.0}),
+        (avg_comparisons, {"variables": {"pop": "sd"}}),
+    ]:
+        with pytest.raises(ValueError, match="comparisons set `pop` to -"):
+            f(mod, newdata=d, exposure="pop", **kwargs)
+
+
+@pytest.mark.parametrize("variables", ["t", {"t": [1, 5]}, {"t": "sd"}])
+def test_exposure_column_only_in_newdata(variables):
+    # statsmodels takes the exposure as an array, which the data can lack
+    full = count_fits["glm exposure"]()
+    mod = smf.glm(
+        "y ~ x + trt", dat.drop(columns="t"), family=poisson, **exposure
+    ).fit()
+    grid = dat[dat["t"] > 1]
+    for f in (avg_predictions, avg_comparisons):
+        out = no_warning(f, mod, variables=variables, newdata=grid, exposure="t")
+        known = f(full, variables=variables, newdata=grid, exposure="t")
+        if isinstance(variables, dict) and isinstance(variables["t"], list):
+            np.testing.assert_allclose(out["estimate"], known["estimate"])
+        assert np.isfinite(out["std_error"].to_numpy()).all()
+    out = no_warning(avg_slopes, mod, variables="t", newdata=grid, exposure="t")
+    known = avg_slopes(full, variables="t", newdata=grid, exposure="t")
+    np.testing.assert_allclose(out["estimate"], known["estimate"], rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "fit, kwargs, advice",
+    [
+        ("glm offset", {"exposure": 1}, "`offset=0`"),
+        ("glm exposure", {"offset": 0}, "`exposure=1`"),
+    ],
+)
+def test_request_which_leaves_the_fitted_offset_warns(fit, kwargs, advice):
+    mod = count_fits[fit]()
+    with pytest.warns(UserWarning, match=f"still applies.*{re.escape(advice)}"):
+        out = avg_predictions(mod, **kwargs)
+    np.testing.assert_allclose(out["estimate"], mod.fittedvalues.mean())
+    out = no_warning(avg_predictions, mod, offset=0, exposure=1)
+    np.testing.assert_allclose(out["estimate"], (mod.fittedvalues / dat["t"]).mean())
 
 
 def test_balanced_grid_keeps_the_exposure_column():

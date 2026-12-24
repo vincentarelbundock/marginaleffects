@@ -68,7 +68,8 @@ class ModelAdapter(Protocol):
 
     Optional capabilities, with defaults in ``ModelAbstract``: models which take
     an offset when predicting implement ``get_offset_keywords()`` and
-    ``get_offsets()``, and ``get_predict()`` then accepts ``offset=``.
+    ``get_offsets()``, and ``get_predict()`` then accepts ``offset=``. Models
+    which read their offset from the data name it in ``get_offset_columns()``.
     """
 
     def get_modeldata(self) -> pl.DataFrame: ...
@@ -201,6 +202,10 @@ class ModelAbstract(ModelValidation, ABC):
 
     def get_offset_keywords(self) -> tuple[str, ...]:
         """Which of ``offset`` and ``exposure`` the model accepts as arguments."""
+        return ()
+
+    def get_offset_columns(self) -> tuple[str, ...]:
+        """Columns outside the formula that ``get_predict()`` reads as an offset."""
         return ()
 
     def get_offsets(self, frames, model_rows, request) -> dict | None:

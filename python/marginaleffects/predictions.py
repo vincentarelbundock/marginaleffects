@@ -51,10 +51,12 @@ def _focal_values(model, modeldata, variable, spec):
     if variable not in modeldata.columns:
         raise ValueError(f"There is no `{variable}` variable in the model data.")
     observed = modeldata[variable].drop_nulls()
-    # Model adapters are not required to classify their variables.
+    # Model adapters are not required to classify their variables, and the columns
+    # named by `offset` and `exposure` can be missing from the model data.
+    vartype = None
     if hasattr(model, "get_variable_type"):
         vartype = model.get_variable_type(variable)
-    else:
+    if not isinstance(vartype, str):
         vartype = get_type_dictionary(None, modeldata.select(variable))[variable]
     if callable(spec):
         spec = spec(observed)
@@ -113,19 +115,23 @@ def _focal_variables(variables) -> dict:
     raise TypeError("`variables` must be a string, a list of strings, or a dictionary.")
 
 
-def _prepare_newdata(model, newdata, modeldata, variables):
+def _prepare_newdata(model, newdata, modeldata, variables, offset_columns=()):
     """Assign values to the focal ``variables``, repeating each row."""
     variables = _focal_variables(variables)
     if not variables:
         return newdata
 
     origin = newdata.origin
+    supplied = newdata
     newdata = newdata.with_columns(pl.Series(_ROW, np.arange(newdata.height)))
     if "rowidcf" not in newdata.columns:
         newdata = newdata.with_columns(pl.col(_ROW).alias("rowidcf"))
 
     for variable, spec in variables.items():
-        values = _focal_values(model, modeldata, variable, spec).alias(variable)
+        source = modeldata
+        if variable in offset_columns and variable not in modeldata.columns:
+            source = supplied
+        values = _focal_values(model, source, variable, spec).alias(variable)
         newdata = newdata.drop(variable, strict=False)
         newdata = newdata.join(values.to_frame(), how="cross")
     newdata = newdata.sort(list(variables), maintain_order=True)
@@ -252,9 +258,11 @@ def predictions(
     if getattr(model, "fitted_offsets", None):
         # A variable outside the formula may be the source of the offset, which
         # does not follow it.
-        check_focal_variables(focal, model, newdata, modeldata, offset_columns(request))
+        check_focal_variables(focal, model, newdata, offset_columns(request))
     warn_fixed_offset(model, focal, newdata.origin, request)
-    newdata = _prepare_newdata(model, newdata, modeldata, variables)
+    newdata = _prepare_newdata(
+        model, newdata, modeldata, variables, offset_columns(request)
+    )
     offsets = grid_offsets(model, {"pred": newdata}, newdata.origin, request)
     out, plan, by = build_plan(
         model,

@@ -88,20 +88,19 @@ def _fitted_offsets(model, keywords):
     Zeros, the default of both, are kept too: they give the same predictions
     with or without ``newdata``, so they do not trigger a warning.
     """
-    nobs = np.shape(model.model.endog)[0]
-    out = {}
-    for keyword in keywords:
-        value = getattr(model.model, keyword, None)
-        if value is None:
-            continue
-        # OrderedModel accepts a scalar offset. statsmodels stores the log of
-        # the exposure.
-        out[keyword] = np.broadcast_to(np.asarray(value, dtype=float), (nobs,))
-    return out
+    out = {k: getattr(model.model, k, None) for k in keywords}
+    # statsmodels stores the log of the exposure.
+    out = {k: np.asarray(v, dtype=float) for k, v in out.items() if v is not None}
+    # OrderedModel accepts a scalar offset. The response is missing from models
+    # stripped by `remove_data()`.
+    sizes = [v.size for v in out.values() if v.ndim > 0]
+    if out and not sizes:
+        sizes = [1 if model.model.endog is None else np.shape(model.model.endog)[0]]
+    return {k: np.broadcast_to(v, (sizes[0],)) for k, v in out.items()}
 
 
 def _fitted_rows(model, modeldata, formula, nobs):
-    """The rows of ``modeldata`` that statsmodels fit, in order."""
+    """The rows of ``modeldata`` that statsmodels fit, in order, or ``None``."""
     # statsmodels drops rows with missing values, in the offset too.
     dropped = getattr(model.model.data, "missing_row_idx", None) or []
     # Truncated count models then drop the rows at or below the truncation
@@ -109,6 +108,8 @@ def _fitted_rows(model, modeldata, formula, nobs):
     truncation = getattr(model.model, "truncation", None)
     fitted = None
     if truncation is not None:
+        if model.model.data.endog is None:
+            return None
         fitted = np.asarray(model.model.data.endog).ravel() > truncation
     if modeldata.height - len(dropped) != (nobs if fitted is None else len(fitted)):
         # GEE drops the rows missing in its formula without recording them,
@@ -117,16 +118,17 @@ def _fitted_rows(model, modeldata, formula, nobs):
     modeldata = modeldata[np.delete(np.arange(modeldata.height), dropped)]
     if fitted is not None and len(fitted) == modeldata.height:
         modeldata = modeldata.filter(pl.Series(fitted))
-    if modeldata.height != nobs:
-        raise ValueError(
-            f"The offset or exposure of this {type(model.model).__name__} model "
-            f"has {nobs} rows, and marginaleffects could not match them to the "
-            f"{modeldata.height} rows of its data."
-        )
-    return modeldata
+    return modeldata if modeldata.height == nobs else None
 
 
-def _requested_offset(keyword, value, frame, observed):
+def _complete_rows(formula, modeldata):
+    """Positions of the rows without missing values in the formula variables."""
+    position = "marginaleffects__position"
+    rows = pl.Series(position, np.arange(modeldata.height))
+    return fml.listwise_deletion(formula, modeldata.with_columns(rows))[position]
+
+
+def _requested_offset(keyword, value, frame, observed, contrast=False):
     """The values of an ``offset`` or ``exposure`` argument, on the scale of
     the linear predictor."""
     if isinstance(value, str):
@@ -158,7 +160,13 @@ def _requested_offset(keyword, value, frame, observed):
         )
     if keyword == "exposure":
         if not (values > 0).all():
-            raise ValueError("`exposure` must be positive.")
+            msg = "`exposure` must be positive."
+            if contrast:
+                msg += (
+                    f" The requested comparisons set `{value}` to {np.min(values):g}: "
+                    "use other values in `variables`, or a smaller `eps`."
+                )
+            raise ValueError(msg)
         values = np.log(values)
     if not np.isfinite(values).all():
         raise ValueError(f"`{keyword}` must be finite.")
@@ -190,9 +198,22 @@ class ModelStatsmodels(ModelAbstract):
         # values are kept here, by row of the model data, for `newdata=None`.
         self.offset_keywords = _offset_keywords(model)
         self.fitted_offsets = _fitted_offsets(model, self.offset_keywords)
+        # The fitted row behind each row of the model data, or `None` when they
+        # cannot be matched, which matters only if the fitted offsets are needed.
+        self.fitted_rows = None
         if self.fitted_offsets:
-            nobs = np.shape(model.model.endog)[0]
-            vault.modeldata = _fitted_rows(model, vault.modeldata, vault.formula, nobs)
+            nobs = len(next(iter(self.fitted_offsets.values())))
+            matched = _fitted_rows(model, vault.modeldata, vault.formula, nobs)
+            if matched is not None:
+                vault.modeldata = matched
+                # The validation of the model data drops the rows with missing
+                # values. statsmodels keeps those that a transform fills, such as
+                # `x.fillna(0)`.
+                rows = _complete_rows(vault.formula, matched).to_numpy()
+                self.fitted_rows = rows
+                self.fitted_offsets = {
+                    k: v[rows] for k, v in self.fitted_offsets.items()
+                }
         vault.pandas_categorical_orders = pandas_categorical_orders
         vault.variable_names = [
             model.model.endog_names
@@ -211,6 +232,43 @@ class ModelStatsmodels(ModelAbstract):
 
     def get_offset_keywords(self):
         return self.offset_keywords
+
+    def _fitted_rows_match(self):
+        """Are the rows of the model data those that statsmodels fit, in order?
+
+        statsmodels keeps a reference to the data frame of the user, who may have
+        sorted or changed it since.
+        """
+        inner, rows = self.model.model, self.fitted_rows
+        if rows is None:
+            return False
+        if inner.exog is None:
+            # Stripped by `remove_data()`: only the number of rows is known.
+            return True
+
+        def close(x, y):
+            return np.allclose(x, y, rtol=1e-6, equal_nan=True)
+
+        modeldata, response = self.get_modeldata(), self.find_response()
+        # OrderedModel recodes the response.
+        known_response = (
+            not self._is_ordered_model()
+            and response in modeldata.columns
+            and modeldata[response].dtype.is_numeric()
+        )
+        if known_response:
+            fitted = np.asarray(inner.endog, dtype=float)[rows]
+            if not close(modeldata[response].to_numpy().astype(float), fitted):
+                return False
+        rebuilt = np.asarray(self.get_exog(modeldata), dtype=float)
+        fitted = np.asarray(inner.exog, dtype=float)[rows]
+        if rebuilt.shape != fitted.shape or close(rebuilt, fitted):
+            return True
+        # Rows with tied responses may have been reordered. Otherwise, the design
+        # can differ because a transform such as `x - x.mean()` is evaluated without
+        # the rows that statsmodels dropped.
+        reordered = close(np.sort(rebuilt, axis=0), np.sort(fitted, axis=0))
+        return known_response and not reordered
 
     def get_offsets(self, frames, model_rows, request):
         """The offset of each row of each frame, with the exposure in it.
@@ -238,15 +296,40 @@ class ModelStatsmodels(ModelAbstract):
                 UserWarning,
                 skip_file_prefixes=(PACKAGE_DIR,),
             )
+        if defaulted and observed:
+            if not self._fitted_rows_match():
+                raise ValueError(
+                    "marginaleffects could not match the fitted offset or exposure of "
+                    f"this {type(self.model.model).__name__} model to the rows of its "
+                    "data. This happens when the data frame is sorted or modified "
+                    "after fitting, or when a transform in the formula drops rows. "
+                    "Refit the model on a complete data frame which does not change, "
+                    "or supply `newdata` with `offset=` or `exposure=`."
+                )
+            if request and not any(k in self.fitted_offsets for k in request):
+                default = {"offset": "`offset=0`", "exposure": "`exposure=1`"}
+                warnings.warn(
+                    f"The model was fitted with `{defaulted[0]}`, which still applies: "
+                    f"`{next(iter(request))}` is set separately. Pass "
+                    f"{default[defaulted[0]]} to remove the fitted {defaulted[0]}.",
+                    UserWarning,
+                    skip_file_prefixes=(PACKAGE_DIR,),
+                )
         out = {}
-        for name, frame in frames.items():
+        # Check the evaluated data before the values assigned by comparisons.
+        for name in sorted(frames, key=lambda x: x in ("hi", "lo")):
+            frame = frames[name]
             total = np.zeros(frame.height)
             for keyword in self.offset_keywords:
                 if keyword in request:
                     total += _requested_offset(
-                        keyword, request[keyword], frame, observed
+                        keyword,
+                        request[keyword],
+                        frame,
+                        observed,
+                        contrast=name in ("hi", "lo"),
                     )
-                elif observed and keyword in self.fitted_offsets:
+                elif observed and keyword in defaulted:
                     total += self.fitted_offsets[keyword][model_rows]
             out[name] = total
         return out
