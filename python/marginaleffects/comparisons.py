@@ -13,6 +13,7 @@ from .planning.offset import (
     grid_offsets,
     offset_columns,
     pop_offset_request,
+    warn_fixed_offset,
 )
 from .sanitize import (
     by_is_frame,
@@ -325,6 +326,7 @@ def comparisons(
         cross=cross,
         offset_columns=offset_columns(request),
     )
+    warn_fixed_offset(model, [x.variable for x in variables], newdata.origin, request)
 
     out, plan, by = build_plan(
         model,

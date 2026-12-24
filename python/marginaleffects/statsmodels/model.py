@@ -1,5 +1,4 @@
 import inspect
-import os
 import warnings
 
 import numpy as np
@@ -10,6 +9,7 @@ from .. import formula as fml
 from ..classes import ModelAbstract, ModelVault
 from ..classes.model import predictions_to_frame
 from ..docstrings import doc
+from ..planning.offset import PACKAGE_DIR
 from ..sanitize.utils import validate_types
 from ..utils import ingest
 
@@ -51,9 +51,6 @@ def _fitted_design_spec(model):
     return None
 
 
-# Warnings point at the user's call, outside the package.
-_PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
 # Models whose offset is not one value per row of the data: GEE for ordinal and
 # nominal outcomes expand each row, and fill the offset with zeros when none is
 # given. Hurdle models cannot be fit with one.
@@ -88,8 +85,8 @@ def _offset_keywords(model):
 def _fitted_offsets(model, keywords):
     """The fitted offset and log exposure, one value per fitted row.
 
-    A model fit with an offset of zeros keeps it, so that the warning about new
-    data and the defaults of ``newdata=None`` treat it as given.
+    Zeros, the default of both, are kept too: they give the same predictions
+    with or without ``newdata``, so they do not trigger a warning.
     """
     nobs = np.shape(model.model.endog)[0]
     out = {}
@@ -227,7 +224,9 @@ class ModelStatsmodels(ModelAbstract):
         if not request and not self.fitted_offsets:
             return None
         observed = model_rows is not None
-        defaulted = [k for k in self.fitted_offsets if k not in request]
+        defaulted = [
+            k for k, v in self.fitted_offsets.items() if k not in request and np.any(v)
+        ]
         if defaulted and not observed:
             values = {"offset": "an offset of 0", "exposure": "an exposure of 1"}
             warnings.warn(
@@ -237,7 +236,7 @@ class ModelStatsmodels(ModelAbstract):
                 f"does. Pass {' or '.join(f'`{k}=`' for k in defaulted)} a number "
                 "or the name of a column of `newdata` to change this.",
                 UserWarning,
-                skip_file_prefixes=(_PACKAGE_DIR,),
+                skip_file_prefixes=(PACKAGE_DIR,),
             )
         out = {}
         for name, frame in frames.items():

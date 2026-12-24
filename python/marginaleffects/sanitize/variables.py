@@ -258,11 +258,13 @@ def _get_one_variable_hi_lo(
     raise ValueError(msg)
 
 
-def _check_focal_variables(variables, model, newdata, modeldata, offset_columns):
+def check_focal_variables(variables, model, newdata, modeldata, offset_columns):
     """Focal variables must enter the predictions: in the formula or the offset."""
     if isinstance(variables, str):
         variables = [variables]
-    known = model.get_variable_type()
+    # `find_predictors()` also finds the arguments of stateful transforms, such as
+    # `standardize(x)`, which have no recorded type.
+    known = {*model.get_variable_type(), *(model.find_predictors() or ())}
     for v in variables or ():
         if v not in newdata.columns or v in known:
             continue
@@ -273,7 +275,14 @@ def _check_focal_variables(variables, model, newdata, modeldata, offset_columns)
         )
         keywords = getattr(model, "get_offset_keywords", tuple)()
         if keywords:
-            args = " or ".join(f'`{k}="{v}"`' for k in keywords)
+            # An offset is added to the linear predictor as is: naming the source of
+            # `offset=np.log(t)` would multiply predictions by exp(t).
+            hints = {
+                "exposure": f'`exposure="{v}"`',
+                "offset": f'`offset="{v}"` if it is on the scale of the linear '
+                "predictor, such as a log",
+            }
+            args = ", or ".join(hints[k] for k in hints if k in keywords)
             msg += (
                 " If the offset or exposure was computed from it, supply `newdata` "
                 f"and {args}."
@@ -295,7 +304,7 @@ def sanitize_variables(
     out = []
 
     modeldata = model.get_modeldata()
-    _check_focal_variables(variables, model, newdata, modeldata, offset_columns)
+    check_focal_variables(variables, model, newdata, modeldata, offset_columns)
 
     if cross and is_slope_comparison(comparison):
         raise ValueError(

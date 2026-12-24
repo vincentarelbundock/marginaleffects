@@ -12,9 +12,11 @@ from .planning.offset import (
     grid_offsets,
     offset_columns,
     pop_offset_request,
+    warn_fixed_offset,
 )
 from .sanitize import handle_deprecated_hypotheses_argument
 from .sanitize.utils import get_type_dictionary
+from .sanitize.variables import check_focal_variables
 from .utils import call_avg, finalize_result, prepare_base_inputs
 
 _ROW = "marginaleffects__row"
@@ -246,6 +248,12 @@ def predictions(
     )
 
     check_offset_request(model, request, "predictions")
+    focal = list(_focal_variables(variables))
+    if getattr(model, "fitted_offsets", None):
+        # A variable outside the formula may be the source of the offset, which
+        # does not follow it.
+        check_focal_variables(focal, model, newdata, modeldata, offset_columns(request))
+    warn_fixed_offset(model, focal, newdata.origin, request)
     newdata = _prepare_newdata(model, newdata, modeldata, variables)
     offsets = grid_offsets(model, {"pred": newdata}, newdata.origin, request)
     out, plan, by = build_plan(

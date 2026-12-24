@@ -112,7 +112,7 @@ Bug fixes:
     and exposure.
   - With a supplied `newdata`, including `datagrid()`, `"mean"` and
     `"balanced"`, the offset is 0 and the exposure 1, as in statsmodels, with
-    a warning.
+    a warning when the fitted values differ.
   - New `offset` and `exposure` arguments of `predictions()`, `comparisons()`,
     `slopes()` and their `avg_` versions take a number or a column of
     `newdata`. Ex: `avg_predictions(model, exposure=1)` for predictions per
@@ -122,6 +122,9 @@ Bug fixes:
     `points` when they are not on the scale of the predictions.
   - Comparisons and slopes over the variable behind an offset or exposure:
     `avg_comparisons(model, variables="t", newdata=dat, exposure="t")`.
+  - Without `newdata`, fitted offsets do not follow the variable they were
+    computed from. When that variable is in `variables`, there is a warning if
+    it is also in the formula, and an error otherwise.
 * `comparisons()` and `slopes()` over a variable which is not in the model raise
   an informative error.
 * `"lift"` and custom comparisons of a factor with more than two levels

@@ -171,8 +171,16 @@ def test_fitted_zero_offset_is_an_offset():
     mod = smf.glm("y ~ x + trt", dat, family=poisson, offset=np.zeros(len(dat))).fit()
     out = predictions(mod, offset=1)
     np.testing.assert_allclose(out["estimate"], np.e * mod.fittedvalues)
-    with pytest.warns(UserWarning, match="With a supplied `newdata`"):
-        predictions(mod, newdata=dat)
+
+
+@pytest.mark.parametrize(
+    "kwargs", [{"offset": np.zeros(len(dat))}, {"exposure": np.ones(len(dat))}]
+)
+def test_trivial_offset_does_not_warn(kwargs):
+    # The defaults for new data are the fitted values
+    mod = smf.glm("y ~ x + trt", dat, family=poisson, **kwargs).fit()
+    out = no_warning(predictions, mod, newdata=dat)
+    np.testing.assert_allclose(out["estimate"], mod.fittedvalues)
 
 
 def test_model_without_offset():
@@ -470,6 +478,88 @@ def test_focal_variable_outside_the_model_raises(variables):
     ols = smf.ols("y ~ x", dat).fit()
     with pytest.raises(ValueError, match="predictions do not depend on it.$"):
         avg_comparisons(ols, variables=variables)
+
+
+@pytest.mark.parametrize("variables", ["t", ["t"], {"t": [1, 5]}])
+def test_predictions_over_a_variable_outside_the_model_raise(variables):
+    mod = count_fits["glm exposure"]()
+    with pytest.raises(ValueError, match='not a variable of the model.*exposure="t"'):
+        avg_predictions(mod, variables=variables)
+    with pytest.raises(ValueError, match="not a variable of the model"):
+        avg_predictions(mod, variables=variables, newdata=dat, exposure="off")
+    # models without an offset are unaffected
+    ols = smf.ols("y ~ x", dat).fit()
+    assert no_warning(avg_predictions, ols, variables=variables).height > 0
+
+
+def test_focal_variable_in_a_stateful_transform():
+    # x has no recorded type, but it is a predictor
+    mod = smf.glm("y ~ standardize(x) + trt", dat, family=poisson, **exposure).fit()
+    lo, hi = (mod.predict(dat.assign(x=x), exposure=dat["t"]).mean() for x in (0, 1))
+    out = no_warning(avg_predictions, mod, variables={"x": [0, 1]})
+    np.testing.assert_allclose(out.sort("x")["estimate"], [lo, hi])
+    out = no_warning(avg_comparisons, mod, variables={"x": [0, 1]})
+    np.testing.assert_allclose(out["estimate"], hi - lo)
+
+
+def test_predictions_over_the_exposure():
+    mod = count_fits["glm exposure"]()
+    rate = mod.predict(dat, exposure=np.ones(len(dat))).mean()
+    out = no_warning(
+        avg_predictions, mod, variables={"t": [1, 5]}, newdata=dat, exposure="t"
+    )
+    np.testing.assert_allclose(out.sort("t")["estimate"], [rate, 5 * rate])
+
+
+# t is in the formula, and the fitted offset or exposure was computed from it
+@pytest.mark.parametrize(
+    "fitted, advice",
+    [
+        ({"exposure": dat["t"]}, {"exposure": "t"}),
+        ({"offset": np.log(dat["t"])}, {"offset": 0, "exposure": "t"}),
+        ({"offset": dat["t"]}, {"offset": "t"}),
+        ({"exposure": np.exp(dat["t"])}, {"exposure": 1, "offset": "t"}),
+    ],
+    ids=["exposure", "log offset", "offset", "log exposure"],
+)
+def test_focal_variable_behind_a_fitted_offset_warns(fitted, advice):
+    mod = smf.glm("y ~ x + t", dat, family=poisson, **fitted).fit()
+    text = ", ".join(
+        f'{k}="{v}"' if isinstance(v, str) else f"{k}={v}" for k, v in advice.items()
+    )
+    match = f"held fixed when `t` changes.*supply `newdata` and `{text}`"
+    for f, kwargs in [
+        (avg_slopes, {"variables": "t"}),
+        (avg_slopes, {}),
+        (avg_comparisons, {"variables": {"t": [1, 5]}}),
+        (avg_predictions, {"variables": {"t": [1, 5]}}),
+    ]:
+        with pytest.warns(UserWarning, match=match) as caught:
+            f(mod, **kwargs)
+        assert len(caught) == 1
+        assert caught[0].filename == __file__
+    # the advice gives the total derivative: that of the linear predictor
+    # includes the offset
+    out = no_warning(avg_slopes, mod, variables="t", newdata=dat, **advice)
+    offset_slope = 1 / dat["t"] if advice.get("exposure") == "t" else 1.0
+    known = (mod.fittedvalues * (mod.params["t"] + offset_slope)).mean()
+    np.testing.assert_allclose(out["estimate"], known, rtol=1e-6)
+
+
+def test_focal_variable_apart_from_the_fitted_offset_does_not_warn():
+    mod = smf.glm("y ~ x + t", dat, family=poisson, **exposure).fit()
+    no_warning(avg_slopes, mod, variables="x")
+    no_warning(avg_slopes, mod, variables="t", exposure=1)
+    no_warning(avg_predictions, mod, by="t")
+    mod = smf.glm("y ~ x + t", dat, family=poisson, offset=dat["off"]).fit()
+    no_warning(avg_slopes, mod)
+
+
+def test_focal_variable_behind_a_logit_offset_has_no_exposure_advice():
+    # Logit takes no exposure, so no argument makes log(t) follow t
+    mod = smf.logit("z ~ x + t", dat, offset=np.log(dat["t"])).fit(disp=0)
+    with pytest.warns(UserWarning, match="held fixed when `t` changes.$"):
+        avg_slopes(mod, variables="t")
 
 
 def test_balanced_grid_keeps_the_exposure_column():

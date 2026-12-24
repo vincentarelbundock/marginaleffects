@@ -8,9 +8,15 @@ estimates and every evaluation for standard errors use the same values.
 
 from __future__ import annotations
 
+import os
+import warnings
+
 import numpy as np
 
 OFFSET_KEYWORDS = ("offset", "exposure")
+
+# Warnings point at the user's call, outside the package.
+PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def pop_offset_request(kwargs: dict) -> dict:
@@ -37,6 +43,58 @@ def check_offset_request(model, request: dict, caller: str) -> None:
             f"{', '.join(unsupported)}. `offset` and `exposure` are supported "
             "only for statsmodels models whose `predict()` accepts them."
         )
+
+
+def _source_arguments(model, variable, request) -> dict:
+    """Arguments under which a fitted offset or exposure would follow ``variable``.
+
+    Empty unless the model data show that one of the fitted values was computed
+    from ``variable``: the offset or exposure itself, its log, or its exponential.
+    """
+    values = model.get_modeldata()[variable]
+    if not values.dtype.is_numeric():
+        return {}
+    values = values.to_numpy().astype(float)
+    for fitted_as, fitted in model.fitted_offsets.items():
+        # The log of the exposure is stored: zeros are the default of both.
+        if fitted_as in request or not np.any(fitted):
+            continue
+        with np.errstate(over="ignore"):
+            scales = {"offset": fitted, "exposure": np.exp(fitted)}
+        for keyword, scale in scales.items():
+            if np.allclose(values, scale, rtol=1e-8, atol=1e-12):
+                default = {"offset": 0, "exposure": 1}[fitted_as]
+                return {fitted_as: default, keyword: variable}
+    return {}
+
+
+def warn_fixed_offset(model, focal, origin, request: dict) -> None:
+    """Warn that a fitted offset does not follow the focal variable behind it.
+
+    With a supplied ``newdata``, the fitted values are not used, and
+    ``get_offsets()`` has its own warning.
+    """
+    if not origin.observed or not getattr(model, "fitted_offsets", None):
+        return
+    modeldata = model.get_modeldata()
+    for variable in dict.fromkeys(focal):
+        if variable not in modeldata.columns:
+            continue
+        arguments = _source_arguments(model, variable, request)
+        if not arguments:
+            continue
+        msg = (
+            f"The model was fitted with an offset or exposure equal to `{variable}`, "
+            "its log, or its exponential. The fitted values are held fixed when "
+            f"`{variable}` changes."
+        )
+        if set(arguments) <= set(model.get_offset_keywords()):
+            text = ", ".join(
+                f'{k}="{v}"' if isinstance(v, str) else f"{k}={v}"
+                for k, v in arguments.items()
+            )
+            msg += f" To change both, supply `newdata` and `{text}`."
+        warnings.warn(msg, UserWarning, skip_file_prefixes=(PACKAGE_DIR,))
 
 
 def grid_offsets(model, frames: dict, origin, request: dict, rows=None):
