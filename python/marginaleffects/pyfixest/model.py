@@ -41,7 +41,12 @@ class ModelPyfixest(ModelAbstract):
 
     def get_offset_columns(self):
         """The column named by ``fepois(offset=)``, which ``predict()`` reads."""
-        name = getattr(self.model, "_offset_name", None)
+        # pyfixest 0.70 moved the name to `options.offset`
+        options = getattr(self.model, "options", None)
+        if options is not None:
+            name = getattr(options, "offset", None)
+        else:
+            name = getattr(self.model, "_offset_name", None)
         return () if name is None else (name,)
 
     def get_coef(self):
