@@ -5,7 +5,7 @@ import numpy as np
 import polars as pl
 
 from ..comparison_registry import COMPARISONS
-from ..planning.offset import offset_columns
+from ..planning.offset import REPLACE_OFFSET, offset_columns
 from .comparison import is_slope_comparison, sanitize_comparison
 from .utils import get_offset_type
 
@@ -290,19 +290,10 @@ def check_focal_variables(variables, model, newdata, offset_columns):
         msg = (
             f"`{v}` is not a variable of the model, so predictions do not depend on it."
         )
-        keywords = getattr(model, "get_offset_keywords", tuple)()
-        if keywords:
-            # An offset is added to the linear predictor as is: naming the source of
-            # `offset=np.log(t)` would multiply predictions by exp(t).
-            hints = {
-                "exposure": f'`exposure="{v}"`',
-                "offset": f'`offset="{v}"` if it is on the scale of the linear '
-                "predictor, such as a log",
-            }
-            args = ", or ".join(hints[k] for k in hints if k in keywords)
+        if getattr(model, "get_offset_keywords", tuple)():
             msg += (
-                " If the offset or exposure was computed from it, supply `newdata` "
-                f"and {args}."
+                " If the offset or exposure was computed from it, the fitted values do "
+                f"not follow it. {REPLACE_OFFSET}"
             )
         raise ValueError(msg)
 

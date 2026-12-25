@@ -129,9 +129,10 @@ Bug fixes:
   - Without `newdata`, fitted offsets do not follow the variable they were
     computed from. When that variable is in `variables`, there is a warning if
     it is also in the formula, and an error otherwise.
-  - The data frame must not be sorted or modified after fitting. If the fitted
-    offsets cannot be matched to its rows, there is an error, unless `newdata`
-    is supplied.
+  - Fitted offsets are matched to the rows of the data by their index, so the
+    data frame can be sorted after fitting. If its index was reset or its rows
+    have changed, there is an error when this is detected, unless `newdata` is
+    supplied.
 * Comparisons and slopes over the `offset` column of `pyfixest.fepois()` models,
   and `newdata="balanced"` for these models, raised errors.
 * `comparisons()` and `slopes()` over a variable which is not in the model raise

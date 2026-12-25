@@ -354,11 +354,21 @@ def test_truncated_rows_keep_their_offset():
 
 
 def test_unmatched_offset_rows_raise():
-    mod = count_fits["glm offset"]()
-    # A dropped row that the data does not lack
-    mod.model.data.missing_row_idx = [0]
-    with pytest.raises(ValueError, match="could not match"):
-        predictions(mod)
+    # The data lost a fitted row, or its values changed
+    for change in (
+        lambda d: d.drop(index=3, inplace=True),
+        lambda d: d.sort_values("t", inplace=True, ignore_index=True),
+        lambda d: d.update(d[["y"]] + 1),
+    ):
+        d = dat.copy()
+        mod = smf.glm("y ~ x", d, family=poisson, exposure=d["t"]).fit()
+        change(d)
+        with pytest.raises(ValueError, match="could not match"):
+            predictions(mod)
+        # the fitted exposures are not needed
+        out = no_warning(avg_predictions, mod, newdata=dat, exposure="t")
+        np.testing.assert_allclose(out["estimate"], mod.fittedvalues.mean())
+        assert no_warning(avg_predictions, mod, exposure=1).height == 1
 
 
 @pytest.mark.parametrize("link", [sm.families.links.Log, sm.families.links.log])
@@ -474,7 +484,7 @@ def test_comparisons_over_the_exposure():
 @pytest.mark.parametrize("variables", ["t", ["t"], {"t": [1, 5]}])
 def test_focal_variable_outside_the_model_raises(variables):
     mod = count_fits["glm exposure"]()
-    with pytest.raises(ValueError, match='not a variable of the model.*exposure="t"'):
+    with pytest.raises(ValueError, match="not a variable of the model.*exposure="):
         avg_comparisons(mod, variables=variables)
     # the exposure column is another one
     with pytest.raises(ValueError, match="not a variable of the model"):
@@ -487,7 +497,7 @@ def test_focal_variable_outside_the_model_raises(variables):
 @pytest.mark.parametrize("variables", ["t", ["t"], {"t": [1, 5]}])
 def test_predictions_over_a_variable_outside_the_model_raise(variables):
     mod = count_fits["glm exposure"]()
-    with pytest.raises(ValueError, match='not a variable of the model.*exposure="t"'):
+    with pytest.raises(ValueError, match="not a variable of the model.*exposure="):
         avg_predictions(mod, variables=variables)
     with pytest.raises(ValueError, match="not a variable of the model"):
         avg_predictions(mod, variables=variables, newdata=dat, exposure="off")
@@ -517,7 +527,7 @@ def test_predictions_over_the_exposure():
 
 # t is in the formula, and the fitted offset or exposure was computed from it
 @pytest.mark.parametrize(
-    "fitted, advice",
+    "fitted, replace",
     [
         ({"exposure": dat["t"]}, {"exposure": "t"}),
         ({"offset": np.log(dat["t"])}, {"offset": 0, "exposure": "t"}),
@@ -526,12 +536,9 @@ def test_predictions_over_the_exposure():
     ],
     ids=["exposure", "log offset", "offset", "log exposure"],
 )
-def test_focal_variable_behind_a_fitted_offset_warns(fitted, advice):
+def test_focal_variable_behind_a_fitted_offset_warns(fitted, replace):
     mod = smf.glm("y ~ x + t", dat, family=poisson, **fitted).fit()
-    text = ", ".join(
-        f'{k}="{v}"' if isinstance(v, str) else f"{k}={v}" for k, v in advice.items()
-    )
-    match = f"held fixed when `t` changes.*supply `newdata` and `{text}`"
+    match = "held fixed when `t` changes.*supply `newdata`"
     for f, kwargs in [
         (avg_slopes, {"variables": "t"}),
         (avg_slopes, {}),
@@ -542,10 +549,10 @@ def test_focal_variable_behind_a_fitted_offset_warns(fitted, advice):
             f(mod, **kwargs)
         assert len(caught) == 1
         assert caught[0].filename == __file__
-    # the advice gives the total derivative: that of the linear predictor
+    # replacing them gives the total derivative: that of the linear predictor
     # includes the offset
-    out = no_warning(avg_slopes, mod, variables="t", newdata=dat, **advice)
-    offset_slope = 1 / dat["t"] if advice.get("exposure") == "t" else 1.0
+    out = no_warning(avg_slopes, mod, variables="t", newdata=dat, **replace)
+    offset_slope = 1 / dat["t"] if replace.get("exposure") == "t" else 1.0
     known = (mod.fittedvalues * (mod.params["t"] + offset_slope)).mean()
     np.testing.assert_allclose(out["estimate"], known, rtol=1e-6)
 
@@ -559,11 +566,14 @@ def test_focal_variable_apart_from_the_fitted_offset_does_not_warn():
     no_warning(avg_slopes, mod)
 
 
-def test_focal_variable_behind_a_logit_offset_has_no_exposure_advice():
-    # Logit takes no exposure, so no argument makes log(t) follow t
-    mod = smf.logit("z ~ x + t", dat, offset=np.log(dat["t"])).fit(disp=0)
-    with pytest.warns(UserWarning, match="held fixed when `t` changes.$"):
+def test_focal_variable_behind_the_offset_only():
+    # An offset and an exposure were fitted: only the first follows t
+    w = 1.0 + np.arange(len(dat)) % 7
+    fitted = {"offset": np.log(dat["t"]), "exposure": w}
+    mod = smf.glm("y ~ x + t", dat, family=poisson, **fitted).fit()
+    with pytest.warns(UserWarning, match="held fixed when `t` changes"):
         avg_slopes(mod, variables="t")
+    no_warning(avg_slopes, mod, variables="t", offset=0)
 
 
 def test_models_stripped_of_their_data():
@@ -589,30 +599,53 @@ def test_formula_which_fills_missing_values():
     np.testing.assert_allclose(out["estimate"], mod.fittedvalues[d["x"].notna()])
 
 
-@pytest.mark.parametrize("by", ["x", "y", ["trt", "t"]], ids=str)
-def test_data_sorted_after_fitting_raises(by):
-    d = dat.copy()
-    mod = smf.glm("y ~ x + trt", d, family=poisson, exposure=d["t"]).fit()
-    known = avg_predictions(mod)
-    d.sort_values(by, inplace=True)
-    with pytest.raises(ValueError, match="could not match"):
-        avg_predictions(mod)
-    with pytest.raises(ValueError, match="could not match"):
-        avg_slopes(mod)
-    # the fitted exposures are not needed
-    out = no_warning(avg_predictions, mod, newdata=d, exposure="t")
-    np.testing.assert_allclose(out["estimate"], known["estimate"])
-    assert no_warning(avg_predictions, mod, exposure=1).height == 1
+def _transform_drops_rows(d):
+    # GEE does not record the rows where the log is missing
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return smf.gee("y ~ np.log(x + 2.0)", "g", d, family=poisson, exposure=d["t"])
 
 
-def test_stripped_data_sorted_after_fitting_raises():
-    # `remove_data()` keeps the original design and response of formulas
-    d = dat.copy()
-    mod = smf.glm("y ~ x + trt", d, family=poisson, exposure=d["t"]).fit()
-    mod.remove_data()
-    d.sort_values("x", inplace=True)
+sorted_fits = {
+    "glm": lambda d: smf.glm("y ~ x", d, family=poisson, exposure=d["t"]),
+    "transformed response": lambda d: smf.glm("np.log(y + 1) ~ x", d, offset=d["off"]),
+    "centered": lambda d: smf.poisson("y ~ I(x - x.mean()) + w", d, exposure=d["t"]),
+    "transform drops rows": _transform_drops_rows,
+    "truncated": lambda d: TruncatedLFPoisson.from_formula(
+        "y ~ x", d, offset=d["off"], truncation=0
+    ),
+    "ordered": lambda d: OrderedModel.from_formula(
+        "k ~ x", d, distr="logit", offset=d["off"]
+    ),
+}
+
+
+@pytest.mark.parametrize("stripped", [False, True], ids=["", "stripped"])
+@pytest.mark.parametrize("fit", sorted_fits.values(), ids=sorted_fits.keys())
+def test_data_sorted_after_fitting(fit, stripped):
+    # The labels of the rows show which offset is theirs
+    k = pd.Categorical(np.digitize(dat["x"] + dat["off"], [-0.5, 0.5]), ordered=True)
+    d = dat.assign(k=k, w=dat["off"].mask(dat.index == 30), g=dat.index // 10)
+    mod = fit(d)
+    mod = mod.fit() if isinstance(mod, sm.GEE | sm.GLM) else mod.fit(disp=0)
+    known = [predictions(mod), avg_comparisons(mod, variables="x")]
+    if stripped:
+        mod.remove_data()
+    d.sort_values(["trt", "t"], inplace=True)
+    out = [no_warning(predictions, mod), avg_comparisons(mod, variables="x")]
+    for x, y in zip(out, known, strict=True):
+        np.testing.assert_allclose(x["estimate"], y["estimate"], rtol=1e-6)
+        np.testing.assert_allclose(x["std_error"], y["std_error"], rtol=1e-4)
+
+
+def test_repeated_labels():
+    # Without unique labels, the order of the rows must not change
+    d = pd.concat([dat[:100], dat[:100]])
+    mod = smf.glm("y ~ x", d, family=poisson, exposure=d["t"]).fit()
+    out = no_warning(predictions, mod)
+    np.testing.assert_allclose(out["estimate"], mod.fittedvalues)
+    d.sort_values("t", inplace=True)
     with pytest.raises(ValueError, match="could not match"):
-        avg_predictions(mod)
+        predictions(mod)
 
 
 def _stripped_fits(d):
@@ -647,22 +680,6 @@ def test_zero_inflated_models_replay_stateful_transforms():
     np.testing.assert_allclose(out["estimate"], mod.predict(grid))
 
 
-def test_transformed_response():
-    # The formula transforms the response, and drops a row after x.mean()
-    d = dat.assign(w=dat["off"].mask(dat.index == 30), y=dat["y"] + 1)
-    f = "np.log(y) ~ I(x - x.mean()) + w"
-    mod = smf.glm(f, d, offset=d["off"]).fit()
-    out = no_warning(predictions, mod)
-    np.testing.assert_allclose(out["estimate"], mod.fittedvalues, atol=0.01)
-    # tied predictors: the labels of the rows show the new order
-    d = d.sort_values("trt")
-    mod = smf.glm("np.log(y) ~ trt", d, offset=d["off"]).fit()
-    no_warning(predictions, mod)
-    d.sort_values(["trt", "off"], inplace=True)
-    with pytest.raises(ValueError, match="could not match"):
-        predictions(mod)
-
-
 @pytest.mark.parametrize("categorical", [True, False])
 @pytest.mark.parametrize("value", ["scalar", "one", "rows"])
 def test_ordered_model_rows(categorical, value):
@@ -674,17 +691,6 @@ def test_ordered_model_rows(categorical, value):
     mod = mod.fit(disp=0, method="bfgs")
     out = no_warning(predictions, mod).sort("group", "rowid")
     np.testing.assert_allclose(out["estimate"], np.asarray(mod.predict()).T.ravel())
-    d.sort_values("x", inplace=True)
-    with pytest.raises(ValueError, match="could not match"):
-        predictions(mod)
-
-
-def test_tied_responses_sorted_after_fitting_raise():
-    d = dat.sort_values("y", kind="stable").reset_index(drop=True)
-    mod = smf.glm("y ~ x", d, family=poisson, exposure=d["t"]).fit()
-    d.sort_values(["y", "t"], inplace=True)
-    with pytest.raises(ValueError, match="could not match"):
-        avg_predictions(mod)
 
 
 def test_transform_evaluated_without_the_dropped_rows():
@@ -696,22 +702,10 @@ def test_transform_evaluated_without_the_dropped_rows():
 
 
 def test_rows_dropped_by_a_transform():
-    # GEE does not record the rows where the log is missing
-    d = dat.assign(g=np.arange(len(dat)) // 10)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        mod = smf.gee(
-            "y ~ np.log(x + 2.0) + trt",
-            groups="g",
-            data=d,
-            family=poisson,
-            exposure=d["t"],
-        ).fit()
-        with pytest.raises(ValueError, match="could not match"):
-            predictions(mod)
-    grid = d[d["x"] > -1.5]
-    out = no_warning(predictions, mod, newdata=grid, exposure="t")
-    known = mod.predict(grid, exposure=grid["t"])
-    np.testing.assert_allclose(out["estimate"], known)
+    mod = _transform_drops_rows(dat.assign(g=dat.index // 10)).fit()
+    out = no_warning(predictions, mod)
+    np.testing.assert_allclose(out["estimate"], mod.fittedvalues)
+    assert out.height < len(dat)
 
 
 def test_slopes_over_an_exposure_with_a_wide_range():
@@ -825,20 +819,6 @@ def test_variables_inside_functions_of_patsy():
     formula = "y ~ te(cr(x, df=3), cr(off, df=3)) + double(t) + np.log(t):trt"
     mod = smf.ols(formula, dat).fit()
     assert sanitize_model(mod).find_predictors() == ["x", "off", "t", "trt"]
-
-
-@pytest.mark.parametrize("kwargs", [{}, {"offset": 0}], ids=["fitted", "request"])
-def test_no_advice_which_discards_another_exposure(kwargs):
-    # Naming t as the exposure would replace the fitted one
-    w = 1.0 + np.arange(len(dat)) % 7
-    mod = smf.glm(
-        "y ~ x + t", dat, family=poisson, offset=np.log(dat["t"]), exposure=w
-    ).fit()
-    if kwargs:
-        no_warning(avg_slopes, mod, variables="t", **kwargs)
-        return
-    with pytest.warns(UserWarning, match="held fixed when `t` changes.$"):
-        avg_slopes(mod, variables="t")
 
 
 @pytest.mark.parametrize(
