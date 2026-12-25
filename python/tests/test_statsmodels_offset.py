@@ -26,6 +26,7 @@ from marginaleffects import (
     avg_slopes,
     comparisons,
     datagrid,
+    fit_statsmodels,
     plot_comparisons,
     plot_predictions,
     plot_slopes,
@@ -777,6 +778,33 @@ def test_names_which_are_not_variables_of_the_formula(formula, name):
     with pytest.raises(ValueError, match="not a variable of the model"):
         avg_comparisons(mod, variables=name)
     assert name not in sanitize_model(mod).find_predictors()
+
+
+@pytest.mark.parametrize(
+    "formula, names",
+    [
+        ("y ~ Sepal.Length + x", ["Sepal.Length", "x"]),
+        ("y ~ x.1 + x", ["x.1", "x"]),
+        ("y ~ `a b` + x", ["a b", "x"]),
+    ],
+)
+def test_names_of_columns_with_special_characters(formula, names):
+    # `Sepal` and `b` are columns too, but not variables of these formulas
+    columns = ["Sepal.Length", "Sepal", "x.1", "a b", "b"]
+    values = np.random.default_rng(1).uniform(1, 2, (len(dat), len(columns)))
+    d = dat.assign(**dict(zip(columns, values.T, strict=True)))
+    mod = fit_statsmodels(formula, pl.from_pandas(d), sm.OLS)
+    assert set(mod.find_predictors()) == set(names)
+    out = avg_comparisons(mod)
+    assert set(out["term"]) == set(names)
+    assert (out["estimate"].abs() > 0).all()
+
+
+def test_quoted_names_of_patsy():
+    d = dat.assign(**{"Sepal.Length": dat["off"], "Sepal": 1.0, "class": dat["t"]})
+    mod = smf.ols("y ~ Q('Sepal.Length') + Q(\"class\") + x.fillna(0)", d).fit()
+    names = sanitize_model(mod).find_predictors()
+    assert names == ["Sepal.Length", "class", "x"]
 
 
 @pytest.mark.parametrize("kwargs", [{}, {"offset": 0}], ids=["fitted", "request"])
