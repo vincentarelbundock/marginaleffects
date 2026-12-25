@@ -1,7 +1,5 @@
 import ast
-import io
 import re
-import tokenize
 
 import formulaic
 import narwhals as nw
@@ -175,44 +173,41 @@ def model_matrices(formula: str, data: "IntoFrame", formula_engine: str = "formu
         return None, exog
 
 
-def _formula_names(formula: str, columns) -> set[str] | None:
-    """Names which can refer to ``columns`` in one side of a formula.
-
-    Strings (``Treatment('white')``), the names of functions, attributes and
-    keyword arguments (``bs(x, df=4)``) do not. ``None`` if it cannot be parsed.
-    """
-    # Formulaic quotes names with backticks, and Patsy with `Q("")`.
-    out = set(re.findall(r"`([^`]+)`", formula))
-    formula = re.sub(r"`[^`]+`", " ", formula)
-    try:
-        tokens = list(tokenize.generate_tokens(io.StringIO(formula).readline))
-    except (tokenize.TokenError, SyntaxError):
-        return None
-    lines = formula.split("\n")
-    for i, token in enumerate(tokens):
-        before = [t.string for t in tokens[max(i - 2, 0) : i]]
-        after = tokens[i + 1].string if i + 1 < len(tokens) else ""
-        if token.type == tokenize.STRING and before == ["Q", "("]:
-            out.add(ast.literal_eval(token.string))
-        elif token.type == tokenize.NAME and after != "=" and before[-1:] != ["."]:
-            # Formulaic allows names with dots, such as `Sepal.Length`. Otherwise,
-            # what follows the dot is an attribute, as in `x.fillna(0)`.
-            row, start = token.start
-            match = re.match(r"([\w.]+)(\s*\()?", lines[row - 1][start:])
-            parts = match.group(1).split(".")
-            names = [".".join(parts[:j]) for j in range(len(parts), 0, -1)]
-            if match.group(2):
-                names = names[1:]
-            out.update([x for x in names if x in columns][:1])
-    return out
-
-
-def extract_patsy_variable_names(formula, columns):
-    formula = formula.split("~")[1]
-    names = _formula_names(formula, columns)
+def extract_patsy_variable_names(formula, data):
     order = {}
-    for var in columns:
-        match = re.search(rf"\b{re.escape(var)}\b", formula)
-        if match and (names is None or var in names):
+    for var in data.columns:
+        match = re.search(rf"\b{re.escape(var)}\b", formula.split("~")[1])
+        if match:
             order[var] = match.start()
     return sorted(order, key=lambda i: order[i])
+
+
+def design_variables(spec, columns) -> list[str]:
+    """The ``columns`` of the data which a fitted design uses.
+
+    ``spec`` is a Formulaic ``ModelSpec`` or a Patsy ``DesignInfo``. The text of the
+    formula is not enough: ``white`` is not a variable in ``Treatment('white')``.
+    """
+    if hasattr(spec, "variables_by_source"):
+        names = {str(x) for x in spec.variables_by_source.get("data", ())}
+    else:
+        names = set()
+        for factor in spec.factor_infos:
+            code = getattr(factor, "code", None)
+            if code is None:
+                # Not from a formula: Patsy looks up the name of the factor.
+                names.add(factor.name())
+                continue
+            for node in ast.walk(ast.parse(code, mode="eval")):
+                if isinstance(node, ast.Name):
+                    names.add(node.id)
+                elif isinstance(node, ast.Call) and ast.unparse(node.func) == "Q":
+                    args = [*node.args, *(x.value for x in node.keywords)]
+                    names.update(x.value for x in args if isinstance(x, ast.Constant))
+    # Formulaic records `x.fillna(0)` as `x.fillna`, but allows dots in names.
+    used = set()
+    for name in names:
+        while "." in name and name not in columns:
+            name = name.rpartition(".")[0]
+        used.add(name)
+    return [x for x in columns if x in used]

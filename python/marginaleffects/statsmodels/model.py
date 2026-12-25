@@ -236,9 +236,6 @@ class ModelStatsmodels(ModelAbstract):
                     k: v[kept] for k, v in self.fitted_offsets.items()
                 }
         vault.pandas_categorical_orders = pandas_categorical_orders
-        vault.variable_names = [
-            model.model.endog_names
-        ] + fml.extract_patsy_variable_names(vault.formula, vault.modeldata.columns)
 
         # Replay the fitted encoding: Formulaic and Patsy can order the same
         # interaction terms differently, and transforms have fitted state.
@@ -249,6 +246,15 @@ class ModelStatsmodels(ModelAbstract):
             vault.model_spec = spec
         elif vault.model_spec is None:
             vault.formula_engine = "patsy"
+
+        # In the order of the formula.
+        predictors = fml.extract_patsy_variable_names(vault.formula, vault.modeldata)
+        fitted_spec = vault.model_spec if spec is None else spec
+        if fitted_spec is not None:
+            used = fml.design_variables(fitted_spec, vault.modeldata.columns)
+            predictors = [x for x in predictors if x in used]
+            predictors += [x for x in used if x not in predictors]
+        vault.variable_names = [model.model.endog_names, *predictors]
         super().__init__(model, vault)
 
     def get_offset_keywords(self):

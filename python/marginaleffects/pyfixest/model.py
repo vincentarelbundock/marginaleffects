@@ -42,14 +42,15 @@ class ModelPyfixest(ModelAbstract):
 
     def get_offset_columns(self):
         """The columns in ``fepois(offset=)``, which ``predict()`` reads."""
-        # pyfixest 0.70 accepts an expression, and stores it in `options`.
-        offset = getattr(getattr(self.model, "options", None), "offset", None)
-        if offset is None:
-            offset = getattr(self.model, "_offset_name", None)
-        if offset is None:
+        # pyfixest < 0.70 only accepts the name of a column.
+        name = getattr(self.model, "_offset_name", None)
+        if name is not None:
+            return (name,)
+        # pyfixest 0.70 also accepts expressions.
+        if getattr(getattr(self.model, "options", None), "offset", None) is None:
             return ()
-        columns = self.get_modeldata().columns
-        return tuple(fml.extract_patsy_variable_names(f"~{offset}", columns))
+        spec = self.model.model_matrix.model_spec["offset"]
+        return tuple(fml.design_variables(spec, self.get_modeldata().columns))
 
     def get_coef(self):
         return np.array(self.model._beta_hat)

@@ -10,6 +10,7 @@ import pandas as pd
 import polars as pl
 import pytest
 import statsmodels.api as sm
+import statsmodels.formula
 import statsmodels.formula.api as smf
 from polars.testing import assert_series_equal
 from statsmodels.discrete.count_model import (
@@ -771,7 +772,11 @@ def test_constant_exposure_column_only_in_newdata():
         ("y ~ x.fillna(0)", "fillna"),
     ],
 )
-def test_names_which_are_not_variables_of_the_formula(formula, name):
+@pytest.mark.parametrize("engine", ["patsy", "formulaic"])
+def test_names_which_are_not_variables_of_the_formula(
+    formula, name, engine, monkeypatch
+):
+    monkeypatch.setattr(statsmodels.formula.options, "formula_engine", engine)
     race = pd.Categorical(np.array(["white", "black", "asian"])[np.arange(200) % 3])
     d = dat.assign(race=race, **{name: np.arange(200) % 7})
     mod = smf.ols(formula, d).fit()
@@ -800,11 +805,26 @@ def test_names_of_columns_with_special_characters(formula, names):
     assert (out["estimate"].abs() > 0).all()
 
 
-def test_quoted_names_of_patsy():
-    d = dat.assign(**{"Sepal.Length": dat["off"], "Sepal": 1.0, "class": dat["t"]})
-    mod = smf.ols("y ~ Q('Sepal.Length') + Q(\"class\") + x.fillna(0)", d).fit()
+@pytest.mark.parametrize("engine", ["patsy", "formulaic"])
+def test_quoted_names(engine, monkeypatch):
+    monkeypatch.setattr(statsmodels.formula.options, "formula_engine", engine)
+    d = {"Sepal.Length": dat["off"], "Sepal": 1.0, "class": dat["t"], "a (b)": dat["x"]}
+    d = dat.drop(columns="x").assign(z=dat["x"], **d)
+    formula = "y ~ Q('Sepal.Length') + Q(\"class\") + z.fillna(0)"
+    mod = smf.ols(formula, d).fit()
     names = sanitize_model(mod).find_predictors()
-    assert names == ["Sepal.Length", "class", "x"]
+    assert names == ["Sepal.Length", "class", "z"]
+    mod = smf.ols("y ~ Q('a (b)')", d).fit()
+    assert sanitize_model(mod).find_predictors() == ["a (b)"]
+
+
+def test_variables_inside_functions_of_patsy():
+    def double(v):
+        return 2 * v
+
+    formula = "y ~ te(cr(x, df=3), cr(off, df=3)) + double(t) + np.log(t):trt"
+    mod = smf.ols(formula, dat).fit()
+    assert sanitize_model(mod).find_predictors() == ["x", "off", "t", "trt"]
 
 
 @pytest.mark.parametrize("kwargs", [{}, {"offset": 0}], ids=["fitted", "request"])
