@@ -45,15 +45,16 @@ def check_offset_request(model, request: dict, caller: str) -> None:
         )
 
 
-def _source_arguments(model, variable, request) -> dict:
+def _source_arguments(model, variable, request) -> dict | None:
     """Arguments under which a fitted offset or exposure would follow ``variable``.
 
-    Empty unless the model data show that one of the fitted values was computed
+    ``None`` unless the model data show that one of the fitted values was computed
     from ``variable``: the offset or exposure itself, its log, or its exponential.
+    Empty when no arguments can express it.
     """
     values = model.get_modeldata()[variable]
     if not values.dtype.is_numeric():
-        return {}
+        return None
     values = values.to_numpy().astype(float)
     for fitted_as, fitted in model.fitted_offsets.items():
         # The log of the exposure is stored: zeros are the default of both.
@@ -66,9 +67,16 @@ def _source_arguments(model, variable, request) -> dict:
             scales = {"offset": fitted, "exposure": np.exp(fitted)}
         for keyword, scale in scales.items():
             if np.allclose(values, scale, rtol=1e-8, atol=1e-12):
+                if keyword != fitted_as and (
+                    keyword not in model.get_offset_keywords()
+                    or keyword in request
+                    or np.any(model.fitted_offsets.get(keyword, 0))
+                ):
+                    # The other argument is not available, or has another use.
+                    return {}
                 default = {"offset": 0, "exposure": 1}[fitted_as]
                 return {fitted_as: default, keyword: variable}
-    return {}
+    return None
 
 
 def warn_fixed_offset(model, focal, origin, request: dict) -> None:
@@ -84,14 +92,14 @@ def warn_fixed_offset(model, focal, origin, request: dict) -> None:
         if variable not in modeldata.columns:
             continue
         arguments = _source_arguments(model, variable, request)
-        if not arguments:
+        if arguments is None:
             continue
         msg = (
             f"The model was fitted with an offset or exposure equal to `{variable}`, "
             "its log, or its exponential. The fitted values are held fixed when "
             f"`{variable}` changes."
         )
-        if set(arguments) <= set(model.get_offset_keywords()):
+        if arguments:
             text = ", ".join(
                 f'{k}="{v}"' if isinstance(v, str) else f"{k}={v}"
                 for k, v in arguments.items()

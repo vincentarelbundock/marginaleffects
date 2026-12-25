@@ -14,15 +14,32 @@ from ..sanitize.utils import validate_types
 from ..utils import ingest
 
 
+def _fitted_data(model, name):
+    """``exog`` or ``endog`` as fitted.
+
+    `remove_data()` drops them from the model, but keeps those that a formula
+    produced on ``model.model.data``.
+    """
+    value = getattr(model.model, name, None)
+    if value is None:
+        value = getattr(model.model.data, f"orig_{name}", None)
+    return value
+
+
 def _fitted_exog_names(model):
     """Names of the fitted ``exog`` columns.
 
-    ``exog_names`` can append extra parameters after the design columns (e.g.,
-    OrderedModel thresholds), so keep only the first ``exog.shape[1]`` names.
+    ``exog_names`` can also have extra parameters, after the design columns (e.g.,
+    OrderedModel thresholds) or before them (zero-inflated models), so prefer the
+    names of the original design.
     """
     names = list(getattr(model.model, "exog_names", None) or [])
-    exog = getattr(model.model, "exog", None)
+    exog = _fitted_data(model, "exog")
     if exog is not None and np.ndim(exog) == 2:
+        original = getattr(model.model.data, "orig_exog", None)
+        columns = list(getattr(original, "columns", []))
+        if len(columns) == np.shape(exog)[1]:
+            return columns
         names = names[: np.shape(exog)[1]]
     return names
 
@@ -91,12 +108,16 @@ def _fitted_offsets(model, keywords):
     out = {k: getattr(model.model, k, None) for k in keywords}
     # statsmodels stores the log of the exposure.
     out = {k: np.asarray(v, dtype=float) for k, v in out.items() if v is not None}
-    # OrderedModel accepts a scalar offset. The response is missing from models
-    # stripped by `remove_data()`.
-    sizes = [v.size for v in out.values() if v.ndim > 0]
-    if out and not sizes:
-        sizes = [1 if model.model.endog is None else np.shape(model.model.endog)[0]]
-    return {k: np.broadcast_to(v, (sizes[0],)) for k, v in out.items()}
+    nobs = max((v.size for v in out.values()), default=0)
+    if nobs == 1:
+        # OrderedModel accepts a single offset for all rows.
+        endog = _fitted_data(model, "endog")
+        nobs = 1 if endog is None else np.shape(endog)[0]
+    return {k: np.broadcast_to(v, (nobs,)) for k, v in out.items()}
+
+
+# Holds the position of each row in the data frame passed to statsmodels.
+_POSITION = "marginaleffects__position"
 
 
 def _fitted_rows(model, modeldata, formula, nobs):
@@ -108,9 +129,12 @@ def _fitted_rows(model, modeldata, formula, nobs):
     truncation = getattr(model.model, "truncation", None)
     fitted = None
     if truncation is not None:
-        if model.model.data.endog is None:
+        endog = model.model.data.endog
+        if endog is None:
+            endog = getattr(model.model.data, "orig_endog", None)
+        if endog is None:
             return None
-        fitted = np.asarray(model.model.data.endog).ravel() > truncation
+        fitted = np.asarray(endog).ravel() > truncation
     if modeldata.height - len(dropped) != (nobs if fitted is None else len(fitted)):
         # GEE drops the rows missing in its formula without recording them,
         # and records the others among the rows that remain.
@@ -119,13 +143,6 @@ def _fitted_rows(model, modeldata, formula, nobs):
     if fitted is not None and len(fitted) == modeldata.height:
         modeldata = modeldata.filter(pl.Series(fitted))
     return modeldata if modeldata.height == nobs else None
-
-
-def _complete_rows(formula, modeldata):
-    """Positions of the rows without missing values in the formula variables."""
-    position = "marginaleffects__position"
-    rows = pl.Series(position, np.arange(modeldata.height))
-    return fml.listwise_deletion(formula, modeldata.with_columns(rows))[position]
 
 
 def _requested_offset(keyword, value, frame, observed, contrast=False):
@@ -198,26 +215,30 @@ class ModelStatsmodels(ModelAbstract):
         # values are kept here, by row of the model data, for `newdata=None`.
         self.offset_keywords = _offset_keywords(model)
         self.fitted_offsets = _fitted_offsets(model, self.offset_keywords)
-        # The fitted row behind each row of the model data, or `None` when they
-        # cannot be matched, which matters only if the fitted offsets are needed.
+        # Position in the data frame of each row that statsmodels fit, or `None`
+        # when they cannot be matched, which matters only if the fitted offsets are
+        # needed.
         self.fitted_rows = None
         if self.fitted_offsets:
             nobs = len(next(iter(self.fitted_offsets.values())))
-            matched = _fitted_rows(model, vault.modeldata, vault.formula, nobs)
+            rows = pl.Series(_POSITION, np.arange(vault.modeldata.height))
+            matched = vault.modeldata.with_columns(rows)
+            matched = _fitted_rows(model, matched, vault.formula, nobs)
             if matched is not None:
-                vault.modeldata = matched
+                self.fitted_rows = matched[_POSITION].to_numpy()
+                vault.modeldata = matched.drop(_POSITION)
                 # The validation of the model data drops the rows with missing
                 # values. statsmodels keeps those that a transform fills, such as
                 # `x.fillna(0)`.
-                rows = _complete_rows(vault.formula, matched).to_numpy()
-                self.fitted_rows = rows
+                kept = fml.listwise_deletion(vault.formula, matched)[_POSITION]
+                kept = np.isin(self.fitted_rows, kept.to_numpy())
                 self.fitted_offsets = {
-                    k: v[rows] for k, v in self.fitted_offsets.items()
+                    k: v[kept] for k, v in self.fitted_offsets.items()
                 }
         vault.pandas_categorical_orders = pandas_categorical_orders
         vault.variable_names = [
             model.model.endog_names
-        ] + fml.extract_patsy_variable_names(vault.formula, vault.modeldata)
+        ] + fml.extract_patsy_variable_names(vault.formula, vault.modeldata.columns)
 
         # Replay the fitted encoding: Formulaic and Patsy can order the same
         # interaction terms differently, and transforms have fitted state.
@@ -234,41 +255,58 @@ class ModelStatsmodels(ModelAbstract):
         return self.offset_keywords
 
     def _fitted_rows_match(self):
-        """Are the rows of the model data those that statsmodels fit, in order?
+        """Are the rows of the data frame those that statsmodels fit, in order?
 
         statsmodels keeps a reference to the data frame of the user, who may have
         sorted or changed it since.
         """
+        import pandas as pd
+
         inner, rows = self.model.model, self.fitted_rows
         if rows is None:
             return False
-        if inner.exog is None:
-            # Stripped by `remove_data()`: only the number of rows is known.
+        if not isinstance(inner.data.frame, pd.DataFrame):
+            # `fit_statsmodels()` keeps its own Polars copy.
             return True
+        exog, endog = (_fitted_data(self.model, x) for x in ("exog", "endog"))
+        if exog is None or endog is None:
+            return False
+        exog, endog = np.asarray(exog, dtype=float), np.asarray(endog, dtype=float)
+        if inner.exog is None and getattr(inner, "truncation", None) is not None:
+            # The original data have the rows that truncated count models drop.
+            fitted = endog.ravel() > inner.truncation
+            exog, endog = exog[fitted], endog[fitted]
 
         def close(x, y):
-            return np.allclose(x, y, rtol=1e-6, equal_nan=True)
+            return x.shape == y.shape and np.allclose(x, y, rtol=1e-6)
 
-        modeldata, response = self.get_modeldata(), self.find_response()
-        # OrderedModel recodes the response.
-        known_response = (
-            not self._is_ordered_model()
-            and response in modeldata.columns
-            and modeldata[response].dtype.is_numeric()
-        )
-        if known_response:
-            fitted = np.asarray(inner.endog, dtype=float)[rows]
-            if not close(modeldata[response].to_numpy().astype(float), fitted):
-                return False
-        rebuilt = np.asarray(self.get_exog(modeldata), dtype=float)
-        fitted = np.asarray(inner.exog, dtype=float)[rows]
-        if rebuilt.shape != fitted.shape or close(rebuilt, fitted):
+        # Evaluate the design on all rows, as statsmodels did: transforms such as
+        # `x - x.mean()` also depend on the rows that it dropped later.
+        frame = inner.data.frame.reset_index(drop=True)
+        rebuilt = self._pandas_design(frame).reindex(rows).to_numpy(dtype=float)
+        if not close(rebuilt, exog):
+            return False
+
+        # Rows with the same predictors may still have been reordered. Compare the
+        # response, or the labels of the rows when the formula transforms it.
+        response = inner.formula.split("~")[0].strip()
+        if response in frame.columns:
+            response = frame[response].iloc[rows]
+            if self._is_ordered_model():
+                # The response is recoded by rank, or as one indicator per level.
+                if isinstance(response.dtype, pd.CategoricalDtype):
+                    response = response.cat.codes
+                if endog.ndim == 2 and endog.shape[1] > 1:
+                    endog = endog.argmax(axis=1)
+                response = np.unique(response, return_inverse=True)[1]
+                endog = np.unique(endog, return_inverse=True)[1]
+                return close(response, endog)
+            if pd.api.types.is_numeric_dtype(response):
+                return close(response.to_numpy(dtype=float), endog.ravel())
+        labels = getattr(inner.data, "row_labels", None)
+        if labels is None or len(labels) != len(rows):
             return True
-        # Rows with tied responses may have been reordered. Otherwise, the design
-        # can differ because a transform such as `x - x.mean()` is evaluated without
-        # the rows that statsmodels dropped.
-        reordered = close(np.sort(rebuilt, axis=0), np.sort(fitted, axis=0))
-        return known_response and not reordered
+        return np.array_equal(inner.data.frame.index[rows], labels)
 
     def get_offsets(self, frames, model_rows, request):
         """The offset of each row of each frame, with the exposure in it.
@@ -343,7 +381,7 @@ class ModelStatsmodels(ModelAbstract):
             return self._align_to_fitted(exog, exog.design_info.column_names)
 
         if self.vault.model_spec is not None:
-            exog = self._replay_model_spec(newdata)
+            exog = self._replay_model_spec(newdata.to_pandas())
             return self._align_to_fitted(exog, exog.columns)
 
         # No fitted spec: rebuild from the formula. Patsy and Formulaic can
@@ -365,13 +403,31 @@ class ModelStatsmodels(ModelAbstract):
             return self._align_to_fitted(exog, columns)
         return exog
 
-    def _replay_model_spec(self, newdata):
+    def _pandas_design(self, frame):
+        """The fitted columns of the design, with the index of a pandas ``frame``.
+
+        Rows for which the design is missing are dropped.
+        """
+        if self.vault.model_spec is not None:
+            exog = self._replay_model_spec(frame)
+        else:
+            design = self.vault.design_info_patsy
+            if design is None:
+                design = patsy.dmatrix(self.get_formula().split("~", 1)[1], frame)
+                design = design.design_info
+            exog = patsy.build_design_matrices([design], frame, return_type="dataframe")
+            exog = exog[0]
+        if not set(_fitted_exog_names(self.model)).issubset(exog.columns):
+            return exog
+        out = self._align_to_fitted(exog, exog.columns)
+        out.index = exog.index
+        return out
+
+    def _replay_model_spec(self, frame):
         from formulaic.errors import FactorEvaluationError
 
         try:
-            return self.vault.model_spec.get_model_matrix(
-                newdata.to_pandas(), context={"np": np}
-            )
+            return self.vault.model_spec.get_model_matrix(frame, context={"np": np})
         except FactorEvaluationError as exc:
             raise ValueError(
                 "marginaleffects could not rebuild the design matrix of this "

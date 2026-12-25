@@ -3,6 +3,7 @@ import re
 import numpy as np
 import polars as pl
 
+from .. import formula as fml
 from ..classes import ModelAbstract, ModelVault
 from ..classes.model import predictions_to_frame
 from ..utils import ingest
@@ -40,14 +41,15 @@ class ModelPyfixest(ModelAbstract):
         return True
 
     def get_offset_columns(self):
-        """The column named by ``fepois(offset=)``, which ``predict()`` reads."""
-        # pyfixest 0.70 moved the name to `options.offset`
-        options = getattr(self.model, "options", None)
-        if options is not None:
-            name = getattr(options, "offset", None)
-        else:
-            name = getattr(self.model, "_offset_name", None)
-        return () if name is None else (name,)
+        """The columns in ``fepois(offset=)``, which ``predict()`` reads."""
+        # pyfixest 0.70 accepts an expression, and stores it in `options`.
+        offset = getattr(getattr(self.model, "options", None), "offset", None)
+        if offset is None:
+            offset = getattr(self.model, "_offset_name", None)
+        if offset is None:
+            return ()
+        columns = self.get_modeldata().columns
+        return tuple(fml.extract_patsy_variable_names(f"~{offset}", columns))
 
     def get_coef(self):
         return np.array(self.model._beta_hat)

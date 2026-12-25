@@ -289,6 +289,17 @@ def test_feglm_response_scale():
     np.testing.assert_allclose(out["estimate"], fit.predict(type="response"), rtol=1e-5)
 
 
+def test_fepois_offset_expression():
+    data = _offset_data()
+    try:
+        fit = fepois("y ~ x + trt", data=data, offset="np.log(t)")
+    except ValueError:
+        pytest.skip("pyfixest < 0.70 only accepts the name of a column.")
+    rate = fit.predict(newdata=data.with_columns(t=pl.lit(1.0)), type="response")
+    out = avg_comparisons(fit, variables={"t": [1, 5]})
+    np.testing.assert_allclose(out["estimate"], 4 * np.mean(rate))
+
+
 def test_fepois_offset_column():
     # `predict()` reads the offset from the data, so estimates depend on it
     data = _offset_data()

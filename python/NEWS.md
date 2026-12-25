@@ -135,7 +135,12 @@ Bug fixes:
 * Comparisons and slopes over the `offset` column of `pyfixest.fepois()` models,
   and `newdata="balanced"` for these models, raised errors.
 * `comparisons()` and `slopes()` over a variable which is not in the model raise
-  an informative error.
+  an informative error. For statsmodels models, columns of the data named like a
+  string or an argument in the formula, such as `df` in `bs(x, df=4)`, are no
+  longer treated as predictors.
+* Zero-inflated statsmodels models, and count and ordinal models stripped by
+  `remove_data()`, recomputed stateful transforms such as `standardize(x)` on
+  `newdata`, instead of using the fitted mean and scale.
 * `"lift"` and custom comparisons of a factor with more than two levels
   averaged its contrasts together, because they shared one label.
 * Boolean variables ignored requests for reversed contrasts, such as

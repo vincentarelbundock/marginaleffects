@@ -15,7 +15,7 @@ from .planning.offset import (
     warn_fixed_offset,
 )
 from .sanitize import handle_deprecated_hypotheses_argument
-from .sanitize.utils import get_type_dictionary
+from .sanitize.utils import get_offset_type, get_type_dictionary
 from .sanitize.variables import check_focal_variables
 from .utils import call_avg, finalize_result, prepare_base_inputs
 
@@ -51,12 +51,13 @@ def _focal_values(model, modeldata, variable, spec):
     if variable not in modeldata.columns:
         raise ValueError(f"There is no `{variable}` variable in the model data.")
     observed = modeldata[variable].drop_nulls()
-    # Model adapters are not required to classify their variables, and the columns
-    # named by `offset` and `exposure` can be missing from the model data.
-    vartype = None
+    # Model adapters are not required to classify their variables.
     if hasattr(model, "get_variable_type"):
         vartype = model.get_variable_type(variable)
-    if not isinstance(vartype, str):
+        if not isinstance(vartype, str):
+            # Only in `newdata`: a column named by `offset` or `exposure`.
+            vartype = get_offset_type(modeldata, variable)
+    else:
         vartype = get_type_dictionary(None, modeldata.select(variable))[variable]
     if callable(spec):
         spec = spec(observed)

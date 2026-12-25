@@ -7,7 +7,7 @@ import polars as pl
 from ..comparison_registry import COMPARISONS
 from ..planning.offset import offset_columns
 from .comparison import is_slope_comparison, sanitize_comparison
-from .utils import get_type_dictionary
+from .utils import get_offset_type
 
 HiLo = namedtuple(
     "HiLo",
@@ -107,7 +107,7 @@ def _get_one_variable_hi_lo(
     else:
         # Only in `newdata`: a column named by `offset` or `exposure`.
         modeldata = newdata
-        vartype = get_type_dictionary(None, newdata.select(variable))[variable]
+        vartype = get_offset_type(newdata, variable)
 
     def clean(k):
         return _clean_global(k, newdata.shape[0])

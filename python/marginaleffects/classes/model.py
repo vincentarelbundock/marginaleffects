@@ -6,7 +6,7 @@ import numpy as np
 import polars as pl
 
 from .. import formula as fml
-from ..sanitize.utils import get_type_dictionary
+from ..sanitize.utils import get_offset_type, get_type_dictionary
 from ..sanitize.validation import ModelValidation
 
 
@@ -120,8 +120,10 @@ class ModelAbstract(ModelValidation, ABC):
             return variables[name]
         modeldata = self.get_modeldata()
         if modeldata is not None and name in modeldata.columns:
-            # A column outside the formula, such as the source of an exposure.
-            return get_type_dictionary(None, modeldata.select(name))[name]
+            if name in (self.find_predictors() or ()):
+                # An argument of a stateful transform, such as `standardize(x)`.
+                return get_type_dictionary(None, modeldata.select(name))[name]
+            return get_offset_type(modeldata, name)
         return variables
 
     def set_variable_type(self, name, value):
