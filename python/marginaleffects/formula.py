@@ -1,3 +1,4 @@
+import ast
 import re
 
 import formulaic
@@ -179,3 +180,34 @@ def extract_patsy_variable_names(formula, data):
         if match:
             order[var] = match.start()
     return sorted(order, key=lambda i: order[i])
+
+
+def design_variables(spec, columns) -> list[str]:
+    """The ``columns`` of the data which a fitted design uses.
+
+    ``spec`` is a Formulaic ``ModelSpec`` or a Patsy ``DesignInfo``. The text of the
+    formula is not enough: ``white`` is not a variable in ``Treatment('white')``.
+    """
+    if hasattr(spec, "variables_by_source"):
+        names = {str(x) for x in spec.variables_by_source.get("data", ())}
+    else:
+        names = set()
+        for factor in spec.factor_infos:
+            code = getattr(factor, "code", None)
+            if code is None:
+                # Not from a formula: Patsy looks up the name of the factor.
+                names.add(factor.name())
+                continue
+            for node in ast.walk(ast.parse(code, mode="eval")):
+                if isinstance(node, ast.Name):
+                    names.add(node.id)
+                elif isinstance(node, ast.Call) and ast.unparse(node.func) == "Q":
+                    args = [*node.args, *(x.value for x in node.keywords)]
+                    names.update(x.value for x in args if isinstance(x, ast.Constant))
+    # Formulaic records `x.fillna(0)` as `x.fillna`, but allows dots in names.
+    used = set()
+    for name in names:
+        while "." in name and name not in columns:
+            name = name.rpartition(".")[0]
+        used.add(name)
+    return [x for x in columns if x in used]

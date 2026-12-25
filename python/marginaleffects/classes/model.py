@@ -6,6 +6,7 @@ import numpy as np
 import polars as pl
 
 from .. import formula as fml
+from ..sanitize.utils import get_offset_type, get_type_dictionary
 from ..sanitize.validation import ModelValidation
 
 
@@ -63,7 +64,13 @@ def predictions_to_frame(p, group_names=None, sort_groups=False) -> pl.DataFrame
 
 @runtime_checkable
 class ModelAdapter(Protocol):
-    """Explicit contract consumed by marginaleffects estimation code."""
+    """Explicit contract consumed by marginaleffects estimation code.
+
+    Optional capabilities, with defaults in ``ModelAbstract``: models which take
+    an offset when predicting implement ``get_offset_keywords()`` and
+    ``get_offsets()``, and ``get_predict()`` then accepts ``offset=``. Models
+    which read their offset from the data name it in ``get_offset_columns()``.
+    """
 
     def get_modeldata(self) -> pl.DataFrame: ...
     def get_vcov(self, vcov=True) -> np.ndarray | None: ...
@@ -107,10 +114,17 @@ class ModelAbstract(ModelValidation, ABC):
 
     def get_variable_type(self, name=None) -> dict[str, str]:
         variables = self.vault.variables_type
-        if isinstance(name, str) and name in variables:
-            return variables[name]
-        else:
+        if not isinstance(name, str):
             return variables
+        if name in variables:
+            return variables[name]
+        modeldata = self.get_modeldata()
+        if modeldata is not None and name in modeldata.columns:
+            if name in (self.find_predictors() or ()):
+                # An argument of a stateful transform, such as `standardize(x)`.
+                return get_type_dictionary(None, modeldata.select(name))[name]
+            return get_offset_type(modeldata, name)
+        return variables
 
     def set_variable_type(self, name, value):
         self.vault.variables_type[name] = value
@@ -187,6 +201,25 @@ class ModelAbstract(ModelValidation, ABC):
 
     def get_df(self) -> float:
         return np.inf
+
+    def get_offset_keywords(self) -> tuple[str, ...]:
+        """Which of ``offset`` and ``exposure`` the model accepts as arguments."""
+        return ()
+
+    def get_offset_columns(self) -> tuple[str, ...]:
+        """Columns outside the formula that ``get_predict()`` reads as an offset."""
+        return ()
+
+    def get_offsets(self, frames, model_rows, request) -> dict | None:
+        """The offset of each row of each frame, or ``None`` when there is none.
+
+        ``frames`` maps grid names to data frames. ``model_rows`` is the row of
+        the model data behind each of their rows when ``newdata`` was not
+        supplied, else ``None``. ``request`` holds the ``offset`` and
+        ``exposure`` arguments. ``get_predict()`` receives the result of each
+        grid as ``offset``.
+        """
+        return None
 
     def get_fitted_model(self) -> Any:
         """Return the wrapped engine object for adapter-specific integrations."""

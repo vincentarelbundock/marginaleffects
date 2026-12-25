@@ -3,6 +3,7 @@ import re
 import numpy as np
 import polars as pl
 
+from .. import formula as fml
 from ..classes import ModelAbstract, ModelVault
 from ..classes.model import predictions_to_frame
 from ..utils import ingest
@@ -38,6 +39,18 @@ class ModelPyfixest(ModelAbstract):
 
         # Fallback: assume linear if no method attribute
         return True
+
+    def get_offset_columns(self):
+        """The columns in ``fepois(offset=)``, which ``predict()`` reads."""
+        # pyfixest < 0.70 only accepts the name of a column.
+        name = getattr(self.model, "_offset_name", None)
+        if name is not None:
+            return (name,)
+        # pyfixest 0.70 also accepts expressions.
+        if getattr(getattr(self.model, "options", None), "offset", None) is None:
+            return ()
+        spec = self.model.model_matrix.model_spec["offset"]
+        return tuple(fml.design_variables(spec, self.get_modeldata().columns))
 
     def get_coef(self):
         return np.array(self.model._beta_hat)
@@ -98,9 +111,16 @@ class ModelPyfixest(ModelAbstract):
         except:  #  noqa
             pass
 
+        # GLMs predict on the link scale by default. As in R, estimates are on the
+        # scale of the response.
+        method = getattr(m, "_method", "feols")
+        kwargs = {}
+        if method == "fepois" or method.startswith("feglm"):
+            kwargs["type"] = "response"
+
         try:
             m._beta_hat = params
-            p = m.predict(newdata=newdata)
+            p = m.predict(newdata=newdata, **kwargs)
         finally:
             m._beta_hat = original_params
         return predictions_to_frame(p)

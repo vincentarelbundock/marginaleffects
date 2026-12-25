@@ -7,8 +7,16 @@ from .classes import MarginaleffectsResult
 from .docstrings import doc
 from .inference import attach_standard_errors
 from .planning.build import EvaluationGrid, build_plan
+from .planning.offset import (
+    check_offset_request,
+    grid_offsets,
+    offset_columns,
+    pop_offset_request,
+    warn_fixed_offset,
+)
 from .sanitize import handle_deprecated_hypotheses_argument
-from .sanitize.utils import get_type_dictionary
+from .sanitize.utils import get_offset_type, get_type_dictionary
+from .sanitize.variables import check_focal_variables
 from .utils import call_avg, finalize_result, prepare_base_inputs
 
 _ROW = "marginaleffects__row"
@@ -46,6 +54,9 @@ def _focal_values(model, modeldata, variable, spec):
     # Model adapters are not required to classify their variables.
     if hasattr(model, "get_variable_type"):
         vartype = model.get_variable_type(variable)
+        if not isinstance(vartype, str):
+            # Only in `newdata`: a column named by `offset` or `exposure`.
+            vartype = get_offset_type(modeldata, variable)
     else:
         vartype = get_type_dictionary(None, modeldata.select(variable))[variable]
     if callable(spec):
@@ -105,19 +116,23 @@ def _focal_variables(variables) -> dict:
     raise TypeError("`variables` must be a string, a list of strings, or a dictionary.")
 
 
-def _prepare_newdata(model, newdata, modeldata, variables):
+def _prepare_newdata(model, newdata, modeldata, variables, offset_columns=()):
     """Assign values to the focal ``variables``, repeating each row."""
     variables = _focal_variables(variables)
     if not variables:
         return newdata
 
     origin = newdata.origin
+    supplied = newdata
     newdata = newdata.with_columns(pl.Series(_ROW, np.arange(newdata.height)))
     if "rowidcf" not in newdata.columns:
         newdata = newdata.with_columns(pl.col(_ROW).alias("rowidcf"))
 
     for variable, spec in variables.items():
-        values = _focal_values(model, modeldata, variable, spec).alias(variable)
+        source = modeldata
+        if variable in offset_columns and variable not in modeldata.columns:
+            source = supplied
+        values = _focal_values(model, source, variable, spec).alias(variable)
         newdata = newdata.drop(variable, strict=False)
         newdata = newdata.join(values.to_frame(), how="cross")
     newdata = newdata.sort(list(variables), maintain_order=True)
@@ -165,6 +180,8 @@ See the package website and vignette for examples:
 {param_conf_level}
 
 {param_eps_vcov}
+
+{param_offset}
 
 {returns}
 
@@ -214,6 +231,7 @@ def predictions(
     **kwargs,
 ) -> MarginaleffectsResult:
     hypothesis = handle_deprecated_hypotheses_argument(hypothesis, kwargs, stacklevel=2)
+    request = pop_offset_request(kwargs)
     if kwargs:
         unexpected = ", ".join(sorted(kwargs.keys()))
         raise TypeError(
@@ -233,12 +251,25 @@ def predictions(
         newdata=newdata,
         wts=wts,
         hypothesis=hypothesis,
+        offset_columns=offset_columns(request),
     )
 
-    newdata = _prepare_newdata(model, newdata, modeldata, variables)
+    check_offset_request(model, request, "predictions")
+    focal = list(_focal_variables(variables))
+    if getattr(model, "fitted_offsets", None):
+        # A variable outside the formula may be the source of the offset, which
+        # does not follow it.
+        check_focal_variables(focal, model, newdata, offset_columns(request))
+    warn_fixed_offset(model, focal, newdata.origin, request)
+    newdata = _prepare_newdata(
+        model, newdata, modeldata, variables, offset_columns(request)
+    )
+    offsets = grid_offsets(model, {"pred": newdata}, newdata.origin, request)
     out, plan, by = build_plan(
         model,
-        EvaluationGrid(inputs={"pred": model.get_exog(newdata)}, data=newdata),
+        EvaluationGrid(
+            inputs={"pred": model.get_exog(newdata)}, data=newdata, offsets=offsets
+        ),
         by=by,
         wts=wts,
         hypothesis=hypothesis,

@@ -95,6 +95,15 @@ def get_type_dictionary(formula=None, modeldata=None):
     return out
 
 
+def get_offset_type(data, name):
+    """Type of a column which enters predictions only as an offset or exposure.
+
+    Such a column is a quantity, even if all of its values are 0 or 1.
+    """
+    out = get_type_dictionary(None, data.select(name))[name]
+    return "numeric" if out == "binary" else out
+
+
 def sanitize_datagrid_factor(
     values: list, newdata_col: pl.Series, variable_type: dict, var_name: str
 ):

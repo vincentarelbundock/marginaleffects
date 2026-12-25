@@ -23,7 +23,7 @@ class JacobianResult:
     method: str
 
 
-def _model_stage(model, value, n_pred):
+def _model_stage(model, value, n_pred, offset=None):
     coefnames = model.get_coefnames()
     if coefnames is None:
         return None
@@ -46,15 +46,16 @@ def _model_stage(model, value, n_pred):
     if X.ndim != 2 or X.shape != (n_pred, beta.size) or not np.isfinite(X).all():
         return None
     X = X[:, [columns.index(name) for name in coefnames]]
+    offset = 0.0 if offset is None else np.asarray(offset, dtype=float)
     args = model.get_analytic_args()
     if isinstance(args, dict) and args.get("model_type") == "linear":
-        return X, X @ beta, None
+        return X, X @ beta + offset, None
     functions = model.get_link_functions()
     if functions is None:
         return None
     linkinv, mu_eta = functions
     try:
-        eta = X @ beta
+        eta = X @ beta + offset
         pred = np.asarray(linkinv(eta), dtype=float).reshape(-1)
         deriv = np.asarray(mu_eta(eta), dtype=float).reshape(-1)
     except Exception:  # noqa: BLE001 -- adapters must fail closed
@@ -64,6 +65,10 @@ def _model_stage(model, value, n_pred):
     if not np.isfinite(pred).all() or not np.isfinite(deriv).all():
         return None
     return X, pred, deriv
+
+
+def _offset(plan, name):
+    return None if plan.offsets is None else plan.offsets[name]
 
 
 def _aggregate_rows(X, agg):
@@ -94,7 +99,7 @@ def _aggregate_rows(X, agg):
 
 def _predictions_stage(plan, model):
     """Predictions at the fitted coefficients, and their Jacobian rows."""
-    stage = _model_stage(model, plan.inputs["pred"], plan.n_pred)
+    stage = _model_stage(model, plan.inputs["pred"], plan.n_pred, _offset(plan, "pred"))
     if stage is None:
         return None
     X, pred, deriv = stage
@@ -113,7 +118,7 @@ def _comparisons_stage(plan, model):
         sides.append("or")
     pred, design, deriv = {}, {}, {}
     for side in sides:
-        stage = _model_stage(model, plan.inputs[side], plan.n_pred)
+        stage = _model_stage(model, plan.inputs[side], plan.n_pred, _offset(plan, side))
         if stage is None:
             return None
         if plan.align is not None:

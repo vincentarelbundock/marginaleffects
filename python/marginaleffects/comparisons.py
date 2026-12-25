@@ -8,6 +8,13 @@ from .classes import MarginaleffectsResult
 from .docstrings import doc
 from .inference import attach_standard_errors, is_unconditional
 from .planning.build import Comparison, EvaluationGrid, build_plan
+from .planning.offset import (
+    check_offset_request,
+    grid_offsets,
+    offset_columns,
+    pop_offset_request,
+    warn_fixed_offset,
+)
 from .sanitize import (
     by_is_frame,
     by_maps_predictors,
@@ -110,7 +117,7 @@ def _factor_padding(model, newdata, modeldata):
 
 
 def _design_matrices(model, frames, padding, modeldata):
-    """Design of each grid, with the types of the model data."""
+    """Design of each grid, with the types of the model data, and the frames."""
     frames = {k: upcast(v, modeldata) for k, v in frames.items()}
     frames["or"] = upcast(frames["or"], frames["hi"])
     inputs = {}
@@ -122,24 +129,32 @@ def _design_matrices(model, frames, padding, modeldata):
         pad = upcast(upcast(padding, modeldata), frame)
         design = model.get_exog(pl.concat([pad, frame], how="vertical_relaxed"))
         inputs[side] = design[pad.height :]
-    return inputs, frames["or"]
+    return inputs, frames
 
 
-def comparison_grid(model, newdata, variables, *, cross=False):
-    """Designs, labels, and comparisons of every intervention on ``newdata``."""
+def comparison_grid(model, newdata, variables, *, cross=False, offset=None):
+    """Designs, labels, and comparisons of every intervention on ``newdata``.
+
+    ``offset`` holds the ``offset`` and ``exposure`` arguments. A column name
+    is read from each grid, so that it follows the variable it names.
+    """
     modeldata = model.get_modeldata()
     interventions = _interventions(variables, cross)
     if not interventions:
         raise ValueError("The `variables` argument defines no contrast to estimate.")
     frames, labels = _comparison_frames(newdata, interventions, cross)
     padding = _factor_padding(model, newdata, modeldata)
-    inputs, data = _design_matrices(model, frames, padding, modeldata)
+    inputs, frames = _design_matrices(model, frames, padding, modeldata)
+    data = frames["or"]
     data = data.drop([x for x in data.columns if x in labels.columns])
-    n = len(interventions)
+    rows = np.tile(np.arange(newdata.height), len(interventions))
+    origin = newdata.origin
+    offsets = grid_offsets(model, frames, origin, offset or {}, rows=rows)
     return EvaluationGrid(
         inputs=inputs,
         data=data.hstack(labels),
-        rows=np.tile(np.arange(newdata.height), n),
+        rows=rows,
+        offsets=offsets,
         labels=tuple(labels.columns),
         comparisons=tuple(_as_comparison(x[0], cross) for x in interventions),
     )
@@ -190,6 +205,8 @@ See the package website and vignette for examples:
 {param_eps}
 
 {param_eps_vcov}
+
+{param_offset}
 
 {returns}
 
@@ -256,6 +273,7 @@ def comparisons(
     **kwargs,
 ) -> MarginaleffectsResult:
     hypothesis = handle_deprecated_hypotheses_argument(hypothesis, kwargs, stacklevel=2)
+    request = pop_offset_request(kwargs)
     if kwargs:
         unexpected = ", ".join(sorted(kwargs.keys()))
         raise TypeError(
@@ -267,6 +285,7 @@ def comparisons(
 
     model = sanitize_model(model)
     vcov = handle_pyfixest_vcov_limitation(model, vcov, stacklevel=2)
+    check_offset_request(model, request, "comparisons")
 
     (
         model,
@@ -283,6 +302,7 @@ def comparisons(
         wts=wts,
         hypothesis=hypothesis,
         enforce_pyfixest_warning=False,
+        offset_columns=offset_columns(request),
     )
 
     # Validate that columns used in by and variables are not String type
@@ -304,11 +324,13 @@ def comparisons(
         by=False if unit_level else by,
         wts=wts,
         cross=cross,
+        offset=request,
     )
+    warn_fixed_offset(model, [x.variable for x in variables], newdata.origin, request)
 
     out, plan, by = build_plan(
         model,
-        comparison_grid(model, newdata, variables, cross=cross),
+        comparison_grid(model, newdata, variables, cross=cross, offset=request),
         by=by,
         wts=wts,
         hypothesis=hypothesis,

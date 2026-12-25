@@ -332,6 +332,8 @@ class EstimationPlan:
     ``{"pred"}`` for predictions, ``{"hi", "lo"}`` for comparisons, with the
     unmodified grid ``"or"`` when a comparison reads the reference prediction.
     ``baseline`` holds the aligned predictions at the fitted coefficients.
+    ``offsets`` holds the offset of each row of each grid, passed to
+    ``get_predict()`` with its design.
     """
 
     inputs: dict[str, Any]
@@ -348,6 +350,7 @@ class EstimationPlan:
     source_rows: np.ndarray | None = None
     # Name under which an input column called `rowid` is displayed.
     rowid_name: str | None = None
+    offsets: dict[str, np.ndarray] | None = None
 
     def __post_init__(self):
         self.agg = compile_agg_blocks(self.agg)
@@ -413,7 +416,8 @@ def plan_predict(plan: EstimationPlan, model, coefs) -> dict[str, np.ndarray]:
     coefs = np.asarray(coefs)
     out = {}
     for name, grid in plan.inputs.items():
-        pred = model.get_predict(params=coefs, newdata=grid)
+        kwargs = {} if plan.offsets is None else {"offset": plan.offsets[name]}
+        pred = model.get_predict(params=coefs, newdata=grid, **kwargs)
         if plan.layout is not None:
             plan.layout.check(pred)
         value = _as_float_array(pred["estimate"].to_numpy())

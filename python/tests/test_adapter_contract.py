@@ -36,3 +36,62 @@ def test_model_adapter_protocol_is_structural():
 
 def test_model_adapter_protocol_rejects_missing_capabilities():
     assert not isinstance(object(), ModelAdapter)
+
+
+def test_offsets_are_an_optional_capability():
+    from marginaleffects.planning.offset import check_offset_request, grid_offsets
+
+    adapter = CompleteAdapter()
+    check_offset_request(adapter, {}, "predictions")
+    assert grid_offsets(adapter, {}, origin=None, request={}) is None
+    try:
+        check_offset_request(adapter, {"offset": 0}, "predictions")
+    except TypeError as e:
+        assert "unexpected keyword argument" in str(e)
+    else:
+        raise AssertionError("offset= must be rejected")
+
+
+def test_offsets_need_both_methods():
+    # An adapter that names keywords but cannot resolve them rejects them.
+    from marginaleffects.planning.offset import check_offset_request
+
+    class HalfAdapter(CompleteAdapter):
+        def get_offset_keywords(self):
+            return ("offset",)
+
+    try:
+        check_offset_request(HalfAdapter(), {"offset": 0}, "predictions")
+    except TypeError as e:
+        assert "unexpected keyword argument" in str(e)
+    else:
+        raise AssertionError("offset= must be rejected")
+
+
+def test_offsets_returned_for_every_request():
+    # A ModelAbstract subclass inherits `get_offsets()`, which returns None:
+    # naming keywords without resolving them must not drop the request.
+    from types import SimpleNamespace
+
+    from marginaleffects.classes import ModelAbstract
+    from marginaleffects.planning.offset import check_offset_request, grid_offsets
+
+    class HalfModel(ModelAbstract):
+        def get_predict(self, params, newdata):
+            return None
+
+        def get_offset_keywords(self):
+            return ("offset",)
+
+    model = object.__new__(HalfModel)  # no fitted model needed
+    request = {"offset": 0}
+    check_offset_request(model, request, "predictions")
+    frames = {"pred": pl.DataFrame({"x": [1.0]})}
+    origin = SimpleNamespace(observed=False)
+    try:
+        grid_offsets(model, frames, origin, request)
+    except TypeError as e:
+        assert "returned no offsets" in str(e)
+    else:
+        raise AssertionError("the request must not be dropped")
+    assert grid_offsets(model, frames, origin, {}) is None

@@ -28,7 +28,9 @@ from .common import plot_estimates
 
 {param_draw}
 
-{param_gray}""")
+{param_gray}
+
+{param_offset_plot}""")
 def plot_comparisons(
     model,
     condition=None,
@@ -45,6 +47,8 @@ def plot_comparisons(
     transform=None,
     eps=None,
     gray=False,
+    offset=None,
+    exposure=None,
 ):
     model = sanitize_model(model)
 
@@ -62,6 +66,8 @@ def plot_comparisons(
             equivalence=equivalence,
             transform=transform,
             eps=eps,
+            offset=offset,
+            exposure=exposure,
         )
 
     return plot_estimates(

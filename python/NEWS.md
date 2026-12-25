@@ -23,6 +23,10 @@ first estimate; R starts at `b1`).
 * Bare strings such as `hypothesis="pairwise"` raise R's deprecation error;
   use the formula interface (`hypothesis="~pairwise"`).
 
+Generalized linear models from `pyfixest` (`fepois()` and `feglm()`) return
+estimates on the scale of the response, as in R. Previously, predictions,
+comparisons, and slopes were on the link scale.
+
 The estimation engine is now aligned with the R package (#1803, #1806, #1817):
 
 * Unit-level results generate `rowid` from row positions in the evaluated
@@ -106,6 +110,38 @@ Performance:
 
 Bug fixes:
 
+* statsmodels models fitted with `offset=` or `exposure=` returned every
+  estimate at offset 0 and exposure 1. Issue #1831. Now:
+  - With `newdata=None`, each row of the model data keeps its fitted offset
+    and exposure.
+  - With a supplied `newdata`, including `datagrid()`, `"mean"` and
+    `"balanced"`, the offset is 0 and the exposure 1, as in statsmodels, with
+    a warning when the fitted values differ.
+  - New `offset` and `exposure` arguments of `predictions()`, `comparisons()`,
+    `slopes()` and their `avg_` versions take a number or a column of
+    `newdata`. Ex: `avg_predictions(model, exposure=1)` for predictions per
+    unit of exposure, or
+    `predictions(model, newdata=datagrid(model=model, t=[1, 5]), exposure="t")`.
+    The `plot_*()` functions take them too, and `plot_predictions()` omits the
+    `points` when they are not on the scale of the predictions.
+  - Comparisons and slopes over the variable behind an offset or exposure:
+    `avg_comparisons(model, variables="t", newdata=dat, exposure="t")`.
+  - Without `newdata`, fitted offsets do not follow the variable they were
+    computed from. When that variable is in `variables`, there is a warning if
+    it is also in the formula, and an error otherwise.
+  - Fitted offsets are matched to the rows of the data by their index, so the
+    data frame can be sorted after fitting. If its index was reset or its rows
+    have changed, there is an error when this is detected, unless `newdata` is
+    supplied.
+* Comparisons and slopes over the `offset` column of `pyfixest.fepois()` models,
+  and `newdata="balanced"` for these models, raised errors.
+* `comparisons()` and `slopes()` over a variable which is not in the model raise
+  an informative error. For statsmodels models, columns of the data named like a
+  string or an argument in the formula, such as `df` in `bs(x, df=4)`, are no
+  longer treated as predictors.
+* Zero-inflated statsmodels models, and count and ordinal models stripped by
+  `remove_data()`, recomputed stateful transforms such as `standardize(x)` on
+  `newdata`, instead of using the fitted mean and scale.
 * `"lift"` and custom comparisons of a factor with more than two levels
   averaged its contrasts together, because they shared one label.
 * Boolean variables ignored requests for reversed contrasts, such as

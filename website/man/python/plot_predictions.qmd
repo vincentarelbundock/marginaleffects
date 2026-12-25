@@ -87,7 +87,7 @@ Function specifying a transformation applied to unit-level estimates and confide
 Number between 0 and 1 which controls the transparency of raw data points. 0 (default) does not display any points.
 
 - Warning: The points displayed are raw data, so the resulting plot is not a "partial residual plot."
-- Points are omitted, with a warning, when the observed responses are not on the scale of the predictions: with a `transform`, or a transformed response in the model formula.
+- Points are omitted, with a warning, when the observed responses are not on the scale of the predictions: with a `transform`, a transformed response in the model formula, or an offset or exposure which is a number or a default instead of the fitted values or a column.
 
 #### `gray`: (bool) {.unnumbered}
 
@@ -95,6 +95,10 @@ Number between 0 and 1 which controls the transparency of raw data points. 0 (de
 - False: returns a plot in color.
 
 For the second position of the list in the `condition` or `by` argument, the list can have at most 5 elements.
+
+#### `offset`, `exposure`: (float or str, optional) {.unnumbered}
+
+For statsmodels models: a number, or the name of a column, as in `predictions()`. With `condition`, the plot is drawn on a grid, where the offset is 0 and the exposure 1 unless supplied here. With `by` and no `newdata`, each row of the model data keeps its fitted offset and exposure. Ex: `plot_predictions(model, condition="x", exposure="t")` holds `t` at its mean.
 
 ## Examples {.unnumbered}
 ```py

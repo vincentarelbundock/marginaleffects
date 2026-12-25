@@ -84,3 +84,7 @@ Type of uncertainty estimates to report (e.g. for robust standard errors). Accep
 - False: returns a plot in color.
 
 For the second position of the list in the `condition` or `by` argument, the list can have at most 5 elements.
+
+#### `offset`, `exposure`: (float or str, optional) {.unnumbered}
+
+For statsmodels models: a number, or the name of a column, as in `predictions()`. With `condition`, the plot is drawn on a grid, where the offset is 0 and the exposure 1 unless supplied here. With `by` and no `newdata`, each row of the model data keeps its fitted offset and exposure. Ex: `plot_predictions(model, condition="x", exposure="t")` holds `t` at its mean.
