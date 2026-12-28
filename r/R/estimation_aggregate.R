@@ -46,17 +46,26 @@ run_aggregate_plan <- function(request, mfx) {
     weights <- data[["marginaleffects_wts_internal"]]
     if (!is.null(weights) && any(!is.finite(weights) | weights <= 0)) return(NULL)
 
+    # Interventions on a structured design replace one variable and share
+    # the others, so the design is built and checked only once.
+    base <- if (isTRUE(getOption("marginaleffects_xtx", FALSE)) && xtx_supported(model)) {
+        try_xtx_design(model, as.data.frame(reference))
+    }
+
     # The matrix and its predictions have the same lifetime. Reuse the
     # previous low side for successive contrasts against a common reference.
     operand <- function(column, value) {
         if (!length(value) %in% c(1L, nrow(reference))) return(NULL)
-        grid <- reference
-        grid[[column]] <- rep_len(value, nrow(grid))
-        grid <- clean_comparison_grid(grid, column)
-        grid <- add_model_matrix_attribute(mfx, grid, cache = TRUE)
-        X <- attr(grid, "marginaleffects_model_matrix")
-        if (!is.matrix(X) || nrow(X) != nrow(data) ||
-            !identical(colnames(X), names(beta)) || !matrix_all_finite(X)) return(NULL)
+        X <- if (!is.null(base)) replace_xtx_variable(base, column, value)
+        if (is.null(X)) {
+            grid <- reference
+            grid[[column]] <- rep_len(value, nrow(grid))
+            grid <- clean_comparison_grid(grid, column)
+            grid <- add_model_matrix_attribute(mfx, grid, cache = TRUE)
+            X <- attr(grid, "marginaleffects_model_matrix")
+            if (!is.matrix(X) || !matrix_all_finite(X)) return(NULL)
+        }
+        if (nrow(X) != nrow(data) || !identical(colnames(X), names(beta))) return(NULL)
         scale <- jacobian_analytic_scale(X, beta, NULL, NULL, FALSE,
             spec$response_scale, spec$family)
         if (!all(is.finite(scale$pred))) return(NULL)

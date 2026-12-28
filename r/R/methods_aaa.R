@@ -54,7 +54,7 @@ get_predict.lm <- function(
     # Plain lm stores the full vector, including aliases, in matrix order.
     # Subclasses can have their own coefficient layout.
     beta <- if (identical(class(model), "lm")) model[["coefficients"]] else get_coef(model)
-    if (!is.matrix(MM) || ncol(MM) != length(beta)) {
+    if (!is_cached_design(MM) || ncol(MM) != length(beta)) {
         out <- try_linear_prediction(model = model, newdata = newdata, type = type, ...)
         if (!inherits(out, "error")) return(out)
         newdata <- model_matrix_retry(model, newdata, beta, out)
@@ -84,7 +84,7 @@ get_predict.glm <- function(
     link <- isTRUE(checkmate::check_choice(type, "link"))
     response <- isTRUE(checkmate::check_choice(type, "response")) || is.null(type)
     MM <- attr(newdata, "marginaleffects_model_matrix")
-    if (!(link || response) || !isTRUE(checkmate::check_matrix(MM))) {
+    if (!(link || response) || !is_cached_design(MM)) {
         out <- try_linear_prediction(model = model, newdata = newdata, type = type, ...)
         if (!inherits(out, "error")) return(out)
         if (!link && !response) stop(out)

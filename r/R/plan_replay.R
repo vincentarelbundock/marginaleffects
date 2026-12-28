@@ -378,7 +378,7 @@ simulation_replay_linear <- function(replay, model, B) {
     }
     out <- lapply(plan_grids(replay$plan), function(grid) {
         X <- attr(grid, "marginaleffects_model_matrix")
-        if (!is.matrix(X) || !identical(colnames(X), names(beta))) return(NULL)
+        if (!is_cached_design(X) || !identical(colnames(X), names(beta))) return(NULL)
         pred <- unname(tcrossprod(X, B))
         if (glm && identical(spec$type, "response")) {
             pred[] <- stats::family(model)$linkinv(as.vector(pred))

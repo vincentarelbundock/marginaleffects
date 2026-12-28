@@ -27,6 +27,7 @@ Performance:
 * `avg_comparisons()` and `avg_slopes()` with `by` compute the standard errors of all groups in one pass over the model matrix.
 * `inferences(method = "simulation")` computes the predictions of all draws in one matrix product for `lm()` and `glm()` models. Results are unchanged.
 * Exact analytic Jacobians for additional model classes and VCOVs: `fixest::feols()` (excl. IV models) and `fixest::feglm()` (excl. models with FEs), `WeightIt::glm_weightit()` and `WeightIt::lm_weightit()`, and `vcov = "unconditional"` (extends automatically to analytic-eligible models, e.g. `lm`, `glm`, `fixest`, etc.). Thanks to @grantmcdermott for PR #1769.
+* With XtX installed, set `options(marginaleffects_xtx = TRUE)` to use structured model matrices and Jacobians for eligible `lm` and `glm` fits, including formulas with transformed predictors. This experimental option reduces memory use, especially for interactions with many factor levels. Extracting a structured matrix from a saved result requires XtX. `components()` returns ordinary R matrices.
 
 Bug fixes:
 

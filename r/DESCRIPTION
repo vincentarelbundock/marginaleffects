@@ -202,9 +202,12 @@ Suggests:
     workflows,
     yaml,
     xgboost,
+    XtX,
     altdoc,
     knitr,
     quarto
+Remotes:
+    vincentarelbundock/XtX/r
 Collate:
     'add_hypothesis.R'
     'attributes.R'

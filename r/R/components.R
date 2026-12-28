@@ -27,6 +27,20 @@ components.marginaleffects <- function(object, component = NULL, ...) {
         stop("No mfx attribute found in object")
     }
 
+    # Materialize only the requested components, including for saved results
+    # opened in a fresh session before the optional namespace has loaded.
+    if (isTRUE(component %in% c("all", "jacobian"))) {
+        mfx@jacobian <- dense_jacobian(mfx@jacobian)
+    }
+    if (isTRUE(component %in% c("all", "newdata"))) {
+        X <- attr(mfx@newdata, "marginaleffects_model_matrix")
+        if (inherits(X, "xtx_matrix")) {
+            X <- dense_design(X)
+            dimnames(X) <- list(NULL, colnames(X))
+            attr(mfx@newdata, "marginaleffects_model_matrix") <- X
+        }
+    }
+
     if (identical(component, "all")) {
         return(resolve_jacobian_transform(mfx))
     }
