@@ -178,3 +178,54 @@ for (out in list(
     expect_identical(levels(out$g), levels(dat$g))
     expect_identical(attr(out$g, "label"), "Cylinders")
 }
+
+# A result reused as `newdata` restores a predictor called `rowid`.
+set.seed(1)
+d <- data.frame(rowid = sample(40) * 3 + 100, z = rnorm(40))
+d$y <- d$rowid * 0.1 + d$z + rnorm(40)
+m <- lm(y ~ rowid + z, data = d)
+p <- predictions(m)
+for (nd in list(p, as.data.frame(p))) {
+    q <- predictions(m, newdata = nd)
+    expect_equal(q$estimate, p$estimate)
+    expect_equal(q$rowid_predictor, d$rowid)
+    expect_equivalent(vcov(q), vcov(p))
+}
+
+expect_equal(predictions(m, newdata = p[5:9, ])$estimate, p$estimate[5:9])
+
+# Never substitute generated identifiers for a missing predictor.
+partial <- as.data.frame(p)
+partial$rowid_predictor <- NULL
+expect_error(predictions(m, newdata = partial), pattern = "original .*rowid.* missing")
+
+# Plain data frames carry no alias record. Respect their literal column names.
+plain <- transform(d, estimate = 1, rowid_predictor = 999)
+expect_equal(predictions(m, newdata = plain)$estimate, p$estimate)
+k <- lm(y ~ z, data = d)
+expect_equal(
+    predictions(k, newdata = data.frame(predictions(k, newdata = d)))$estimate,
+    predictions(k)$estimate)
+
+# Weights called `rowid` are restored too.
+expect_equal(
+    avg_predictions(m, newdata = p, wts = "rowid")$estimate,
+    avg_predictions(m, wts = "rowid")$estimate)
+
+# A result which had to use another name.
+p <- predictions(m, newdata = transform(d, rowid_predictor = 1))
+expect_equal(p$rowid_predictor.1, d$rowid)
+expect_equal(predictions(m, newdata = p)$estimate, p$estimate)
+
+# The new name fills a gap, so it is not the last of the series.
+p <- predictions(m, newdata = transform(d, rowid_predictor.1 = 1))
+expect_equal(p$rowid_predictor, d$rowid)
+q <- predictions(m, newdata = p)
+expect_equal(q$estimate, p$estimate)
+expect_equal(q$rowid_predictor.1, rep(1, 40))
+
+# In ordinary data, both columns are what they seem.
+nd <- data.frame(rowid = 10, z = 0)
+expect_equal(
+    predictions(m, newdata = transform(nd, rowid_predictor = 999))$estimate,
+    predictions(m, newdata = nd)$estimate)

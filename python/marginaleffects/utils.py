@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
 import narwhals as nw
@@ -75,8 +75,6 @@ def sort_columns(df, by=None, newdata=None):
 
     # dict.fromkeys de-duplicates while keeping the first occurrence's position
     out = df.select(list(dict.fromkeys(x for x in cols if x in df.columns)))
-    if "marginaleffects_comparison" in out.columns:
-        out = out.drop("marginaleffects_comparison")
     return out
 
 
@@ -247,11 +245,10 @@ def finalize_result(
     equivalence,
     newdata,
     conf_level,
-    J,
-    jacobian_method=None,
+    inference,
+    rowid_name=None,
     hypothesis_null=None,
     equivalence_df: float | None = None,
-    postprocess: Callable | None = None,
 ):
     """
     Shared helper to add z/p/CI, apply final transforms, and wrap a MarginaleffectsResult.
@@ -259,27 +256,27 @@ def finalize_result(
     from .classes import MarginaleffectsResult
     from .inference import get_z_p_ci
     from .test.equivalence import get_equivalence
-    from .transform import get_transform
+    from .transform import apply_transform
 
     if "std_error" in out.columns:
         out = get_z_p_ci(
             out, model, conf_level=conf_level, hypothesis_null=hypothesis_null
         )
-    out = get_transform(out, transform=transform)
+    out, step = apply_transform(out, transform=transform)
+    if step is not None:
+        inference = replace(inference, steps=(*inference.steps, step))
     if equivalence_df is None:
         out = get_equivalence(out, equivalence=equivalence)
     else:
         out = get_equivalence(out, equivalence=equivalence, df=equivalence_df)
     out = sort_columns(out, by=by, newdata=newdata)
-    if postprocess is not None:
-        out = postprocess(out)
     return MarginaleffectsResult(
         out,
         by=by,
         conf_level=conf_level,
-        jacobian=J,
-        jacobian_method=jacobian_method,
+        inference=inference,
         newdata=newdata,
+        rowid_name=rowid_name,
     )
 
 

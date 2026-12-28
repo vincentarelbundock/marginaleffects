@@ -177,6 +177,18 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     # setDT() below must not modify the caller's object.
     newdata <- data.table::copy(newdata)
 
+    # Restore the predictor displaced by the generated observation ID.
+    alias <- attr(newdata, "marginaleffects_rowid_name")
+    if (!is.null(alias)) {
+        attr(newdata, "marginaleffects_rowid_name") <- NULL
+        if (alias %in% names(newdata)) {
+            newdata[["rowid"]] <- newdata[[alias]]
+            newdata[[alias]] <- NULL
+        } else if ("rowid" %in% c(mfx@variable_names_predictors, by_vars, if (is.character(wts)) wts)) {
+            stop_sprintf("The original `rowid` column (`%s`) is missing from `newdata`.", alias)
+        }
+    }
+
     # Add weights column if needed
     newdata <- add_wts_column(wts, newdata, model)
 

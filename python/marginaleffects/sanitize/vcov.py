@@ -10,7 +10,7 @@ def sanitize_vcov(vcov, model):
         return as_unconditional(vcov)
 
     if isinstance(vcov, np.ndarray):
-        V = vcov
+        V = vcov.copy()
         n = len(model.get_coef().ravel())
         if V.shape != (n, n):
             raise ValueError(

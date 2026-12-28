@@ -69,6 +69,8 @@ comparison_plan_record_groups <- function(
         estimates[[j]] <- call$value
         call[c("value", "n")] <- NULL
         call$idx <- source_rows
+        # The total weight is itself random (see the unconditional variance).
+        if (call$scalar && !anyNA(group_wts)) call$wts <- group_wts
         call$out_idx <- if (call$scalar) n_comp + 1L else seq.int(n_comp + 1L, n_comp + size)
         n_comp <- n_comp + size
         plan_groups[[j]] <- call

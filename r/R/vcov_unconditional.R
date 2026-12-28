@@ -289,7 +289,8 @@ get_unconditional_empirical_phi <- function(plan, n, rowid, numderiv) {
         base_est = base$estimate,
         rowid = base$rowid,
         n = n,
-        base_phi = base$phi
+        base_phi = base$phi,
+        shares = base$shares
     )
 
     apply_unconditional_hypothesis_phi(phi, plan, base$estimate, numderiv = numderiv)
@@ -308,7 +309,8 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
 
     est <- numeric(plan$n_comp)
     est_rowid <- rep(NA_integer_, plan$n_comp)
-    phi <- NULL
+    phi <- shares <- NULL
+    reweighted <- isTRUE(plan$agg$weighted)
 
     for (g in comparison_groups(plan)) {
         con <- comparison_plan_group_eval(g, hi = hi, lo = lo, y = y)
@@ -320,6 +322,10 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
 
         est[g$out_idx] <- con
         if (!g$scalar || length(g$idx) == 1L) {
+            # A singleton average has no within-group variation. Its row
+            # affects the pooled weight only for weighted aggregation.
+            entry <- comparison_registry[[g$fun_key %||% NA_character_]]
+            if (g$scalar && !is.null(plan$agg) && !reweighted && !identical(entry$reduction, "unit")) next
             check_unconditional_row_local(g)
             est_rowid[g$out_idx] <- rowid[g$idx]
         } else {
@@ -333,6 +339,12 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
                 rowid = rowid,
                 n = n
             )
+            # In a weighted aggregation, a scalar counts for the total weight of
+            # its rows. Record the share of each observation in that total.
+            if (reweighted && !is.null(g$wts)) {
+                if (is.null(shares)) shares <- vector("list", plan$n_comp)
+                shares[[g$out_idx]] <- list(row = rowid[g$idx], weight = g$wts)
+            }
         }
     }
 
@@ -342,8 +354,9 @@ get_unconditional_comparison_base <- function(plan, rowid, n) {
         est <- est[keep]
         est_rowid <- est_rowid[keep]
         if (!is.null(phi)) phi <- phi[, keep, drop = FALSE]
+        if (!is.null(shares)) shares <- shares[keep]
     }
-    list(estimate = est, rowid = est_rowid, phi = phi)
+    list(estimate = est, rowid = est_rowid, phi = phi, shares = shares)
 }
 
 
@@ -498,8 +511,16 @@ get_unconditional_known_scalar_comparison_phi <- function(
 # recorded by the estimation plan. For an unweighted subgroup, the direct term
 # is n/m * (estimate_i - subgroup_mean), matching equations (11) and (14).
 # `base_phi` carries influence already created by a scalar comparison through a
-# possible second aggregation stage.
-get_unconditional_aggregate_phi <- function(agg, base_est, rowid, n, base_phi = NULL) {
+# possible second aggregation stage, and `shares` the effect of each observation
+# on the weight of that comparison.
+get_unconditional_aggregate_phi <- function(
+    agg,
+    base_est,
+    rowid,
+    n,
+    base_phi = NULL,
+    shares = NULL) {
+
     if (is.null(agg)) {
         return(base_phi %||% matrix(0, nrow = n, ncol = length(base_est)))
     }
@@ -522,12 +543,20 @@ get_unconditional_aggregate_phi <- function(agg, base_est, rowid, n, base_phi = 
                 out[, col] <- as.vector(base_phi[, idx, drop = FALSE] %*% (w / total))
             }
 
-            # Direct empirical-distribution contribution of this average.
+            # Expand each pooled weight into its original case weights.
+            # A unit-level estimate already has a single source row.
             rid <- rowid[idx]
+            e <- base_est[idx]
+            theta <- sum(e * w) / total
+            if (!is.null(shares)) {
+                groups <- shares[idx]
+                rows <- lapply(groups, `[[`, "row")
+                rid <- c(rid, unlist(rows))
+                w <- c(w, unlist(lapply(groups, `[[`, "weight")))
+                e <- c(e, rep(e, lengths(rows)))
+            }
             direct <- !is.na(rid)
             if (any(direct)) {
-                e <- base_est[idx]
-                theta <- sum(e * w) / total
                 contrib <- n * w[direct] / total * (e[direct] - theta)
                 out[, col] <- out[, col] + rowsum_unconditional(contrib, rid[direct], n)
             }
@@ -927,7 +956,11 @@ is_unconditional_result <- function(mfx) {
 # this replaces V with H V H'. The saved unconditional covariance must be
 # transformed here because finalize_estimates() otherwise transforms only the
 # displayed estimates and standard errors.
-update_unconditional_vcov_transform <- function(mfx, estimate, transform) {
+#
+# Elementwise transforms use the same derivative as the ordinary covariance.
+# Others, such as centering, need the full Jacobian.
+update_unconditional_vcov_transform <- function(mfx, estimate, transform, elementwise = FALSE) {
+    if (!is.null(mfx@inference_unavailable)) return(mfx)
     V <- mfx@vcov_model
     if (nrow(V) != ncol(V) || length(estimate) != nrow(V)) {
         stop_sprintf(
@@ -954,6 +987,20 @@ update_unconditional_vcov_transform <- function(mfx, estimate, transform) {
             )
         }
         as.numeric(out)
+    }
+
+    transform_checked(estimate)
+    found <- elementwise_derivative(estimate, transform, elementwise)
+    if (found$diagonal) {
+        if (is.null(found$problem)) {
+            # One side at a time: the product of two derivatives can overflow.
+            mfx@vcov_model[] <- t(t(V * found$derivative) * found$derivative)
+            mfx@jacobian <- diag(nrow(V))
+        } else {
+            mfx@inference_unavailable <- found$problem
+            mfx@jacobian <- NULL
+        }
+        return(mfx)
     }
 
     H <- tryCatch(

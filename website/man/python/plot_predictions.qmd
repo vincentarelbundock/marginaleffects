@@ -87,6 +87,7 @@ Function specifying a transformation applied to unit-level estimates and confide
 Number between 0 and 1 which controls the transparency of raw data points. 0 (default) does not display any points.
 
 - Warning: The points displayed are raw data, so the resulting plot is not a "partial residual plot."
+- Points are omitted, with a warning, when the observed responses are not on the scale of the predictions: with a `transform`, or a transformed response in the model formula.
 
 #### `gray`: (bool) {.unnumbered}
 

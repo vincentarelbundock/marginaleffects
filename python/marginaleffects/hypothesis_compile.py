@@ -54,11 +54,14 @@ def _linear_ast(expr, vectors):
                 return None
             if isinstance(node.op, ast.Div) and not np.any(rw) and rc != 0:
                 return lw / rc, lc / rc
+            # A power of constants, such as `b0 * 2**3`, is a constant.
+            if isinstance(node.op, ast.Pow) and not np.any(lw) and not np.any(rw):
+                return lw, float(lc**rc)
         return None
 
     try:
         return walk(ast.parse(expr, mode="eval"))
-    except (SyntaxError, TypeError, ValueError):
+    except (SyntaxError, TypeError, ValueError, ArithmeticError):
         return None
 
 
@@ -250,34 +253,17 @@ def _label_columns(by, newdata, x):
     return [n for n in names if n in x.columns] or None
 
 
-def _compile_formula_hypothesis(x, hypothesis, lab) -> Hyp:
-    template = x.clone()
+def _compile_formula_hypothesis(x, hypothesis, lab) -> tuple[pl.DataFrame, Hyp]:
+    from .test.formula import FormulaHypothesis
 
-    def apply(est):
-        from .test.formula import eval_hypothesis_formula
-
-        tmp = template.with_columns(pl.Series(np.asarray(est)).alias("estimate"))
-        out = eval_hypothesis_formula(tmp, hypothesis, lab=lab)
-        return out["estimate"].to_numpy()
-
-    from .test.formula import parse_hypothesis_formula
-
-    lhs, _, _ = parse_hypothesis_formula(hypothesis)
-    # Differences and contrast-weight dot products are linear in the
-    # estimates, so they can be compiled to an exact matrix stage.
-    if lhs in ("difference", "dotproduct"):
-        estimate = x["estimate"].to_numpy()
-        base = apply(estimate)
-        columns = []
-        for row in np.eye(x.height):
-            candidate = apply(estimate + row)
-            if candidate.shape != base.shape:
-                return Hyp(kind="formula", apply=apply)
-            columns.append(candidate - base)
-        H = np.column_stack(columns).T
-        if np.allclose(apply(estimate), estimate @ H, rtol=1e-12, atol=1e-12):
-            return Hyp(kind="matrix", apply=apply, H=H)
-    return Hyp(kind="formula", apply=apply)
+    compiled = FormulaHypothesis(x, hypothesis, lab)
+    estimate = compiled.apply(x["estimate"].to_numpy())
+    out = compiled.frame.with_columns(pl.Series("estimate", estimate))
+    if not compiled.linear:
+        return out, Hyp(kind="formula", apply=compiled.apply)
+    # A linear map is its own derivative: it applies directly to Jacobian rows.
+    hyp = Hyp(kind="matrix", apply=compiled.apply, pullback=compiled.apply, n=x.height)
+    return out, hyp
 
 
 # Bare strings R rejects; the formula interface replaces them.
@@ -293,7 +279,7 @@ _DEPRECATED_STRINGS = {
 }
 
 
-def _combine(results) -> tuple[pl.DataFrame, Hyp]:
+def _combine(results, n) -> tuple[pl.DataFrame, Hyp]:
     """Stack several compiled hypotheses (a list, or an expanded ``b*``)."""
     frames = [out for out, _ in results]
     hyps = [hyp for _, hyp in results]
@@ -302,15 +288,20 @@ def _combine(results) -> tuple[pl.DataFrame, Hyp]:
         return np.concatenate([hyp.apply(est) for hyp in hyps])
 
     out = pl.concat(frames, how="vertical")
-    if all(hyp.kind == "matrix" for hyp in hyps):
-        H = np.column_stack([hyp.H for hyp in hyps])
+    if all(hyp.exact for hyp in hyps):
         offset = np.concatenate(
             [
-                np.broadcast_to(np.atleast_1d(hyp.offset), (hyp.H.shape[1],))
-                for hyp in hyps
+                np.broadcast_to(np.atleast_1d(hyp.offset), (frame.height,))
+                for frame, hyp in results
             ]
         )
-        return out, Hyp(kind="matrix", apply=apply, H=H, offset=offset)
+        return out, Hyp(
+            kind="matrix",
+            apply=apply,
+            offset=offset,
+            pullback=lambda J: np.concatenate([hyp.pullback(J) for hyp in hyps]),
+            n=n,
+        )
     return out, Hyp(kind="list", apply=apply)
 
 
@@ -461,20 +452,18 @@ def hypothesis_compile(x: pl.DataFrame, hypothesis, by=None, newdata=None):
         return _weights_hypothesis(x, hypothesis)
 
     if isinstance(hypothesis, str) and "~" in hypothesis:
-        from .test.formula import eval_hypothesis_formula, parse_hypothesis_formula
+        from .test.formula import parse_hypothesis_formula
 
         _, _, hypothesis_by = parse_hypothesis_formula(hypothesis)
         lab = get_hypothesis_row_labels(
             x, by=_label_columns(by, newdata, x), hypothesis_by=hypothesis_by
         )
-        hyp = _compile_formula_hypothesis(x, hypothesis, lab)
-        out = eval_hypothesis_formula(x, hypothesis, lab=lab)
-        return out, hyp
+        return _compile_formula_hypothesis(x, hypothesis, lab)
 
     if isinstance(hypothesis, str):
         expanded = _expand_wildcard(hypothesis, x.height)
         if expanded is not None:
-            return _combine([hypothesis_compile(x, h) for h in expanded])
+            return _combine([hypothesis_compile(x, h) for h in expanded], x.height)
         hyp = _compile_string_hypothesis(x, hypothesis, lab=hypothesis)
         out = pl.DataFrame(
             {
@@ -491,7 +480,8 @@ def hypothesis_compile(x: pl.DataFrame, hypothesis, by=None, newdata=None):
                 "(or every element a number, for a vector of weights)."
             )
         return _combine(
-            [hypothesis_compile(x, h, by=by, newdata=newdata) for h in hypothesis]
+            [hypothesis_compile(x, h, by=by, newdata=newdata) for h in hypothesis],
+            x.height,
         )
 
     raise ValueError("Invalid `hypothesis` argument")

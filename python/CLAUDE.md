@@ -35,9 +35,12 @@ Python package for statistical marginal effects analysis. Unified interface for 
 The three main functions (`predictions()`, `comparisons()`, `slopes()`) share a common flow:
 
 1. **Input sanitization** (`utils.py:prepare_base_inputs`, `sanitize/`) — wraps raw model via `sanitize_model()`, validates `newdata`/`by`/`vcov`/`hypothesis`
-2. **Counterfactual computation** — builds modified data grids and computes estimates, capturing a reusable plan (`planning/`)
-3. **Uncertainty** (`inference/`) — delta method for standard errors, using analytic Jacobians when the plan has a verified derivative and forward finite differences otherwise (`inference/delta.py`)
-4. **Result wrapping** (`classes/result.py:MarginaleffectsResult`) — dataclass wrapping a Polars DataFrame with metadata (conf_level, jacobian, column mapping, print formatting)
+2. **Grid** — each function describes its evaluated grids as an `EvaluationGrid` (`comparisons.py:comparison_grid` stacks one block per intervention)
+3. **Plan** (`planning/build.py:build_plan`) — computes the estimates and records them as one `EstimationPlan`: predictions → comparison → aggregation → hypothesis. Predictions are the case without a comparison stage
+4. **Uncertainty** (`inference/`) — `compute_plan_jacobian()` composes exact stage derivatives, and falls back to finite differences; `unconditional.py` reads the same plan
+5. **Result wrapping** (`classes/result.py:MarginaleffectsResult`) — wraps a Polars DataFrame with metadata and an `Inference` record, from which `jacobian` and `vcov()` are derived
+
+Rows are identified by position, never by a column: `newdata.origin` (`sanitize/newdata.py:RowOrigin`) maps evaluated rows to the user's data, and `rowid` is generated for display only.
 
 `slopes()` delegates entirely to `comparisons()` with `slope`-specific parameters — it does not reimplement the logic.
 
@@ -55,8 +58,8 @@ All adapters inherit from `ModelAbstract` (`classes/model.py`), which provides t
 
 ### Key Infrastructure
 
-- `estimands.py` — defines comparison functions (difference, ratio, etc.). `planning/core.py:_builtin_comparison` mirrors these in numpy for fast replay; the two must stay in sync (`tests/test_planning_estimands.py`)
-- `planning/` — immutable prediction/comparison plans and coefficient-to-estimand replay
+- `comparison_registry.py` — the single definition of each built-in comparison: value, label, domain, gradient, and averaging rule. `estimands.py` is derived from it. `tests/test_planning_estimands.py` checks it against independent formulas
+- `planning/` — the estimation plan and its replay at other coefficients
 - `inference/` — Jacobians (analytic, finite-difference), delta-method standard errors, test statistics
 - `datagrid.py` — creates reference grids for evaluation points
 - `by.py` — grouping/stratification of results

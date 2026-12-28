@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import polars as pl
@@ -40,15 +40,42 @@ def _default_mapping(
     return mapping
 
 
+_ROWS_MODIFIED = (
+    "This object was subset, reordered, or modified after estimation, so its Jacobian "
+    "and covariance matrix no longer match its rows. To test hypotheses on a subset of "
+    "estimates, use the `hypothesis`, `by`, `newdata`, or `variables` arguments in the "
+    "original call instead of modifying the result."
+)
+
+_CHECKED_COLUMNS = ("estimate", "std_error", "conf_low", "conf_high")
+
+
+def _same_estimates(new: pl.DataFrame, old: pl.DataFrame) -> bool:
+    """Do two tables hold the same estimates and intervals, row by row?"""
+    return (
+        new.height == old.height
+        and "estimate" in new.columns
+        and all(
+            new[x].equals(old[x], null_equal=True)
+            for x in _CHECKED_COLUMNS
+            if x in old.columns and x in new.columns
+        )
+    )
+
+
+_COLUMNWISE_METHODS = frozenset({"with_columns", "drop", "rename", "cast", "clone"})
+
+
 @dataclass
 class _Metadata:
     by: Any | None
     conf_level: float
-    jacobian: Any | None
-    jacobian_method: str | None
+    inference: Any | None
     datagrid_explicit: Iterable[str]
     print_head: str
     mapping: dict[str, str]
+    # Name under which an input column called `rowid` is displayed.
+    rowid_name: str | None = None
 
 
 class MarginaleffectsResult:
@@ -63,11 +90,11 @@ class MarginaleffectsResult:
         *,
         by: Any | None = None,
         conf_level: float = 0.95,
-        jacobian: Any | None = None,
-        jacobian_method: str | None = None,
+        inference: Any | None = None,
         newdata: Any | None = None,
         mapping: dict[str, str] | None = None,
         print_head: str = "",
+        rowid_name: str | None = None,
     ) -> None:
         if not isinstance(data, pl.DataFrame):
             raise TypeError("MarginaleffectsResult requires a Polars DataFrame.")
@@ -82,14 +109,17 @@ class MarginaleffectsResult:
                 final_mapping.setdefault(key, value)
 
         self._data = data
+        # In-place methods can change `_data`. A clone shares its memory, and
+        # keeps the rows which the covariance describes.
+        self._estimated = data.clone()
         self._meta = _Metadata(
             by=by,
             conf_level=conf_level,
-            jacobian=jacobian,
-            jacobian_method=jacobian_method,
+            inference=inference,
             datagrid_explicit=list(datagrid_explicit),
             print_head=print_head,
             mapping=final_mapping,
+            rowid_name=rowid_name,
         )
 
     # --------------------------------------------------------------------- #
@@ -110,12 +140,31 @@ class MarginaleffectsResult:
 
     @property
     def jacobian(self) -> Any | None:
-        return self._meta.jacobian
+        """Derivatives of the displayed estimates in the model coefficients.
+
+        One row per estimate, on the scale of the estimates after `transform`.
+        `None` without standard errors, when the rows were changed since the
+        estimation, or when the transformation has no elementwise derivative.
+        """
+        inference = self._current_inference()
+        return None if inference is None else inference.get_jacobian()
 
     @property
     def jacobian_method(self) -> str | None:
         """Method used to differentiate the coefficient-to-estimand map."""
-        return self._meta.jacobian_method
+        inference = self._meta.inference
+        return None if inference is None else inference.method
+
+    def vcov(self) -> Any:
+        """Covariance matrix of the displayed estimates.
+
+        Raises an error when the rows were subset or reordered after estimation,
+        because the matrix would no longer match them.
+        """
+        inference = self._current_inference()
+        if inference is None:
+            raise ValueError("This object holds no covariance matrix.")
+        return inference.get_vcov()
 
     @property
     def datagrid_explicit(self) -> Iterable[str]:
@@ -214,10 +263,10 @@ class MarginaleffectsResult:
                         result,
                         by=self.by,
                         conf_level=self.conf_level,
-                        jacobian=self.jacobian,
-                        jacobian_method=self.jacobian_method,
+                        inference=self._derived_inference(item, result),
                         mapping=self._meta.mapping.copy(),
                         print_head=self._meta.print_head,
+                        rowid_name=self._meta.rowid_name,
                     )
                     clone._meta.datagrid_explicit = list(self.datagrid_explicit)
                     return clone
@@ -226,6 +275,33 @@ class MarginaleffectsResult:
             return wrapper
 
         return attr
+
+    def _current_inference(self) -> Any:
+        """The covariance, unless the estimates were modified in place."""
+        inference = self._meta.inference
+        if inference is None or inference.unavailable is not None:
+            return inference
+        if _same_estimates(self._data, self._estimated):
+            return inference
+        return replace(inference, unavailable=_ROWS_MODIFIED)
+
+    def _derived_inference(self, method: str, result: pl.DataFrame) -> Any:
+        """Keep the covariance only when its rows still match ``result``.
+
+        Comparing estimates is not enough to detect a new order, because
+        estimates can be tied. Only methods which work column by column may
+        change the table, and then only its labels.
+        """
+        inference = self._current_inference()
+        if inference is None or inference.unavailable is not None:
+            return inference
+        if method in _COLUMNWISE_METHODS:
+            same = _same_estimates(result, self._data)
+        else:
+            same = result.equals(self._data)
+        if same:
+            return inference
+        return replace(inference, unavailable=_ROWS_MODIFIED)
 
     # Helpful explicit method for conversions
     def to_polars(self) -> pl.DataFrame:

@@ -52,7 +52,7 @@ PARAM_BY = """\
 
 A logical value, one or more column names in `newdata`, or a data frame of group labels.
 
-- True: estimate is aggregated across the whole dataset.
+- True: estimate is aggregated across the whole dataset. In `avg_predictions()` with the `variables` argument, estimates are aggregated for each combination of values of those variables.
 - str or list: estimates are aggregated for each unique combination of values in the columns.
 - DataFrame: must hold a `by` column of labels plus one or more columns matched
   against the estimates. Several combinations of predictor values can share a
@@ -81,7 +81,8 @@ PARAM_POINTS = """\
 
 Number between 0 and 1 which controls the transparency of raw data points. 0 (default) does not display any points.
 
-- Warning: The points displayed are raw data, so the resulting plot is not a "partial residual plot.\""""
+- Warning: The points displayed are raw data, so the resulting plot is not a "partial residual plot."
+- Points are omitted, with a warning, when the observed responses are not on the scale of the predictions: with a `transform`, or a transformed response in the model formula."""
 
 PARAM_GRAY = """\
 #### `gray`: (bool)
@@ -142,13 +143,32 @@ Step size to use when calculating numerical derivatives: (f(x+eps)-f(x))/eps. De
 PARAM_VARIABLES_PREDICTION = """
 #### `variables`: (str, list, dictionary)
 
-Set the values of one or more predictors. Each combination is applied to every row of `newdata`, keeping the other predictors at their observed values.
+Counterfactual variables. The whole dataset is replicated once for every combination of the values of these variables, and predictions are made on the replicated data.
 
-- `None` uses the supplied rows without expanding them.
-- A name or list of names uses each variable's observed values.
-- A dictionary supplies the values to use. For example, `variables={"am": [0, 1]}` evaluates each row twice.
+- `predictions()` returns one row per replicated observation.
+- `avg_predictions()` returns one average per combination of values. Use the `by` argument to average over other groups.
+- Warning: This can be expensive in large datasets.
+- Warning: To make "conditional" predictions, use the `newdata` argument instead of `variables`.
 
-By default, `avg_predictions()` returns one average per combination. Supply a grouping variable such as `by="cyl"` to average within those groups instead.
+Acceptable values:
+
+- None: one prediction per row of `newdata`.
+- str or List[str]: names of the variables. Each takes all of its observed values, or Tukey's five numbers for numeric variables with six or more unique values.
+- Dictionary: keys are the names of the variables, and entries are their values:
+    - None: same values as with a list of names.
+    - A value or a list of values.
+    - Function which accepts the observed values of the variable (a Polars series) and returns one or more values.
+    - Shortcuts for numeric variables:
+        - "iqr": first and third quartiles.
+        - "sd": one standard deviation, centered on the mean.
+        - "2sd": two standard deviations, centered on the mean.
+        - "minmax": minimum and maximum.
+        - "threenum": mean, and one standard deviation on both sides.
+        - "fivenum": Tukey's five numbers.
+- Default values and shortcuts are computed on the data used to fit the model, not on `newdata`.
+- Ex:
+    - `variables = "gear"`
+    - `variables = {"gear": [3, 4], "hp": "minmax"}`
 """
 
 PARAM_VARIABLES_COMPARISON = """
@@ -168,7 +188,12 @@ Specifies what variables (columns) to vary in order to make the comparison.
         - "revpairwise", "revreference", "revsequential": inverse of the corresponding hypotheses.
         - Vector of length 2 with the two values to compare.
     - Boolean variables:
-        - None: contrast between True and False
+        - None, "reference", "sequential", "pairwise", "all", "minmax": contrast between True and False.
+        - "revreference", "revsequential", "revpairwise": contrast between False and True.
+        - List of length 2: Contrast between the 2nd element and the 1st element.
+    - Binary (0/1) variables:
+        - None: contrast between 1 and 0.
+        - List of length 2: Contrast between the 2nd element and the 1st element.
     - Numeric variables:
         - Numeric of length 1: Contrast for a gap of x, computed at the observed value plus and minus x / 2.
         - Numeric of length equal to the number of rows in newdata: Same as above, but the contrast can be customized for each row of newdata.

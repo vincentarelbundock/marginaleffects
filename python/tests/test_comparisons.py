@@ -8,7 +8,7 @@ import statsmodels.formula.api as smf
 from polars.testing import assert_series_equal
 
 from marginaleffects import *
-from marginaleffects.comparisons import estimands
+from marginaleffects.estimands import estimands
 from tests.helpers import guerry, mtcars
 from tests.utilities import sort_categories_pandas
 
@@ -45,7 +45,8 @@ def test_difference():
 
 
 def test_comparison_simple():
-    est = [k for k in estimands if not re.search("x|wts", k)]
+    # `lnor` requires probabilities, and these are predictions of a linear model.
+    est = [k for k in estimands if not re.search("x|wts|lnor", k)]
     for e in est:
         cmp_py = comparisons(mod, comparison=e).sort("term")
         cmp_r = pl.read_csv(f"tests/r/test_comparisons_03_{e}.csv").sort("term")
@@ -55,6 +56,12 @@ def test_comparison_simple():
         assert_series_equal(
             cmp_py["std_error"], cmp_r["std.error"], check_names=False, rel_tol=3e-2
         )
+
+
+@pytest.mark.parametrize("comparison", ["lnor", "lnoravg"])
+def test_lnor_rejects_predictions_which_are_not_probabilities(comparison):
+    with pytest.raises(ValueError, match="strictly between 0 and 1"):
+        comparisons(mod, comparison=comparison)
 
 
 def test_by():

@@ -1,15 +1,15 @@
-"""Guard against drift between the numpy fast paths and `estimands`.
+"""Check the comparison registry against formulas written out by hand.
 
-`planning.core._builtin_comparison` reimplements the comparison functions in
-numpy so plan replay avoids polars overhead. The two definitions must agree, and
-a divergence would surface as wrong estimates rather than an error.
+`estimands`, the plan replay, the exact gradients, and the influence functions
+all derive from the registry, so comparing them to one another proves nothing.
 """
 
 import numpy as np
+import polars as pl
 import pytest
 
+from marginaleffects.comparison_registry import COMPARISONS, comparison_value
 from marginaleffects.estimands import estimands
-from marginaleffects.planning.core import _builtin_comparison, _series
 
 EPS = 1e-4
 
@@ -25,21 +25,54 @@ def _inputs(seed=0, n=6):
     }
 
 
-@pytest.mark.parametrize("key", sorted(estimands))
-def test_builtin_comparison_matches_estimands(key):
+def _odds(p):
+    return p / (1 - p)
+
+
+# Averages of these comparisons are averages of unit-level values.
+UNIT = {
+    "difference": lambda hi, lo, x, y: hi - lo,
+    "dydx": lambda hi, lo, x, y: (hi - lo) / EPS,
+    "eyex": lambda hi, lo, x, y: (hi - lo) / EPS * x / y,
+    "eydx": lambda hi, lo, x, y: (hi - lo) / EPS / y,
+    "dyex": lambda hi, lo, x, y: (hi - lo) / EPS * x,
+    "expdydx": lambda hi, lo, x, y: (np.exp(hi) - np.exp(lo)) / EPS,
+}
+# Averages of these comparisons compare the average predictions.
+OF_MEANS = {
+    "ratio": lambda hi, lo: hi / lo,
+    "lnratio": lambda hi, lo: np.log(hi / lo),
+    "lnor": lambda hi, lo: np.log(_odds(hi) / _odds(lo)),
+    "lift": lambda hi, lo: (hi - lo) / lo,
+}
+
+
+def _expected(key, hi, lo, x, y, w):
+    base = key.removesuffix("wts").removesuffix("avg")
+    if not key.endswith("wts"):
+        w = np.ones_like(w)
+    averaged = base != key
+    if base in UNIT:
+        value = UNIT[base](hi, lo, x, y)
+        return np.average(value, weights=w) if averaged else value
+    if averaged:
+        hi, lo = np.average(hi, weights=w), np.average(lo, weights=w)
+    return OF_MEANS[base](hi, lo)
+
+
+def test_every_comparison_has_a_reference_formula():
+    bases = {k.removesuffix("wts").removesuffix("avg") for k in COMPARISONS}
+    assert bases == set(UNIT) | set(OF_MEANS)
+    assert set(estimands) == set(COMPARISONS)
+
+
+@pytest.mark.parametrize("key", sorted(COMPARISONS))
+def test_registry_matches_reference_formula(key):
     args = _inputs()
-    fast = _builtin_comparison(key, eps=EPS, **args)
-    if fast is None:
-        # Unsupported keys must fall back to the canonical implementation.
-        return
-    reference = estimands[key](
-        eps=EPS, **{name: _series(value, name) for name, value in args.items()}
-    )
-    reference = np.asarray(reference, dtype=float).reshape(-1)
-    fast = np.asarray(fast, dtype=float).reshape(-1)
-    assert fast.shape == reference.shape
-    np.testing.assert_allclose(fast, reference, rtol=1e-12, atol=0)
+    expected = np.atleast_1d(_expected(key, **args))
+    value = np.atleast_1d(comparison_value(key, eps=EPS, **args))
+    np.testing.assert_allclose(value, expected, rtol=1e-12)
 
-
-def test_builtin_comparison_falls_back_on_unknown_key():
-    assert _builtin_comparison("nonexistent", **_inputs(), eps=EPS) is None
+    series = {k: pl.Series(k, v) for k, v in args.items()}
+    public = np.atleast_1d(np.asarray(estimands[key](eps=EPS, **series), dtype=float))
+    np.testing.assert_allclose(public, expected, rtol=1e-12)

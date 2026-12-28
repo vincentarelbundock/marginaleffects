@@ -1,3 +1,5 @@
+import warnings
+
 from ..docstrings import doc
 from ..predictions import predictions
 from ..sanitize import sanitize_model
@@ -66,6 +68,18 @@ def plot_predictions(
         raise TypeError("`points` must be a numeric value between 0 and 1.") from exc
     if points < 0 or points > 1:
         raise ValueError("`points` must be a numeric value between 0 and 1.")
+
+    if points > 0 and (
+        transform is not None
+        or model.response_name not in model.get_modeldata().columns
+    ):
+        warnings.warn(
+            "The observed responses are not on the same scale as the predictions, "
+            "because of the `transform` argument or of a transformed response in the "
+            "model formula. The `points` argument is ignored.",
+            stacklevel=2,
+        )
+        points = 0
 
     def estimate(newdata):
         return predictions(
