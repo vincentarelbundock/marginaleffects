@@ -55,7 +55,7 @@ xtx_supported <- function(model) {
     (identical(class(model), "lm") || identical(class(model), c("glm", "lm"))) &&
         !anyNA(model$coefficients) &&
         requireNamespace("XtX", quietly = TRUE) &&
-        all(c("design_matrix", "design_finite", "design_statistic", "quadratic_diagonal") %in% getNamespaceExports("XtX"))
+        all(c("design_matrix", "design_finite", "design_statistic", "design_products") %in% getNamespaceExports("XtX"))
 }
 
 

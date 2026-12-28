@@ -118,7 +118,7 @@ std_error_from_jacobian <- function(J, V, object, ...) {
 
     # Avoid constructing the full J V J' matrix when only its diagonal is used.
     variances <- if (inherits(J, "xtx_matrix") && all(is.finite(V))) {
-        XtX::quadratic_diagonal(J, V)
+        XtX::design_products(J, V = V, outputs = "diag_xvxt")$diag_xvxt
     } else {
         J <- dense_jacobian(J)
         rowSums(tcrossprod(J, V) * J)
