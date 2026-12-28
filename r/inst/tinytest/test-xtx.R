@@ -124,3 +124,43 @@ compare_xtx(avg_comparisons(mod, variables = "trt", by = "fac", wts = "w"))
 compare_xtx(avg_comparisons(mod, variables = "trt", by = "chr", comparison = "lnratioavg"))
 compare_xtx(avg_slopes(mod, by = "fac"))
 compare_xtx(avg_comparisons(mod, variables = "trt", newdata = subset(big, fac %in% c("a", "b")), by = "fac"))
+
+# Simulation replays existing predictions with their structured design: all
+# draws still use one matrix product, and match the dense draws. Comparisons
+# rebuild their two grids for the replay, with ordinary matrices.
+replay_designs <- function(expr) {
+    ns <- asNamespace("marginaleffects")
+    seen <- new.env()
+    seen$structured <- seen$batched <- logical()
+    options(marginaleffects_test_seen = seen)
+    suppressMessages(trace("simulation_replay_linear", where = ns, print = FALSE,
+        tracer = quote({
+            seen <- getOption("marginaleffects_test_seen")
+            X <- attr(plan_grids(replay$plan)[[1L]], "marginaleffects_model_matrix")
+            seen$structured <- c(seen$structured, inherits(X, "xtx_matrix"))
+        }),
+        exit = quote(seen$batched <- c(seen$batched, !is.null(returnValue())))))
+    on.exit({
+        suppressMessages(untrace("simulation_replay_linear", where = ns))
+        options(marginaleffects_test_seen = NULL)
+    })
+    force(expr)
+    seen
+}
+simulate_draws <- function(fun, structured) {
+    old <- options(marginaleffects_xtx = structured)
+    on.exit(options(old))
+    set.seed(1024)
+    inferences(fun(), method = "simulation", R = 20)
+}
+for (fun in list(
+    function() predictions(fit),
+    function() predictions(g, type = "response"),
+    function() avg_predictions(g, by = "cyl", type = "response"))) {
+    dense <- simulate_draws(fun, FALSE)
+    seen <- replay_designs(structured <- simulate_draws(fun, TRUE))
+    expect_true(length(seen$structured) > 0 && all(seen$structured))
+    expect_true(all(seen$batched))
+    expect_equivalent(as.data.frame(structured), as.data.frame(dense), tolerance = 1e-9)
+    expect_equivalent(components(structured, "draws"), components(dense, "draws"), tolerance = 1e-9)
+}
