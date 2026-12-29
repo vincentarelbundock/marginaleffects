@@ -142,6 +142,10 @@ new_marginaleffects_internal <- function(
     variable_names_wts <- hush(insight::find_weights(model))
 
     variable_names_predictors <- hush(insight::find_predictors(model, flatten = TRUE, verbose = FALSE))
+    if (inherits(model, "lavaan")) {
+        variable_names_response <- lavaan::lavNames(model, "ov.y")
+        variable_names_predictors <- lavaan::lavNames(model, "ov.x")
+    }
 
     # Ordinary lm/glm fits have no random effects. Reuse the names above
     # for a single response. A cbind response needs its separate variables.

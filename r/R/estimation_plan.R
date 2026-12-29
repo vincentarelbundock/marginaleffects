@@ -22,6 +22,10 @@ estimate_request <- function(
         )
     }
     transform <- sanitize_transform(transform)
+    if (inherits(mfx@model, "lavaan") && identical(mfx@calling_function, "comparisons") &&
+        is.null(variables)) {
+        variables <- dots$xnames %||% mfx@variable_names_predictors
+    }
     mfx <- add_variables(variables, mfx)
     link <- identical(mfx@type, "invlink(link)")
     type <- if (link) "link" else mfx@type

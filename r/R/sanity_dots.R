@@ -92,6 +92,7 @@ valid_predict_dots <- function() {
     # misc
     valid[["lm"]] <- valid[["glm"]] <- "rankdeficient" # stats::predict.lm
     valid[["lda"]] <- c("prior", "dimen", "method") # MASS
+    valid[["lavaan"]] <- c("xnames", "ynames")
     valid[["MCMCglmm"]] <- "ndraws"
     valid[["selection"]] <- c("part") # sampleSelection
     valid[["glmmTMB"]] <- c("re.form", "allow.new.levels", "zitype") # glmmTMB

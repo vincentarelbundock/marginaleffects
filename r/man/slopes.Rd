@@ -323,6 +323,7 @@ https://github.com/vincentarelbundock/marginaleffects/issues\tabular{llll}{
     \tab  \tab \code{re_formula} \tab \code{brms::posterior_predict()} \cr
    \code{lme4} \tab \code{merMod} \tab \code{re.form} \tab \code{lme4::predict.merMod()} \cr
     \tab  \tab \code{allow.new.levels} \tab \code{lme4::predict.merMod()} \cr
+   \code{lavaan} \tab \code{lavaan} \tab \code{xnames}, \code{ynames} \tab \code{lavaan::lavPredictY()} \cr
    \code{glmmTMB} \tab \code{glmmTMB} \tab \code{re.form} \tab \code{glmmTMB::predict.glmmTMB()} \cr
     \tab  \tab \code{allow.new.levels} \tab \code{glmmTMB::predict.glmmTMB()} \cr
     \tab  \tab \code{zitype} \tab \code{glmmTMB::predict.glmmTMB()} \cr
@@ -333,6 +334,18 @@ https://github.com/vincentarelbundock/marginaleffects/issues\tabular{llll}{
    \code{MCMCglmm} \tab \code{MCMCglmm} \tab \code{ndraws} \tab  \cr
    \code{sampleSelection} \tab \code{selection} \tab \code{part} \tab \code{sampleSelection::predict.selection()} \cr
 }
+
+For single-group, single-level continuous \code{lavaan} models, \code{xnames} and \code{ynames}
+select the observed conditioning variables and outcomes, respectively.
+They default to \code{lavaan::lavNames(model, "ov.x")} and
+\code{lavaan::lavNames(model, "ov.y")}. Specify them explicitly if those defaults
+are empty, as in a confirmatory factor analysis. Multiple outcomes are
+reported in \code{group}. Comparisons and slopes describe changes in the model-implied
+conditional mean; they are not automatically direct, indirect, or causal effects.
+Delta-method inference for these quantities requires a model fitted with
+\code{meanstructure = TRUE} and no parameter constraints; otherwise use
+\code{vcov = FALSE} for point estimates. Fits using \code{std.ov = TRUE} or
+\code{conditional.x = TRUE} are outside the supported scope.
 }
 
 \section{Bayesian posterior summaries}{
@@ -528,6 +541,7 @@ Some of the most common \code{type} values are:\tabular{ll}{
    iv_robust \tab response \cr
    ivpml \tab pr, xb \cr
    ivreg \tab response \cr
+   lavaan \tab response \cr
    lda \tab class, posterior \cr
    lm \tab response \cr
    lm_robust \tab response \cr

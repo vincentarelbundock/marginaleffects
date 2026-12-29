@@ -85,6 +85,7 @@ sanity_model_supported_class <- function(model, custom = TRUE) {
             "iv_robust",
             "ivpml",
             "lda",
+            "lavaan",
             "Learner",
             "lm",
             "lme",

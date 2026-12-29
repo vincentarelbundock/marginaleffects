@@ -13,6 +13,7 @@
 #' |             |            | `re_formula`       |`brms::posterior_predict()`|
 #' | `lme4`      | `merMod`   | `re.form`          |`lme4::predict.merMod()`|
 #' |             |            | `allow.new.levels` |`lme4::predict.merMod()`|
+#' | `lavaan`    | `lavaan`   | `xnames`, `ynames` |`lavaan::lavPredictY()`|
 #' | `glmmTMB`   | `glmmTMB`  | `re.form`          |`glmmTMB::predict.glmmTMB()`|
 #' |             |            | `allow.new.levels` |`glmmTMB::predict.glmmTMB()`|
 #' |             |            | `zitype`           |`glmmTMB::predict.glmmTMB()`|
@@ -27,3 +28,14 @@
 #'
 #' For `sdmTMB` models, `re_form` and `re_form_iid` accept `NA` or `~0`, which exclude the random effects (default), and `"all"`, which includes them.
 #'
+#' For single-group, single-level continuous `lavaan` models, `xnames` and `ynames`
+#' select the observed conditioning variables and outcomes, respectively.
+#' They default to `lavaan::lavNames(model, "ov.x")` and
+#' `lavaan::lavNames(model, "ov.y")`. Specify them explicitly if those defaults
+#' are empty, as in a confirmatory factor analysis. Multiple outcomes are
+#' reported in `group`. Comparisons and slopes describe changes in the model-implied
+#' conditional mean; they are not automatically direct, indirect, or causal effects.
+#' Delta-method inference for these quantities requires a model fitted with
+#' `meanstructure = TRUE` and no parameter constraints; otherwise use
+#' `vcov = FALSE` for point estimates. Fits using `std.ov = TRUE` or
+#' `conditional.x = TRUE` are outside the supported scope.

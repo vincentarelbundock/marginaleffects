@@ -120,6 +120,7 @@ glm_weightit,response
 glm_weightit,lp
 glm_weightit,link
 ivreg,response
+lavaan,response
 lda,class
 lda,posterior
 lm,response
