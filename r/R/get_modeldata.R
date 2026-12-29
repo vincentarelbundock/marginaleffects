@@ -36,6 +36,9 @@ get_modeldata <- function(model, ...) {
             error = function(e) NULL
         )
         modeldata <- restore_survey_variables(model, modeldata)
+        if (inherits(model, "lavaan")) {
+            modeldata <- lavaan_modeldata(model, modeldata)
+        }
         # Issue #1803: insight re-evaluates `subset` with base::subset(), which
         # fails for index subsets such as `1:10`, and then returns the full
         # data. Recover the fitted rows when the model stores its frame;

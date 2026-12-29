@@ -40,6 +40,9 @@ glmtoolbox,glmgee
 glmtoolbox,gnm
 glmx,glmx
 ivreg,ivreg
+lavaan,cfa
+lavaan,lavaan
+lavaan,sem
 lme4,glmer
 lme4,glmer.nb
 lme4,lmer

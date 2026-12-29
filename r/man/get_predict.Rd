@@ -5,12 +5,13 @@
 %   R/methods_nnet.R, R/methods_brglm2.R, R/methods_brms.R, R/methods_crch.R,
 %   R/methods_dbarts.R, R/methods_fixest.R, R/methods_flexsurv.R,
 %   R/methods_gamlss.R, R/methods_glmmTMB.R, R/methods_glmtoolbox.R,
-%   R/methods_lme4.R, R/methods_mclogit.R, R/methods_mhurdle.R,
-%   R/methods_mlogit.R, R/methods_mlr3.R, R/methods_mmrm.R,
-%   R/methods_nestedLogit.R, R/methods_ordinal.R, R/methods_quantreg.R,
-%   R/methods_rms.R, R/methods_robustlmm.R, R/methods_rstanarm.R,
-%   R/methods_rstpm2.R, R/methods_survey.R, R/methods_survival.R,
-%   R/methods_svyVGAM.R, R/methods_tidymodels.R, R/methods_tobit1.R
+%   R/methods_lavaan.R, R/methods_lme4.R, R/methods_mclogit.R,
+%   R/methods_mhurdle.R, R/methods_mlogit.R, R/methods_mlr3.R,
+%   R/methods_mmrm.R, R/methods_nestedLogit.R, R/methods_ordinal.R,
+%   R/methods_quantreg.R, R/methods_rms.R, R/methods_robustlmm.R,
+%   R/methods_rstanarm.R, R/methods_rstpm2.R,
+%   R/methods_survey.R, R/methods_survival.R, R/methods_svyVGAM.R,
+%   R/methods_tidymodels.R, R/methods_tobit1.R
 \name{get_predict}
 \alias{get_predict}
 \alias{get_predict.default}
@@ -37,6 +38,7 @@
 \alias{get_predict.glmmTMB}
 \alias{get_predict.glmgee}
 \alias{get_predict.gnm}
+\alias{get_predict.lavaan}
 \alias{get_predict.merMod}
 \alias{get_predict.mblogit}
 \alias{get_predict.mhurdle}
@@ -183,6 +185,8 @@ get_predict(
 
 \method{get_predict}{gnm}(model, newdata, type = "response", ...)
 
+\method{get_predict}{lavaan}(model, newdata = NULL, ..., xnames = NULL, ynames = NULL)
+
 \method{get_predict}{merMod}(model, newdata = get_modeldata(model), type = "response", ...)
 
 \method{get_predict}{mblogit}(model, newdata = get_modeldata(model), type = "response", ...)
@@ -316,6 +320,9 @@ model, depending on the range of supported arguments by each modeling
 package. See the "Model-Specific Arguments" section of the
 \code{?slopes} documentation for a non-exhaustive list of available
 arguments.}
+
+\item{xnames, ynames}{Character vectors of observed conditioning variables
+and outcomes for \code{lavaan} models.}
 }
 \value{
 A data frame with an \code{estimate} column. Custom methods returning

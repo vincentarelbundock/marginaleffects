@@ -756,6 +756,10 @@ https://github.com/vincentarelbundock/marginaleffects/issues
 </tr>
 <tr>
  <td style="text-align: left;">
+   <code>lavaan</code> </td><td style="text-align: left;"> <code>lavaan</code> </td><td style="text-align: left;"> <code>xnames</code>, <code>ynames</code> </td><td style="text-align: left;"> <code>lavaan::lavPredictY()</code> </td>
+</tr>
+<tr>
+ <td style="text-align: left;">
    <code>glmmTMB</code> </td><td style="text-align: left;"> <code>glmmTMB</code> </td><td style="text-align: left;"> <code>re.form</code> </td><td style="text-align: left;"> <code>glmmTMB::predict.glmmTMB()</code> </td>
 </tr>
 <tr>
@@ -793,6 +797,18 @@ https://github.com/vincentarelbundock/marginaleffects/issues
 </tr>
 
 </table>
+
+For single-group, single-level continuous <code>lavaan</code> models, <code>xnames</code> and <code>ynames</code>
+select the observed conditioning variables and outcomes, respectively.
+They default to <code>lavaan::lavNames(model, "ov.x")</code> and
+<code>lavaan::lavNames(model, "ov.y")</code>. Specify them explicitly if those defaults
+are empty, as in a confirmatory factor analysis. Multiple outcomes are
+reported in <code>group</code>. Comparisons and slopes describe changes in the model-implied
+conditional mean; they are not automatically direct, indirect, or causal effects.
+Delta-method inference for these quantities requires a model fitted with
+<code>meanstructure = TRUE</code> and no parameter constraints; otherwise use
+<code>vcov = FALSE</code> for point estimates. Fits using <code>std.ov = TRUE</code> or
+<code>conditional.x = TRUE</code> are outside the supported scope.
 
 
 
@@ -1299,6 +1315,10 @@ Some of the most common <code>type</code> values are:
 <tr>
  <td style="text-align: left;">
    ivreg </td><td style="text-align: left;"> response </td>
+</tr>
+<tr>
+ <td style="text-align: left;">
+   lavaan </td><td style="text-align: left;"> response </td>
 </tr>
 <tr>
  <td style="text-align: left;">

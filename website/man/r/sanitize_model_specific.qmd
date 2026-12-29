@@ -51,6 +51,15 @@ sanitize_model_specific(model, calling_function, ...)
 ## S3 method for class 'glmmTMB'
 sanitize_model_specific(model, vcov = TRUE, re.form, ...)
 
+## S3 method for class 'lavaan'
+sanitize_model_specific(
+  model,
+  calling_function = "marginaleffects",
+  xnames = NULL,
+  ynames = NULL,
+  ...
+)
+
 ## S3 method for class 'merMod'
 sanitize_model_specific(model, re.form, vcov = TRUE, ...)
 

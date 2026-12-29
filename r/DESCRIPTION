@@ -1,6 +1,6 @@
 Package: marginaleffects
 Title: Predictions, Comparisons, Slopes, Marginal Means, and Hypothesis Tests
-Version: 1.0.0.10018
+Version: 1.0.0.10019
 Authors@R:
     c(person(given = "Vincent",
              family = "Arel-Bundock",
@@ -109,6 +109,7 @@ Suggests:
     itsadug,
     ivreg,
     kableExtra,
+    lavaan (>= 0.7-4),
     lme4,
     lmerTest,
     logistf,
@@ -290,6 +291,7 @@ Collate:
     'methods_glmtoolbox.R'
     'methods_glmx.R'
     'methods_ivreg.R'
+    'methods_lavaan.R'
     'methods_lme4.R'
     'methods_logistf.R'
     'methods_mclogit.R'

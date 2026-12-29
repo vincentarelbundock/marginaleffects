@@ -41,6 +41,9 @@ get_vcov(model, ...)
 ## S3 method for class 'glmmTMB'
 get_vcov(model, vcov, ...)
 
+## S3 method for class 'lavaan'
+get_vcov(model, vcov = NULL, ...)
+
 ## S3 method for class 'mhurdle'
 get_vcov(model, vcov = NULL, ...)
 

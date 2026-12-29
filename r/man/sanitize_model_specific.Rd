@@ -2,11 +2,11 @@
 % Please edit documentation in R/sanity_model.R, R/methods_DirichletReg.R,
 %   R/methods_MASS.R, R/methods_aod.R, R/methods_biglm.R, R/methods_brms.R,
 %   R/methods_dbarts.R, R/methods_fixest.R, R/methods_gamlss.R,
-%   R/methods_glmmTMB.R, R/methods_lme4.R, R/methods_mclogit.R,
-%   R/methods_mlogit.R, R/methods_mlr3.R, R/methods_mmrm.R,
-%   R/methods_ordinal.R, R/methods_quantreg.R, R/methods_rms.R,
-%   R/methods_sdmTMB.R, R/methods_survey.R, R/methods_survival.R,
-%   R/methods_svyVGAM.R
+%   R/methods_glmmTMB.R, R/methods_lavaan.R, R/methods_lme4.R,
+%   R/methods_mclogit.R, R/methods_mlogit.R, R/methods_mlr3.R,
+%   R/methods_mmrm.R, R/methods_ordinal.R, R/methods_quantreg.R,
+%   R/methods_rms.R, R/methods_sdmTMB.R, R/methods_survey.R,
+%   R/methods_survival.R, R/methods_svyVGAM.R
 \name{sanitize_model_specific}
 \alias{sanitize_model_specific}
 \alias{sanitize_model_specific.default}
@@ -19,6 +19,7 @@
 \alias{sanitize_model_specific.fixest}
 \alias{sanitize_model_specific.gamlss}
 \alias{sanitize_model_specific.glmmTMB}
+\alias{sanitize_model_specific.lavaan}
 \alias{sanitize_model_specific.merMod}
 \alias{sanitize_model_specific.mblogit}
 \alias{sanitize_model_specific.mlogit}
@@ -69,6 +70,14 @@ sanitize_model_specific(model, ...)
 \method{sanitize_model_specific}{gamlss}(model, calling_function, ...)
 
 \method{sanitize_model_specific}{glmmTMB}(model, vcov = TRUE, re.form, ...)
+
+\method{sanitize_model_specific}{lavaan}(
+  model,
+  calling_function = "marginaleffects",
+  xnames = NULL,
+  ynames = NULL,
+  ...
+)
 
 \method{sanitize_model_specific}{merMod}(model, re.form, vcov = TRUE, ...)
 
@@ -138,6 +147,9 @@ one-way clustered unconditional inference.
 \item Square covariance matrix
 \item Function which returns a covariance matrix (e.g., \code{stats::vcov(model)})
 }}
+
+\item{xnames, ynames}{Character vectors of observed conditioning variables
+and outcomes for \code{lavaan} models.}
 }
 \value{
 A warning, an error, or nothing

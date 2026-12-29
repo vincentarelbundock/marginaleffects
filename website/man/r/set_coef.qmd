@@ -80,6 +80,9 @@ set_coef(model, coefs, ...)
 ## S3 method for class 'glmx'
 set_coef(model, coefs, ...)
 
+## S3 method for class 'lavaan'
+set_coef(model, coefs, ...)
+
 ## S3 method for class 'merMod'
 set_coef(model, coefs, ...)
 

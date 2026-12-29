@@ -4,8 +4,8 @@
 %   R/methods_aaa.R, R/methods_afex.R, R/methods_aod.R, R/methods_betareg.R,
 %   R/methods_nnet.R, R/methods_crch.R, R/methods_dataframe.R,
 %   R/methods_flexsurv.R, R/methods_gamlss.R, R/methods_glmmTMB.R,
-%   R/methods_glmtoolbox.R, R/methods_glmx.R, R/methods_lme4.R,
-%   R/methods_mhurdle.R, R/methods_mlm.R, R/methods_mmrm.R,
+%   R/methods_glmtoolbox.R, R/methods_glmx.R, R/methods_lavaan.R,
+%   R/methods_lme4.R, R/methods_mhurdle.R, R/methods_mlm.R, R/methods_mmrm.R,
 %   R/methods_nestedLogit.R, R/methods_nlme.R, R/methods_ordinal.R,
 %   R/methods_pscl.R, R/methods_robustlmm.R, R/methods_rstpm2.R,
 %   R/methods_sampleSelection.R, R/methods_scam.R, R/methods_sdmTMB.R,
@@ -35,6 +35,7 @@
 \alias{set_coef.glmgee}
 \alias{set_coef.gnm}
 \alias{set_coef.glmx}
+\alias{set_coef.lavaan}
 \alias{set_coef.merMod}
 \alias{set_coef.mhurdle}
 \alias{set_coef.mlm}
@@ -106,6 +107,8 @@ set_coef(model, coefs, ...)
 \method{set_coef}{gnm}(model, coefs, ...)
 
 \method{set_coef}{glmx}(model, coefs, ...)
+
+\method{set_coef}{lavaan}(model, coefs, ...)
 
 \method{set_coef}{merMod}(model, coefs, ...)
 
