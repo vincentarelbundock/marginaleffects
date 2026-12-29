@@ -1,4 +1,4 @@
-#' @rdname get_coef
+#' @noRd
 #' @export
 get_coef.lavaan <- function(model, ...) {
     out <- lavaan::coef(model)
@@ -7,7 +7,7 @@ get_coef.lavaan <- function(model, ...) {
 
 
 #' @include set_coef.R
-#' @rdname set_coef
+#' @noRd
 #' @export
 set_coef.lavaan <- function(model, coefs, ...) {
     terms <- names(get_coef(model))
@@ -33,7 +33,7 @@ set_coef.lavaan <- function(model, coefs, ...) {
 }
 
 
-#' @rdname get_vcov
+#' @noRd
 #' @export
 get_vcov.lavaan <- function(model, vcov = NULL, ...) {
     if (isFALSE(vcov)) return(NULL)
@@ -60,9 +60,7 @@ get_vcov.lavaan <- function(model, vcov = NULL, ...) {
 }
 
 
-#' @rdname sanitize_model_specific
-#' @param xnames,ynames Character vectors of observed conditioning variables
-#'   and outcomes for `lavaan` models.
+#' @noRd
 #' @export
 sanitize_model_specific.lavaan <- function(
     model, calling_function = "marginaleffects", xnames = NULL, ynames = NULL, ...
@@ -132,9 +130,7 @@ lavaan_prediction_variables <- function(model, xnames, ynames) {
 }
 
 
-#' @rdname get_predict
-#' @param xnames,ynames Character vectors of observed conditioning variables
-#'   and outcomes for `lavaan` models.
+#' @noRd
 #' @export
 get_predict.lavaan <- function(model, newdata = NULL, ..., xnames = NULL, ynames = NULL) {
     vars <- lavaan_prediction_variables(model, xnames, ynames)

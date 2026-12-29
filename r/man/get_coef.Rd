@@ -3,12 +3,11 @@
 %   R/methods_MASS.R, R/methods_WeightIt.R, R/methods_aaa.R, R/methods_afex.R,
 %   R/methods_betareg.R, R/methods_nnet.R, R/methods_brglm2.R,
 %   R/methods_brms.R, R/methods_dataframe.R, R/methods_gamlss.R,
-%   R/methods_glmmTMB.R, R/methods_glmtoolbox.R, R/methods_lavaan.R,
-%   R/methods_lme4.R, R/methods_mclogit.R, R/methods_mgcv.R, R/methods_mlm.R,
-%   R/methods_mmrm.R, R/methods_nestedLogit.R, R/methods_ordinal.R,
-%   R/methods_sampleSelection.R, R/methods_scam.R, R/methods_survey.R,
-%   R/methods_survival.R, R/methods_svyVGAM.R, R/methods_systemfit.R,
-%   R/methods_tidymodels.R
+%   R/methods_glmmTMB.R, R/methods_glmtoolbox.R, R/methods_lme4.R,
+%   R/methods_mclogit.R, R/methods_mgcv.R, R/methods_mlm.R, R/methods_mmrm.R,
+%   R/methods_nestedLogit.R, R/methods_ordinal.R, R/methods_sampleSelection.R,
+%   R/methods_scam.R, R/methods_survey.R, R/methods_survival.R,
+%   R/methods_svyVGAM.R, R/methods_systemfit.R, R/methods_tidymodels.R
 \name{get_coef}
 \alias{get_coef}
 \alias{get_coef.default}
@@ -27,7 +26,6 @@
 \alias{get_coef.glmmTMB}
 \alias{get_coef.glmgee}
 \alias{get_coef.gnm}
-\alias{get_coef.lavaan}
 \alias{get_coef.merMod}
 \alias{get_coef.mblogit}
 \alias{get_coef.gam}
@@ -77,8 +75,6 @@ get_coef(model, ...)
 \method{get_coef}{glmgee}(model, ...)
 
 \method{get_coef}{gnm}(model, ...)
-
-\method{get_coef}{lavaan}(model, ...)
 
 \method{get_coef}{merMod}(model, ...)
 

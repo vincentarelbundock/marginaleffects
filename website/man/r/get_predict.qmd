@@ -153,9 +153,6 @@ get_predict(model, newdata, type = "response", ...)
 ## S3 method for class 'gnm'
 get_predict(model, newdata, type = "response", ...)
 
-## S3 method for class 'lavaan'
-get_predict(model, newdata = NULL, ..., xnames = NULL, ynames = NULL)
-
 ## S3 method for class 'merMod'
 get_predict(model, newdata = get_modeldata(model), type = "response", ...)
 
